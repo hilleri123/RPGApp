@@ -549,6 +549,47 @@ class SessionSceneManager(SessionDataManager):
         return True, ["scenes"]
 
 
+    async def clear_scene_side(self, scene_id: UUID, side: str) -> Tuple[bool, list[str]]:
+        """Снять со сцены всё из одной части (во всех локациях сцены). НПС и предметы остаются в сценарии."""
+        if side not in ("public", "private"):
+            return False, []
+        inner = await self.get_inner()
+        scenes = list(inner.scenes or [])
+        scene = next((s for s in scenes if s.id == scene_id), None)
+        if not scene:
+            return False, []
+
+        scheme.sync_scene_projection(scene)
+        sides = [getattr(bucket, side) for bucket in scene.containers or []]
+        sides.append(getattr(scene, side))
+        updated = False
+        for part in sides:
+            if part is None:
+                continue
+            if part.npc_ids or part.item_ids or part.obstacle_ids or part.obstacles:
+                updated = True
+            part.npc_ids = []
+            part.item_ids = []
+            part.obstacle_ids = []
+            part.obstacles = []
+        if not updated:
+            return False, []
+
+        # Фишки снятых объектов на холстах тоже убираем, персонажи остаются.
+        remaining: set[str] = set()
+        for bucket in scene.containers or []:
+            for part in (bucket.public, bucket.private):
+                remaining.update(str(x) for x in (part.npc_ids or []) + (part.item_ids or []) + (part.obstacle_ids or []))
+        for canvas in scene.canvases or []:
+            canvas.tokens = [
+                t for t in (canvas.tokens or [])
+                if t.entity_type == "character" or str(t.entity_id) in remaining
+            ]
+
+        await self._recompute_available_actions_for_scene(inner, scene)
+        await self._save_scenes(scenes)
+        return True, ["scenes"]
+
     async def make_element_public(
         self,
         scene_id: UUID,

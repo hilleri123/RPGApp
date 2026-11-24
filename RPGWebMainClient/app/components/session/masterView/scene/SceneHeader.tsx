@@ -8,6 +8,7 @@ import { useSessionWebSocket } from "@/app/services/hooks/useSessionWebSocket";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
 import { openScenePopout } from "./openScenePopout";
+import { ConfirmDialog } from "@/app/components/common/ConfirmDialog";
 
 type SceneSlot = "top" | "subscene";
 
@@ -87,7 +88,8 @@ export default function SceneHeader({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const pinnedFocus = useRef<{ id: string; slot: SceneSlot } | null>(null);
 
-  const { scenes, locations, session, delScene, expandScene, collapseScene } = useSessionWebSocket(sessionId);
+  const { scenes, locations, session, delScene, expandScene, collapseScene, clearSceneSide } = useSessionWebSocket(sessionId);
+  const [clearAsk, setClearAsk] = useState<{ sceneId: string; side: "public" | "private" } | null>(null);
   const setCurrentSceneId = useMasterUiStore((s) => s.setCurrentSceneId);
 
   const rootScenes = useMemo(
@@ -395,6 +397,15 @@ export default function SceneHeader({
               </button>
             )}
 
+            <button type="button" className="w-full text-left px-2 py-1.5 text-sm rounded hover:bg-gray-800 text-gray-300 hover:text-gray-100"
+              onClick={() => { const id = menu.sceneId; setMenu({ open: false }); setClearAsk({ sceneId: id, side: "private" }); }}>
+              Очистить приватную часть
+            </button>
+            <button type="button" className="w-full text-left px-2 py-1.5 text-sm rounded hover:bg-gray-800 text-gray-300 hover:text-gray-100"
+              onClick={() => { const id = menu.sceneId; setMenu({ open: false }); setClearAsk({ sceneId: id, side: "public" }); }}>
+              Очистить публичную часть
+            </button>
+
             <button type="button" className="w-full text-left px-2 py-1.5 text-sm rounded hover:bg-gray-900 text-red-400 hover:text-red-300"
               onClick={() => {
                 const id = menu.sceneId;
@@ -413,6 +424,17 @@ export default function SceneHeader({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={clearAsk !== null}
+        title={clearAsk?.side === "public" ? "Очистить публичную часть сцены?" : "Очистить приватную часть сцены?"}
+        message="НПС, предметы и препятствия этой части уйдут со сцены во всех её локациях. Из сценария они не удаляются и останутся во вкладке «Объекты»."
+        confirmText="Очистить"
+        onConfirm={() => {
+          if (clearAsk) clearSceneSide(clearAsk.sceneId, clearAsk.side);
+          setClearAsk(null);
+        }}
+        onClose={() => setClearAsk(null)}
+      />
     </div>
   );
 }

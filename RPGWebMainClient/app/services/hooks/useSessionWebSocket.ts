@@ -4,6 +4,7 @@ import { SessionSocketContext, MISSING_SESSION_SOCKET } from '../providers/Sessi
 import {
   GameSession, GameSessionBase, MasterAddScene, MasterMoveCharacterToScene,
   MasterSetLocationCheck, MasterMakeNPCDead, MasterMoveToScene, MasterMoveOutScene,
+  MasterClearSceneSide,
   MasterDelScene, MasterMergeScene, MasterSetMainScene, MasterSetSceneLocation,
   MasterSetSceneTime, MasterSetSessionTime, MasterMakeElementPublic, SessionActionBase, MoveItem,
   Scene, MASTER_ROLE, PLAYER_ROLE, DropItem, TakeItem,
@@ -204,6 +205,17 @@ export function useSessionWebSocket(sessionId: string) {
       ...(obstacleId !== undefined && { obstacle_id: obstacleId }),
     };
     sendAction(socketAction);
+  }, [sendAction]);
+
+  /** Снять со сцены всё из публичной или приватной части. Сущности остаются в сценарии. */
+  const clearSceneSide = useCallback((sceneId: string, side: 'public' | 'private') => {
+    const action: MasterClearSceneSide = {
+      user_role: MASTER_ROLE,
+      msg_type: 'clear_scene_side',
+      scene_id: sceneId,
+      side,
+    };
+    sendAction(action);
   }, [sendAction]);
 
   const mergeScene = useCallback((sceneId: string, toSceneId: string) => {
@@ -804,7 +816,7 @@ export function useSessionWebSocket(sessionId: string) {
     setLocationCheck, addScene, updateScene, delScene, expandScene, setShowParentSceneMap, collapseScene, moveCharacterToScene, makeNPCDead,
     createSceneCanvases, deleteSceneCanvas, setShownCanvas, setPlayerCanvas, updateSceneCanvas,
     saveMapOverlay, deleteMapOverlay, mergeMapOverlay, setLocationMapGrid,
-    moveToScene, moveOutScene, mergeScene, setMainScene, setSceneLocation, setSceneTime, setSessionTime, makeElementPublic,
+    moveToScene, moveOutScene, clearSceneSide, mergeScene, setMainScene, setSceneLocation, setSceneTime, setSessionTime, makeElementPublic,
     moveItem, dropItem, takeItem, submitActionStep, patchActionStep, updateSettings, setDefaultSettings,
     masterKickPlayer, masterDeselectPlayerCharacter, masterAssignPlayerCharacter, masterSetPlayerColor,
     showNote, createNote, markDispatchOpened, revokeDispatch, editDispatch, editNote,
@@ -820,7 +832,7 @@ export function useSessionWebSocket(sessionId: string) {
     setLocationCheck, addScene, updateScene, delScene, expandScene, setShowParentSceneMap, collapseScene, moveCharacterToScene, makeNPCDead,
     createSceneCanvases, deleteSceneCanvas, setShownCanvas, setPlayerCanvas, updateSceneCanvas,
     saveMapOverlay, deleteMapOverlay, mergeMapOverlay, setLocationMapGrid,
-    moveToScene, moveOutScene, mergeScene, setMainScene, setSceneLocation, setSceneTime, setSessionTime, makeElementPublic,
+    moveToScene, moveOutScene, clearSceneSide, mergeScene, setMainScene, setSceneLocation, setSceneTime, setSessionTime, makeElementPublic,
     moveItem, dropItem, takeItem, submitActionStep, patchActionStep, updateSettings, setDefaultSettings,
     masterKickPlayer, masterDeselectPlayerCharacter, masterAssignPlayerCharacter, masterSetPlayerColor,
     showNote, createNote, markDispatchOpened, revokeDispatch, editDispatch, editNote,

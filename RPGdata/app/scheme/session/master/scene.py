@@ -27,6 +27,13 @@ class MoveOutScene(MasterSessionActionBase):
     obstacle_id: Optional[UUID] = None
 
 
+class ClearSceneSide(MasterSessionActionBase):
+    """Убрать со сцены всё из публичной или приватной части. Сущности не удаляются."""
+    msg_type: Literal['clear_scene_side'] = 'clear_scene_side'
+    scene_id: UUID
+    side: Literal['public', 'private']
+
+
 class AddScene(MasterSessionActionBase):
     msg_type: Literal['add_scene'] = 'add_scene'
     location_id: UUID
