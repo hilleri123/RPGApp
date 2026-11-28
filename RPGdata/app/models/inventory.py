@@ -3,22 +3,48 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid
+from sqlalchemy.ext.associationproxy import association_proxy
+from sqlalchemy.orm import relationship
 
 from app.infrastructure.database import Base
 
 
 class Inventory(Base):
-    """Сумка со своим id. Кто ей пользуется — список участников, не один владелец."""
+    """Контейнер предметов.
+
+    Владелец — персонаж или НПС (ровно один из них) либо никто: тогда это общий
+    контейнер сценария, и к нему можно открыть доступ всем игрокам. Предмет лежит
+    ровно в одном контейнере; контейнер держит его так же, как раньше владелец.
+    У контейнера своя data, её обрабатывает плагин правил.
+    """
 
     __tablename__ = "inventory"
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4, index=True)
-    scenario_id = Column(Uuid, ForeignKey("scenario.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Сценарий общего контейнера; у личного — сценарий, где завели (у персонажа из заявки — нет).
+    scenario_id = Column(Uuid, ForeignKey("scenario.id", ondelete="CASCADE"), nullable=True, index=True)
     name = Column(String, nullable=False, default="")
+    character_id = Column(Uuid, ForeignKey("player_character.id", ondelete="CASCADE"), nullable=True, index=True)
+    npc_id = Column(Uuid, ForeignKey("npc.id", ondelete="CASCADE"), nullable=True, index=True)
+    data = Column(JSON, nullable=False, default=dict)
+    open_to_players = Column(Boolean, nullable=False, default=False)
+    is_default = Column(Boolean, nullable=False, default=False)
+    sort_order = Column(Integer, nullable=False, default=0)
     membership_token = Column(Uuid, nullable=False, default=uuid.uuid4)
     version = Column(Integer, nullable=False, default=1)
     changed_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    character = relationship("PlayerCharacter", back_populates="containers", lazy="joined")
+    npc = relationship("NPC", back_populates="containers", lazy="joined")
+    links = relationship(
+        "InventoryItem",
+        back_populates="inventory",
+        cascade="all, delete-orphan",
+        order_by="InventoryItem.id",
+        lazy="selectin",
+    )
+    items = association_proxy("links", "item")
 
 
 class InventoryParticipant(Base):
@@ -49,3 +75,9 @@ class InventoryItem(Base):
     item_id = Column(Uuid, ForeignKey("game_item.id", ondelete="CASCADE"), nullable=False)
     qty = Column(Integer, nullable=False, default=1)
     equipped = Column(Boolean, nullable=False, default=False)
+    # Ключ стопки: шаблон, из которого сделан предмет (copied_from). Одинаковые
+    # предметы одного шаблона лежат одной строкой с количеством.
+    stack_key = Column(Uuid, nullable=True, index=True)
+
+    inventory = relationship("Inventory", back_populates="links", lazy="joined")
+    item = relationship("GameItem", back_populates="container_link", lazy="selectin")

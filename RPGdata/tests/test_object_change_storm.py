@@ -33,7 +33,7 @@ async def test_inventories_are_part_of_the_wanted_zone(monkeypatch, role):
             return inner
         return SimpleNamespace(get_inner=get_inner)
 
-    async def inventory_keys(_arg):
+    async def inventory_keys(*_args):
         return {inventory}
 
     async def replace_zone(session_id, user_id, wanted):

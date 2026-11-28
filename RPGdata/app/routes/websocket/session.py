@@ -299,6 +299,28 @@ async def websocket_endpoint(
                     ok, fields = await session_m.set_session_time(action.time)
                 elif isinstance(action, scheme.MakeElementPublic):
                     ok, fields = await session_m.make_element_public(action.scene_id, action.public, action.npc_id, action.item_id, action.obstacle_id)
+                elif isinstance(action, scheme.MasterCreateContainer):
+                    ok, fields = await session_m.create_container(
+                        current_user,
+                        name=action.name,
+                        character_id=action.character_id,
+                        npc_id=action.npc_id,
+                        open_to_players=action.open_to_players,
+                    )
+                elif isinstance(action, scheme.MasterUpdateContainer):
+                    ok, fields = await session_m.update_container(
+                        current_user,
+                        action.container_id,
+                        name=action.name,
+                        open_to_players=action.open_to_players,
+                        data=action.data,
+                    )
+                elif isinstance(action, scheme.MasterDeleteContainer):
+                    ok, fields = await session_m.delete_container(current_user, action.container_id)
+                elif isinstance(action, scheme.MasterMoveToContainer):
+                    ok, fields = await session_m.move_to_container(
+                        current_user, action.item_id, action.to_container_id, action.qty,
+                    )
                 elif isinstance(action, scheme.MasterMoveItem):
                     ok, fields = await session_m.move_item(current_user, action.item_id, action.to_character_id, action.to_npc_id, action.to_location_id)
                 elif isinstance(action, scheme.MasterCreateObstacle):
@@ -457,7 +479,11 @@ async def websocket_endpoint(
                     ok = False
 
             else:  # player
-                if isinstance(action, scheme.PlayerDropItem):
+                if isinstance(action, scheme.PlayerMoveToContainer):
+                    ok, fields = await session_m.move_to_container(
+                        current_user, action.item_id, action.to_container_id, action.qty,
+                    )
+                elif isinstance(action, scheme.PlayerDropItem):
                     ok, fields = await session_m.drop_item(current_user, action.item_id)
                 elif isinstance(action, scheme.PlayerTakeItem):
                     ok, fields = await session_m.take_item(current_user, action.item_id)

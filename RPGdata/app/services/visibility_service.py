@@ -245,28 +245,34 @@ async def replace_zone(session_id: UUID, user_id: UUID, wanted: set[tuple[str, U
         await db.commit()
 
 
-async def _player_inventory_keys(character_ids: set[UUID]) -> set[tuple[str, UUID]]:
-    """Инвентари персонажей игрока и предметы в них."""
-    if not character_ids:
-        return set()
+async def _player_inventory_keys(character_ids: set[UUID], scenario_id=None) -> set[tuple[str, UUID]]:
+    """Контейнеры игрока: его персонажей, общие с доступом всем игрокам и выданные отдельно."""
+    from sqlalchemy import or_
+
+    from app.models.inventory import Inventory
+
+    conditions = []
+    if character_ids:
+        conditions.append(Inventory.character_id.in_(character_ids))
+    if scenario_id:
+        conditions.append((Inventory.scenario_id == scenario_id) & Inventory.open_to_players.is_(True))
     async with AsyncSessionLocal() as db:
-        participant_rows = (
-            await db.execute(
-                select(InventoryParticipant).where(
-                    InventoryParticipant.participant_type == "character",
-                    InventoryParticipant.participant_id.in_(character_ids),
-                )
+        inventory_ids: set[UUID] = set()
+        if conditions:
+            inventory_ids |= set(
+                (await db.execute(select(Inventory.id).where(or_(*conditions)))).scalars().all()
             )
-        ).scalars().all()
-        inventory_ids = {row.inventory_id for row in participant_rows}
-        if not inventory_ids:
-            return set()
-        item_rows = (
-            await db.execute(select(InventoryItem).where(InventoryItem.inventory_id.in_(inventory_ids)))
-        ).scalars().all()
-    keys = {("inventory", iid) for iid in inventory_ids}
-    keys |= {("game_item", row.item_id) for row in item_rows}
-    return keys
+        if character_ids:
+            participant_rows = (
+                await db.execute(
+                    select(InventoryParticipant).where(
+                        InventoryParticipant.participant_type == "character",
+                        InventoryParticipant.participant_id.in_(character_ids),
+                    )
+                )
+            ).scalars().all()
+            inventory_ids |= {row.inventory_id for row in participant_rows}
+    return {("inventory", iid) for iid in inventory_ids}
 
 
 async def _scenario_inventory_keys(scenario_id) -> set[tuple[str, UUID]]:
@@ -275,9 +281,27 @@ async def _scenario_inventory_keys(scenario_id) -> set[tuple[str, UUID]]:
         return set()
     from app.models.inventory import Inventory
 
+    from sqlalchemy import or_
+
+    from app import models
+
+    # Контейнер персонажа живёт вместе с персонажем, а не со сценарием: персонаж из
+    # заявки один на несколько сценариев. Поэтому — по составу сценария.
+    members = select(models.CharacterScenario.character_id).where(
+        models.CharacterScenario.scenario_id == scenario_id
+    )
+    npcs = select(models.NPC.id).where(models.NPC.scenario_id == scenario_id)
     async with AsyncSessionLocal() as db:
         rows = (
-            await db.execute(select(Inventory.id).where(Inventory.scenario_id == scenario_id))
+            await db.execute(
+                select(Inventory.id).where(
+                    or_(
+                        Inventory.scenario_id == scenario_id,
+                        Inventory.character_id.in_(members),
+                        Inventory.npc_id.in_(npcs),
+                    )
+                )
+            )
         ).scalars().all()
     return {("inventory", inventory_id) for inventory_id in rows}
 
@@ -308,7 +332,7 @@ async def _rebuild_for_user(session_id: UUID, user_id: UUID, role: str) -> None:
     if role == "master":
         wanted |= await _scenario_inventory_keys(getattr(inner, "scenario_id", None))
     else:
-        wanted |= await _player_inventory_keys(chars)
+        wanted |= await _player_inventory_keys(chars, getattr(inner, "scenario_id", None))
     await replace_zone(session_id, user_id, wanted)
 
 

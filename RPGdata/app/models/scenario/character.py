@@ -43,7 +43,24 @@ class PlayerCharacter(Base):
         back_populates="character",
         cascade="all, delete-orphan",
     )
-    owned_items = association_proxy("owned_item_links", "item")
+    # Персонаж владеет контейнерами, предметы лежат в них. Основной — первым.
+    containers = relationship(
+        "Inventory",
+        back_populates="character",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+        order_by="[Inventory.is_default.desc(), Inventory.sort_order, Inventory.name]",
+    )
+
+    @property
+    def owned_items(self) -> list:
+        """Плоский список предметов: из контейнеров (сущности сценария) и из прежнего
+        владения (шаблоны паков, у них контейнеров нет). Читает только уже загруженное,
+        чтобы в async не было ленивой подгрузки."""
+        from app.models.ownership_view import loaded_owned_items
+
+        return loaded_owned_items(self)
 
 
 class CharacterScenario(Base):

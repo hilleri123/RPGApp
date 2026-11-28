@@ -7,7 +7,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
 from .common import UpsertPayload, UpsertResult, ORMWithTagsModel
-from .game_item import GameItemOut, ItemContainedLinkIn, GameItemOut
+from .game_item import GameItemOut, ItemContainedLinkIn
+from .container import ItemContainerOut
 
 
 
@@ -29,6 +30,7 @@ class NPCOut(NPCBase, ORMWithTagsModel):
     copied_from: Optional[UUID] = None
     data: Dict[str, Any] = {}
     owned_items: list[GameItemOut] = []
+    containers: list[ItemContainerOut] = Field(default_factory=list)
 
     class Config:
         from_attributes = True

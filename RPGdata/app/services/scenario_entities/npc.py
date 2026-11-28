@@ -55,7 +55,7 @@ async def upsert_npc_from_ws_dict(
     is_create: bool,
 ) -> scheme.NPCOut:
     payload_data = {
-        **{k: v for k, v in npc_dict.items() if k not in ("data", "tags", "owned_items", "force")},
+        **{k: v for k, v in npc_dict.items() if k not in ("data", "tags", "owned_items", "containers", "force")},
         "data": enriched_data,
         "tags": tags,
         "owned_items": npc_dict.get("owned_items") or [],

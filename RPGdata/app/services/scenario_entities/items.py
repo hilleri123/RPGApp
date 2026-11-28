@@ -131,15 +131,26 @@ async def transfer_item_ownership(
     to_character_id: UUID | None = None,
     to_npc_id: UUID | None = None,
     to_owner_item_id: UUID | None = None,
-) -> None:
-    await db.execute(delete(models.ItemOwnership).where(models.ItemOwnership.item_id == item_id))
-    await db.flush()
+) -> UUID:
+    """Перекладывает предмет: персонажу или НПС — в его основной контейнер, в другой предмет,
+    либо делает свободным. Возвращает id предмета (при слиянии в стопку он меняется)."""
+    from app.services import inventory_service
 
-    if to_character_id:
-        db.add(models.ItemOwnership(item_id=item_id, character_id=to_character_id))
-    elif to_npc_id:
-        db.add(models.ItemOwnership(item_id=item_id, npc_id=to_npc_id))
-    elif to_owner_item_id:
-        db.add(models.ItemOwnership(item_id=item_id, owner_item_id=to_owner_item_id))
-
+    item = await db.get(models.GameItem, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Предмет не найден")
+    result = item_id
+    if to_character_id or to_npc_id:
+        result = await inventory_service.put_in_default(
+            db,
+            item_id=item_id,
+            scenario_id=item.scenario_id,
+            character_id=to_character_id,
+            npc_id=to_npc_id,
+        )
+    else:
+        await inventory_service.release_item(db, item_id)
+        if to_owner_item_id:
+            db.add(models.ItemOwnership(item_id=item_id, owner_item_id=to_owner_item_id))
     await db.commit()
+    return result

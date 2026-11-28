@@ -4,7 +4,7 @@ from typing import Any, Optional
 from uuid import UUID
 from pydantic import BaseModel, NonNegativeInt
 
-from plugins.common.types import Workflow, SubmitResult
+from plugins.common.types import Workflow, SubmitResult, container_items
 from plugins.common.protocols import StageCtx, BaseStage, issue
 from ..types import AttackContext, AttackEntry
 from ....types import CharacterData, ItemData, WeaponType, NpcData
@@ -129,9 +129,10 @@ class AttackSetupStage(BaseStage):
             if parsed.weapon_item_id is None:
                 return err("weapon_item_id", "Weapon is required for character attacker")
 
+            # Оружие — из контейнеров персонажа.
             weapon = next(
-                (it for it in (char.items or []) if it.id == parsed.weapon_item_id), None
-            )
+                (it for it in container_items(char) if it.id == parsed.weapon_item_id), None
+            ) if char is not None else None
             if weapon is None:
                 return err("weapon_item_id", "Weapon not found on character")
 

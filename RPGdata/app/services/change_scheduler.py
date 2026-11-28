@@ -18,7 +18,7 @@ TICK_SEC = 0.1
 # Таблицы сущностей сценария: только их правка делает кэш get_inner() устаревшим.
 # Сцены, действия, журнал и строки зоны живут в своих таблицах сессии.
 ENTITY_TYPES = frozenset(
-    {"player_character", "npc", "game_item", "location", "obstacle", "note", "story_beat"}
+    {"player_character", "npc", "game_item", "location", "obstacle", "note", "story_beat", "inventory"}
 )
 
 

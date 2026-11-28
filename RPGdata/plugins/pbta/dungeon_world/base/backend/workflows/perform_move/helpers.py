@@ -4,7 +4,7 @@ import logging
 import uuid
 from typing import Any, Iterable, Optional
 
-from plugins.common.types import Workflow
+from plugins.common.types import Workflow, container_items
 from plugins.pbta.base.backend.types import MoveGrantResource, ResourceFactory, ResourceModifier
 from plugins.pbta.base.backend.custom_moves import merge_moves_map
 from plugins.pbta.base.backend.types import Move
@@ -1076,7 +1076,8 @@ def damage_quick_options(scene, full_codex: Any = None) -> list[dict[str, Any]]:
             "damage_expr": die,
             "label": f"{getattr(ch, 'name', ch.id)} · {die}",
         })
-        owned = list(getattr(ch, "items", None) or []) + list(data.get("items") or [])
+        # Оружие — из контейнеров персонажа (и из записей в листе, если они там есть).
+        owned = list(container_items(ch)) + list(data.get("items") or [])
         for item in owned:
             option = character_weapon_option(str(ch.id), str(getattr(ch, "name", "") or ch.id), item, die)
             if option is not None:

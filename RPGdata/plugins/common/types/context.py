@@ -22,11 +22,33 @@ class _EntityExtra(BaseModel):
 class ItemContext(_EntityExtra):
     id: UUID
     name: str
+    qty: int = 1
     equipped: bool = False
     tags: Optional[list[str]] = Field(default_factory=list)
     data: dict[str, Any] = Field(default_factory=dict)
     icon_url: OptUrlStr = None
     img_url: OptUrlStr = None
+
+
+class ContainerContext(_EntityExtra):
+    """Контейнер предметов: своя data (её обрабатывает плагин) и стопки предметов."""
+    id: UUID
+    name: str = ""
+    data: dict[str, Any] = Field(default_factory=dict)
+    open_to_players: bool = False
+    is_default: bool = False
+    items: list[ItemContext] = Field(default_factory=list)
+
+
+def container_items(entity: Any) -> list[ItemContext]:
+    """Все предметы сущности во всех её контейнерах. Плагины берут предметы только так."""
+    containers = entity.get("containers") if isinstance(entity, dict) else getattr(entity, "containers", None)
+    out: list[ItemContext] = []
+    for container in containers or []:
+        items = container.get("items") if isinstance(container, dict) else getattr(container, "items", None)
+        for item in items or []:
+            out.append(item if isinstance(item, ItemContext) else ItemContext.model_validate(item))
+    return out
 
 
 class CharacterContext(_EntityExtra):
@@ -38,7 +60,7 @@ class CharacterContext(_EntityExtra):
     img_url: OptUrlStr = None
     tags: Optional[list[str]] = Field(default_factory=list)
     data: dict[str, Any] = Field(default_factory=dict)
-    items: list[ItemContext] = Field(default_factory=list)
+    containers: list[ContainerContext] = Field(default_factory=list)
 
 
 class NPCContext(_EntityExtra):
@@ -50,7 +72,7 @@ class NPCContext(_EntityExtra):
     img_url: OptUrlStr = None
     tags: Optional[list[str]] = Field(default_factory=list)
     data: dict[str, Any] = Field(default_factory=dict)
-    items: list[ItemContext] = Field(default_factory=list)
+    containers: list[ContainerContext] = Field(default_factory=list)
 
 
 class ObstacleContext(_EntityExtra):

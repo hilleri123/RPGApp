@@ -17,6 +17,11 @@ def _index_by_id(xs):
     return {x.id: x for x in (xs or []) if getattr(x, "id", None) is not None}
 
 
+def _without_flat_items(body: dict) -> dict:
+    body.pop("owned_items", None)
+    return body
+
+
 def _ensure_list(xs):
     return xs if isinstance(xs, list) else []
 
@@ -679,14 +684,15 @@ class SessionSceneManager(SessionDataManager):
             if ch:
                 ch: scheme.InnerCharacter
                 character = ch.model_dump(mode="json")
-                character["items"] = [i.model_dump(mode="json") for i in ch.owned_items]
+                # Плагины видят предметы только через контейнеры.
+                character.pop("owned_items", None)
                 characters.append(character)
 
         # public/private: ids -> objects
         pub_ids = scene.public.npc_ids if scene.public else []
         pub_items = scene.public.item_ids if scene.public else []
 
-        npcs=[npc_index[n].model_dump(mode="json") for n in pub_ids if n in npc_index]
+        npcs=[_without_flat_items(npc_index[n].model_dump(mode="json")) for n in pub_ids if n in npc_index]
         items=[item_index[i].model_dump(mode="json") for i in pub_items if i in item_index]
 
 

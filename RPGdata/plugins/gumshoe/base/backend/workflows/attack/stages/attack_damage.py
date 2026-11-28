@@ -4,7 +4,7 @@ from typing import Any
 import random
 from pydantic import BaseModel
 
-from plugins.common.types import Workflow, SubmitResult, SceneContext
+from plugins.common.types import Workflow, SubmitResult, SceneContext, container_items
 from plugins.common.protocols import StageCtx, BaseStage, issue
 from ..types import AttackContext, AttackEntry
 from ....helpers import roll_dice
@@ -36,7 +36,7 @@ def _get_target_armor(entry: AttackEntry, scene: SceneContext) -> int:
             return 0
         armor_values = [
             it.data.get("armor") or 0
-            for it in (target.items or [])
+            for it in container_items(target)
             if isinstance(it.data, dict) and it.data.get("armor")
         ]
         return max(armor_values, default=0)

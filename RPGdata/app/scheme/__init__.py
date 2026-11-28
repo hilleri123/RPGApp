@@ -3,6 +3,7 @@ from .common import *
 from .scenario import *
 from .location import *
 from .game_item import *
+from .container import *
 from .character import *
 from .npc import *
 from .player import Player, PlayerCreate
