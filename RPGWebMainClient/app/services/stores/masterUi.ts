@@ -14,7 +14,8 @@ export type MasterContentTab =
   | 'items'
   | 'obstacles'
   | 'characters'
-  | 'containers';
+  | 'containers'
+  | 'wallets';
 
 
 export const useMasterUiStore = create<{

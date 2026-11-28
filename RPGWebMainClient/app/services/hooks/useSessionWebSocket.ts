@@ -71,7 +71,7 @@ export function useSessionWebSocket(sessionId: string) {
     state => state.sessions[sessionId]
   );
   const { 
-    session, locations, characters, npcs, items, scenes, mapOverlays, containers,
+    session, locations, characters, npcs, items, scenes, mapOverlays, containers, wallets,
     notes, counters, storyBeats, factories, actions,
     logs, notifications, dispatches, message_replies, observers, settings, 
     audio_queue, audio_player, timeline, audio,
@@ -205,6 +205,32 @@ export function useSessionWebSocket(sessionId: string) {
     };
     sendAction(socketAction);
   }, [sendAction]);
+
+  // ── Кошельки ────────────────────────────────────────────────────────────
+  /** Мастер: начислить (amount > 0) или списать (amount < 0). */
+  const walletAdjust = useCallback((characterId: string, currency: string, amount: number, reason = '') => {
+    sendAction({ user_role: MASTER_ROLE, msg_type: 'wallet_adjust', character_id: characterId, currency, amount, reason } as any);
+  }, [sendAction]);
+
+  /** Перевод. Игрок — из кошелька своего персонажа, мастер — из указанного. */
+  const walletTransfer = useCallback((toCharacterId: string, currency: string, amount: number, reason = '', fromCharacterId?: string) => {
+    sendAction({
+      user_role: isMaster ? MASTER_ROLE : 'player',
+      msg_type: 'wallet_transfer',
+      to_character_id: toCharacterId,
+      currency, amount, reason,
+      ...(isMaster && fromCharacterId ? { from_character_id: fromCharacterId } : {}),
+    } as any);
+  }, [sendAction, isMaster]);
+
+  const walletConvert = useCallback((fromCurrency: string, toCurrency: string, amount: number, characterId?: string) => {
+    sendAction({
+      user_role: isMaster ? MASTER_ROLE : 'player',
+      msg_type: 'wallet_convert',
+      from_currency: fromCurrency, to_currency: toCurrency, amount,
+      ...(isMaster && characterId ? { character_id: characterId } : {}),
+    } as any);
+  }, [sendAction, isMaster]);
 
   // ── Контейнеры предметов ────────────────────────────────────────────────
   const createContainer = useCallback((payload: {
@@ -826,13 +852,14 @@ export function useSessionWebSocket(sessionId: string) {
   // Мемоизация результата чтобы не пересоздавать объект на каждый рендер
   return useMemo(() => ({
     connected, selfPlayer,
-    session, locations, characters, npcs, items, scenes, mapOverlays, containers, notes, counters, logs, actions, observers, settings,
+    session, locations, characters, npcs, items, scenes, mapOverlays, containers, wallets, notes, counters, logs, actions, observers, settings,
     audio_queue, audio_player, presentedEntity, dataRevealedEntities, playerSeen,
     isMaster, isPlayer, notifications, dispatches, message_replies, storyBeats, factories, pluginUI, timeline, audio,
     setLocationCheck, addScene, updateScene, delScene, expandScene, setShowParentSceneMap, collapseScene, moveCharacterToScene, makeNPCDead,
     createSceneCanvases, deleteSceneCanvas, setShownCanvas, setPlayerCanvas, updateSceneCanvas,
     saveMapOverlay, deleteMapOverlay, mergeMapOverlay, setLocationMapGrid,
     createContainer, updateContainer, deleteContainer, moveToContainer,
+    walletAdjust, walletTransfer, walletConvert,
     moveToScene, moveOutScene, mergeScene, setMainScene, setSceneLocation, setSceneTime, setSessionTime, makeElementPublic,
     moveItem, dropItem, takeItem, submitActionStep, patchActionStep, updateSettings, setDefaultSettings,
     masterKickPlayer, masterDeselectPlayerCharacter, masterAssignPlayerCharacter, masterSetPlayerColor,
@@ -843,13 +870,14 @@ export function useSessionWebSocket(sessionId: string) {
     sendRequest, createFactoryObject, applySceneExposure, audioCommand, audioPlayEntry, enqueueAudioTrack, setMasterVolume, syncPosition, toggleLocationHidden,
     reloadSessionFields, presentEntity, dismissPresentedEntity, grantEntityDataAccess, revokeEntityDataAccess,
   }), [
-    connected, selfPlayer, session, locations, characters, npcs, items, scenes, mapOverlays, containers, observers, settings,
+    connected, selfPlayer, session, locations, characters, npcs, items, scenes, mapOverlays, containers, wallets, observers, settings,
     audio_queue, audio_player, presentedEntity, dataRevealedEntities, playerSeen,
     notes, counters, logs, actions, isMaster, isPlayer, notifications, dispatches, message_replies, storyBeats, factories, pluginUI, timeline, audio,
     setLocationCheck, addScene, updateScene, delScene, expandScene, setShowParentSceneMap, collapseScene, moveCharacterToScene, makeNPCDead,
     createSceneCanvases, deleteSceneCanvas, setShownCanvas, setPlayerCanvas, updateSceneCanvas,
     saveMapOverlay, deleteMapOverlay, mergeMapOverlay, setLocationMapGrid,
     createContainer, updateContainer, deleteContainer, moveToContainer,
+    walletAdjust, walletTransfer, walletConvert,
     moveToScene, moveOutScene, mergeScene, setMainScene, setSceneLocation, setSceneTime, setSessionTime, makeElementPublic,
     moveItem, dropItem, takeItem, submitActionStep, patchActionStep, updateSettings, setDefaultSettings,
     masterKickPlayer, masterDeselectPlayerCharacter, masterAssignPlayerCharacter, masterSetPlayerColor,

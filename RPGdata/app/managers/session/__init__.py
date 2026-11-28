@@ -16,6 +16,7 @@ from .action_manager import SessionActionManager, _dump_json
 from .data_manager import SESSION_KEY_PREFIX, SessionDataManager
 from .item_manager import SessionItemManager
 from .container_manager import SessionContainerManager
+from .wallet_manager import SessionWalletManager
 from .location_manager import SessionLocationManager, location_with_child_polygons
 from .npc_manager import SessionNPCManager
 from .scene_manager import SessionSceneManager
@@ -94,6 +95,7 @@ class CurrentSessionManager(
     SessionNoteManager,
     SessionNotificationManager,   # зависит от User
     SessionObstacleManager,
+    SessionWalletManager,         # кошельки персонажей
     SessionContainerManager,      # контейнеры предметов, поверх Item
     SessionItemManager,           # зависит от Scene
     SessionLocationManager,       # зависит от Data

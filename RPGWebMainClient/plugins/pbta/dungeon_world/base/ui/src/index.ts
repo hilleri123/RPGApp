@@ -6,6 +6,7 @@ export { default as ItemDataView } from './views/ItemDataView';
 export { default as ItemDataEditor } from './editors/ItemDataEditor';
 export { default as SceneDataView } from './views/SceneDataView';
 export { default as SceneDataEditor } from './editors/SceneDataEditor';
+export { default as WalletDataEditor } from './editors/WalletDataEditor';
 // export { default as LocationDataView } from './views/LocationDataView';
 // export { default as LocationDataEditor } from './editors/LocationDataEditor';
 // export { default as ObstacleDataView } from './views/ObstacleDataView';

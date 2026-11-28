@@ -321,6 +321,20 @@ async def websocket_endpoint(
                     ok, fields = await session_m.move_to_container(
                         current_user, action.item_id, action.to_container_id, action.qty,
                     )
+                elif isinstance(action, scheme.MasterWalletAdjust):
+                    ok, fields = await session_m.wallet_adjust(
+                        current_user, action.character_id, action.currency, action.amount, action.reason,
+                    )
+                elif isinstance(action, scheme.MasterWalletTransfer):
+                    ok, fields = await session_m.wallet_transfer(
+                        current_user, action.to_character_id, action.currency, action.amount, action.reason,
+                        from_character_id=action.from_character_id,
+                    )
+                elif isinstance(action, scheme.MasterWalletConvert):
+                    ok, fields = await session_m.wallet_convert(
+                        current_user, action.from_currency, action.to_currency, action.amount,
+                        character_id=action.character_id,
+                    )
                 elif isinstance(action, scheme.MasterMoveItem):
                     ok, fields = await session_m.move_item(current_user, action.item_id, action.to_character_id, action.to_npc_id, action.to_location_id)
                 elif isinstance(action, scheme.MasterCreateObstacle):
@@ -479,7 +493,15 @@ async def websocket_endpoint(
                     ok = False
 
             else:  # player
-                if isinstance(action, scheme.PlayerMoveToContainer):
+                if isinstance(action, scheme.PlayerWalletTransfer):
+                    ok, fields = await session_m.wallet_transfer(
+                        current_user, action.to_character_id, action.currency, action.amount, action.reason,
+                    )
+                elif isinstance(action, scheme.PlayerWalletConvert):
+                    ok, fields = await session_m.wallet_convert(
+                        current_user, action.from_currency, action.to_currency, action.amount,
+                    )
+                elif isinstance(action, scheme.PlayerMoveToContainer):
                     ok, fields = await session_m.move_to_container(
                         current_user, action.item_id, action.to_container_id, action.qty,
                     )

@@ -359,6 +359,14 @@ async def build_archive_payload(
         for link in (c.links or [])
     ]
 
+    char_ids = [c.id for c in (src.characters or [])]
+    wallets = [
+        _row_to_dict(w, models.Wallet)
+        for w in (
+            await db.execute(select(models.Wallet).where(models.Wallet.character_id.in_(char_ids)))
+        ).scalars().all()
+    ] if char_ids else []
+
     story_beats = [_row_to_dict(sb, models.StoryBeat) for sb in (src.story_beats or [])]
     story_beat_links = [
         {
@@ -533,6 +541,7 @@ async def build_archive_payload(
         "item_ownership.json": item_ownership,
         "inventories.json": inventories,
         "inventory_items.json": inventory_items,
+        "wallets.json": wallets,
         "story_beats.json": story_beats,
         "story_beat_links.json": story_beat_links,
         "scene_exposures.json": scene_exposures,
@@ -842,6 +851,22 @@ async def import_scenario_archive(
             data.setdefault("data", {})
             await _create_if_missing(db, models.Inventory, eid, data, report, "inventories")
         await db.flush()
+        for raw in _read_zip_json(zf, "wallets.json", default=[]) or []:
+            if not isinstance(raw, dict) or raw.get("id") is None:
+                continue
+            eid = _parse_uuid(raw["id"])
+            data = _filter_columns(models.Wallet, _prepare_entity(raw))
+            cid = data.get("character_id")
+            if eid is None or not cid or not await _exists(db, models.PlayerCharacter, cid):
+                report.bump(report.skipped, "wallets")
+                continue
+            if (await db.execute(select(models.Wallet.id).where(models.Wallet.character_id == cid))).first():
+                report.bump(report.skipped, "wallets")
+                continue
+            data.setdefault("data", {"balances": {}})
+            await _create_if_missing(db, models.Wallet, eid, data, report, "wallets")
+        await db.flush()
+
         for raw in _read_zip_json(zf, "inventory_items.json", default=[]) or []:
             if not isinstance(raw, dict) or raw.get("id") is None:
                 continue

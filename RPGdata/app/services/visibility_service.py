@@ -306,6 +306,27 @@ async def _scenario_inventory_keys(scenario_id) -> set[tuple[str, UUID]]:
     return {("inventory", inventory_id) for inventory_id in rows}
 
 
+async def _wallet_keys(*, scenario_id=None, character_ids: set[UUID] | None = None) -> set[tuple[str, UUID]]:
+    """Кошельки: мастеру — всех персонажей сценария, игроку — своих персонажей."""
+    from app import models
+
+    q = select(models.Wallet.id)
+    if character_ids is not None:
+        if not character_ids:
+            return set()
+        q = q.where(models.Wallet.character_id.in_(character_ids))
+    elif scenario_id:
+        members = select(models.CharacterScenario.character_id).where(
+            models.CharacterScenario.scenario_id == scenario_id
+        )
+        q = q.where(models.Wallet.character_id.in_(members))
+    else:
+        return set()
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(q)).scalars().all()
+    return {("wallet", wid) for wid in rows}
+
+
 _rebuild_locks: dict[tuple[UUID, UUID], asyncio.Lock] = {}
 
 
@@ -331,8 +352,10 @@ async def _rebuild_for_user(session_id: UUID, user_id: UUID, role: str) -> None:
     # шедулер пересобрать зону снова — петля несколько раз в секунду.
     if role == "master":
         wanted |= await _scenario_inventory_keys(getattr(inner, "scenario_id", None))
+        wanted |= await _wallet_keys(scenario_id=getattr(inner, "scenario_id", None))
     else:
         wanted |= await _player_inventory_keys(chars, getattr(inner, "scenario_id", None))
+        wanted |= await _wallet_keys(character_ids=chars)
     await replace_zone(session_id, user_id, wanted)
 
 

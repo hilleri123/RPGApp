@@ -53,6 +53,15 @@ class PlayerCharacter(Base):
         order_by="[Inventory.is_default.desc(), Inventory.sort_order, Inventory.name]",
     )
 
+    # Кошелёк персонажа: все валюты и их журнал.
+    wallet = relationship(
+        "Wallet",
+        back_populates="character",
+        uselist=False,
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
     @property
     def owned_items(self) -> list:
         """Плоский список предметов: из контейнеров (сущности сценария) и из прежнего

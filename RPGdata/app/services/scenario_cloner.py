@@ -603,6 +603,15 @@ async def _clone_scenario(
 
     await db.flush()
 
+    # Кошельки клонированных персонажей: остатки переносятся, журнал начинается заново.
+    for ch in src.characters or []:
+        new_ch_id = id_map.remap(ch.id)
+        if new_ch_id is None or new_ch_id == ch.id:
+            continue
+        wallet = (await db.execute(select(models.Wallet).where(models.Wallet.character_id == ch.id))).scalars().first()
+        if wallet is not None:
+            db.add(models.Wallet(id=uuid.uuid4(), character_id=new_ch_id, data=dict(wallet.data or {})))
+
     # Контейнеры владельцев и общие контейнеры сценария — вместе со стопками.
     await _clone_containers(
         db,

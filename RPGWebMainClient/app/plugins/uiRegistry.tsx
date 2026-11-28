@@ -6,6 +6,7 @@ import React from 'react';
 import { UI_LOADERS } from './loaders';
 import { PluginUI } from './pluginTypes';
 import DefaultActionLaunchButton from '@/app/components/session/common/actions/DefaultActionLaunchButton';
+import { WalletPanel } from '@/app/components/common/wallet/WalletPanel';
 
 
 
@@ -61,6 +62,9 @@ export function getPluginUI(pluginId: string): PluginUI | null {
 
     ScenarioDataView: dynFromPlugin(pluginId, 'ScenarioDataView', Viewer),
     ScenarioDataEditor: dynFromPlugin(pluginId, 'ScenarioDataEditor', Editor),
+
+    // Кошелёк с конвертером: свой у плагина, иначе общий.
+    WalletDataEditor: dynFromPlugin(pluginId, 'WalletDataEditor', WalletPanel as any),
 
     ActionHandler: dynFromPlugin(pluginId, 'ActionHandler', PluginActionHandlerStub),
     ActionLaunchHandler: dynFromPlugin(pluginId, 'ActionLaunchHandler', DefaultActionLaunchButton),

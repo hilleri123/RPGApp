@@ -9,6 +9,7 @@ import { EntityMasterNoteBacklinksTab } from '@/app/components/masterNotes/Entit
 import { openMasterWikiNote } from '@/app/services/stores/masterUi';
 import { useLaunchedLineageExtras } from './common/LaunchedLineageExtras';
 import { EntityJournal } from '@/app/components/chronicle/EntityJournal';
+import { ScenarioWalletTab } from '@/app/components/common/wallet/ScenarioWalletTab';
 
 export function CharacterEditDialog({ open, onClose, editingId, onSave, readOnly }: EntityEditDealogProps) {
   const { scenarioId, pluginUI } = useScenario();
@@ -48,6 +49,15 @@ export function CharacterEditDialog({ open, onClose, editingId, onSave, readOnly
           title: 'Предметы',
           content: <CharacterItemsTab dlg={dlg} />,
         },
+        ...(editingId
+          ? [
+              {
+                key: 'wallet',
+                title: 'Кошелёк',
+                content: <ScenarioWalletTab characterId={editingId} readOnly={readOnly} />,
+              },
+            ]
+          : []),
         ...(editingId && !readOnly
           ? [
               {

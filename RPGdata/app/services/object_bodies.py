@@ -141,6 +141,18 @@ async def _inventory_body(object_id: UUID, *, is_master: bool = True) -> dict | 
     return body
 
 
+async def _wallet_body(object_id: UUID, scenario_id) -> dict | None:
+    from app import models
+    from app.services import wallet_service
+
+    async with AsyncSessionLocal() as db:
+        wallet = await db.get(models.Wallet, object_id)
+        if wallet is None:
+            return None
+        currencies = await wallet_service.currencies_for_scenario(db, scenario_id)
+        return await wallet_service.wallet_body(db, wallet, currencies=currencies)
+
+
 async def _gesture_body(object_id: UUID) -> dict | None:
     async with AsyncSessionLocal() as db:
         row = await db.get(RollGesture, object_id)
@@ -206,6 +218,8 @@ async def _project_one(
 ) -> dict | None:
     if object_type == "inventory":
         return await _inventory_body(object_id, is_master=is_master)
+    if object_type == "wallet":
+        return await _wallet_body(object_id, getattr(inner, "scenario_id", None))
     if object_type == "gesture":
         return await _gesture_body(object_id)
 

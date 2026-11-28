@@ -16,6 +16,7 @@ import {
   Layers,
   ChevronDown,
   ChevronUp,
+  Coins,
 } from "lucide-react";
 import { MasterNotesPanel } from "@/app/components/masterNotes/MasterNotesPanel";
 import { Counter, StoryBeatOut } from "@/app/services/types2";
@@ -39,6 +40,7 @@ import { useUrlTab } from "@/app/services/hooks/useUrlTab";
 import { CounterValueControl } from "@/app/components/scenarios/dialogs/common/CounterValueControl";
 import { SessionFrontsTab } from "./SessionFrontsTab";
 import { SessionContainersPanel } from "@/app/components/session/common/SessionContainersPanel";
+import { SessionWalletPanel } from "@/app/components/common/wallet/SessionWalletPanel";
 import {
   EntityTagFilterChips,
   collectTagKeysFromItems,
@@ -59,6 +61,7 @@ const OBJECT_TABS: readonly MasterContentTab[] = [
   "obstacles",
   "characters",
   "containers",
+  "wallets",
 ];
 
 interface MasterContentPanelProps {
@@ -75,6 +78,7 @@ export function MasterContentPanel({ sessionId, section = "content" }: MasterCon
     scenes,
     applySceneExposure,
     reloadSessionFields,
+    characters,
   } = useSessionWebSocket(sessionId);
 
   const { dispatches } = useCommonSessionWebSocket(sessionId);
@@ -319,6 +323,9 @@ export function MasterContentPanel({ sessionId, section = "content" }: MasterCon
               <TabsTrigger value="containers" className="flex items-center gap-1.5 text-xs">
                 <Package className="w-3.5 h-3.5" /> Контейнеры
               </TabsTrigger>
+              <TabsTrigger value="wallets" className="flex items-center gap-1.5 text-xs">
+                <Coins className="w-3.5 h-3.5" /> Кошельки
+              </TabsTrigger>
             </>
           )}
         </TabsList>
@@ -492,6 +499,17 @@ export function MasterContentPanel({ sessionId, section = "content" }: MasterCon
             onEditCharacter={entityDialogs.editCharacter}
             onViewCharacter={entityDialogs.viewCharacter}
           />
+        </TabsContent>
+
+        <TabsContent value="wallets" className="flex-1 min-h-0 overflow-auto space-y-3">
+          {(characters ?? []).map((ch: any) => (
+            <details key={ch.id} className="rounded border border-gray-800 p-2">
+              <summary className="cursor-pointer text-sm text-gray-200">{ch.name}</summary>
+              <div className="mt-2">
+                <SessionWalletPanel sessionId={sessionId} characterId={String(ch.id)} />
+              </div>
+            </details>
+          ))}
         </TabsContent>
 
         <TabsContent value="containers" className="flex-1 min-h-0 overflow-auto">

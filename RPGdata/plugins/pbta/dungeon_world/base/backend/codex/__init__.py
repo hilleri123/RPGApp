@@ -28,6 +28,8 @@ class FullCodex(FullCodexBase):
         self.items = ItemsCodex()
         self.npcs  = NpcCodex()
         self.name_generators = NameGeneratorsCodex()
+        # Валюта по правилам DW — монеты (цены снаряжения и «Пирушка» в монетах).
+        self.currencies = [{"id": "coin", "title": "Монеты", "rate": 1}]
 
     def as_config(self) -> dict:
         base = super().as_config()

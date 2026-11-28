@@ -32,6 +32,7 @@ from .scenario_tags import router as scenario_tags_router
 from .fronts import router as fronts_router
 from .flaticon import router as flaticon_router
 from .containers import router as containers_router
+from .wallets import router as wallets_router
 
 
 routers = [
@@ -49,6 +50,7 @@ routers = [
     item_router,
     characters_router, npcs_router,
     containers_router,
+    wallets_router,
     session_router, lobby_router, observer_router,
     counter_router, notes_router,
     story_beat_router,

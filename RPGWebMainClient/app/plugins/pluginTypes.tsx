@@ -42,6 +42,9 @@ export type PluginUI = {
   SceneDataEditor: React.ComponentType<any>;
   ScenarioDataView: React.ComponentType<any>;
   ScenarioDataEditor: React.ComponentType<any>;
+  /** Необязательные: без них — общие редакторы приложения. */
+  ContainerDataEditor?: React.ComponentType<any>;
+  WalletDataEditor?: React.ComponentType<any>;
 
   ActionHandler: React.ComponentType<ActionHandlerProps>;
   /** Per-action-key launch button (falls back to DefaultActionLaunchButton). */

@@ -10,6 +10,7 @@ export * from "./character";
 export * from "./npc";
 export * from "./item";
 export * from "./container";
+export * from "./wallet";
 export * from "./story_beat";
 export * from "./obstacle";
 
