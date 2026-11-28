@@ -38,6 +38,7 @@ import { countUnread } from "@/app/components/session/common/sessionMessages";
 import { useUrlTab } from "@/app/services/hooks/useUrlTab";
 import { CounterValueControl } from "@/app/components/scenarios/dialogs/common/CounterValueControl";
 import { SessionFrontsTab } from "./SessionFrontsTab";
+import { SessionContainersPanel } from "@/app/components/session/common/SessionContainersPanel";
 import {
   EntityTagFilterChips,
   collectTagKeysFromItems,
@@ -57,6 +58,7 @@ const OBJECT_TABS: readonly MasterContentTab[] = [
   "items",
   "obstacles",
   "characters",
+  "containers",
 ];
 
 interface MasterContentPanelProps {
@@ -314,6 +316,9 @@ export function MasterContentPanel({ sessionId, section = "content" }: MasterCon
               <TabsTrigger value="characters" className="flex items-center gap-1.5 text-xs">
                 <UserRound className="w-3.5 h-3.5" /> Персонажи
               </TabsTrigger>
+              <TabsTrigger value="containers" className="flex items-center gap-1.5 text-xs">
+                <Package className="w-3.5 h-3.5" /> Контейнеры
+              </TabsTrigger>
             </>
           )}
         </TabsList>
@@ -486,6 +491,13 @@ export function MasterContentPanel({ sessionId, section = "content" }: MasterCon
             onCreate={() => setCharacterDlg({ entity: null, readOnly: false })}
             onEditCharacter={entityDialogs.editCharacter}
             onViewCharacter={entityDialogs.viewCharacter}
+          />
+        </TabsContent>
+
+        <TabsContent value="containers" className="flex-1 min-h-0 overflow-auto">
+          <SessionContainersPanel
+            sessionId={sessionId}
+            onItemInfo={(it) => entityDialogs.viewItem(it as any)}
           />
         </TabsContent>
       </Tabs>

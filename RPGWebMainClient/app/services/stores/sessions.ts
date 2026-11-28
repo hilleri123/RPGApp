@@ -22,6 +22,7 @@ import type {
   Counter,
   Factory,
   StoryBeatOut,
+  ItemContainer,
 } from '../types2';
 
 import type { LogMsg } from '../types/logmsg';
@@ -56,6 +57,8 @@ type EnrichedSession = {
   items: GameItem[];
   scenes: Scene[];
   mapOverlays: MapOverlay[];
+  /** Контейнеры предметов в зоне видимости (свои, общие открытые; мастеру — все). */
+  containers: ItemContainer[];
   observers: Observer[];
 
   notes: Note[];
@@ -482,6 +485,7 @@ function toEnrichedSession(
     items:         sessionData.items        ?? [],
     scenes:        sessionData.scenes       ?? [],
     mapOverlays:   (sessionData as any).map_overlays ?? [],
+    containers:    (sessionData as any).inventories ?? [],
     observers:     sessionData.observers    ?? [],
     notes:         sessionData.notes        ?? [],
     counters:      sessionData.counters     ?? [],

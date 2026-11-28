@@ -12,8 +12,7 @@ import { applicationApiService } from "@/app/services/api/application";
 import { useSessionsStore } from "@/app/services/stores/sessions";
 import { DialogModeProvider } from "@/app/components/scenarios/dialogs/common/DialogModeContext";
 
-import { ItemDraggableSquare } from "@/app/components/common/squares/ItemDraggableSquare";
-import { ContextActions } from "@/app/components/common/DraggableSquare";
+import { SessionContainersPanel } from "@/app/components/session/common/SessionContainersPanel";
 import { SessionEntityDialogs } from "@/app/components/session/common/SessionEntityDialogs";
 import { useSessionEntityDialogs } from "@/app/services/hooks/session/useSessionEntityDialogs";
 
@@ -122,11 +121,6 @@ export default function PlayerCharacterTab({ sessionId }: PlayerCharacterTabProp
     };
   }, [character, scene, rulesConfig, rulesLoading]);
 
-  const ownedItems = useMemo(() => {
-    const raw = character.owned_items ?? [];
-    return Array.isArray(raw) ? raw : [];
-  }, [character]);
-
   return (
     <div className="flex flex-col min-h-0 h-full">
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabKey)} className="flex flex-col min-h-0 flex-1">
@@ -182,31 +176,16 @@ export default function PlayerCharacterTab({ sessionId }: PlayerCharacterTabProp
         </TabsContent>
 
         <TabsContent value="items" className="flex-1 min-h-0 overflow-y-auto overscroll-contain mt-0 pr-1">
-            <div className="flex flex-wrap gap-2">
-              {ownedItems.map((it: any) => {
-                const id = String(it?.id ?? it);
-                return (
-                  <ItemDraggableSquare
-                    key={id}
-                    item={it}
-                    isFullSize={true}
-                    onInfo={() => entityDialogs.viewItem(it)}
-                    contextItems={[
-                      {
-                        ...ContextActions.dropItem,
-                        label: canDrop ? "Бросить в сцену" : "Бросить (нельзя вне сцены)",
-                        onClick: () => {
-                          if (!canDrop) return;
-                          dropItem(id);
-                        },
-                      },
-                    ]}
-                  />
-                );
-              })}
-
-              {ownedItems.length === 0 ? <div className="text-xs text-gray-500 italic">Пусто.</div> : null}
-            </div>
+          {/* Вещи персонажа — по контейнерам, плюс общие контейнеры, открытые всем игрокам. */}
+          <SessionContainersPanel
+            sessionId={sessionId}
+            characterId={characterId ? String(characterId) : null}
+            onItemInfo={(it) => entityDialogs.viewItem(it as any)}
+            onDrop={(id) => {
+              if (canDrop) dropItem(id);
+            }}
+            canDrop={canDrop}
+          />
         </TabsContent>
       </Tabs>
 

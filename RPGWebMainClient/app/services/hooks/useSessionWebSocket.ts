@@ -71,7 +71,7 @@ export function useSessionWebSocket(sessionId: string) {
     state => state.sessions[sessionId]
   );
   const { 
-    session, locations, characters, npcs, items, scenes, mapOverlays,
+    session, locations, characters, npcs, items, scenes, mapOverlays, containers,
     notes, counters, storyBeats, factories, actions,
     logs, notifications, dispatches, message_replies, observers, settings, 
     audio_queue, audio_player, timeline, audio,
@@ -205,6 +205,34 @@ export function useSessionWebSocket(sessionId: string) {
     };
     sendAction(socketAction);
   }, [sendAction]);
+
+  // ── Контейнеры предметов ────────────────────────────────────────────────
+  const createContainer = useCallback((payload: {
+    name: string; character_id?: string; npc_id?: string; open_to_players?: boolean;
+  }) => {
+    sendAction({ user_role: MASTER_ROLE, msg_type: 'create_container', ...payload } as any);
+  }, [sendAction]);
+
+  const updateContainer = useCallback((containerId: string, patch: {
+    name?: string; open_to_players?: boolean; data?: Record<string, any>;
+  }) => {
+    sendAction({ user_role: MASTER_ROLE, msg_type: 'update_container', container_id: containerId, ...patch } as any);
+  }, [sendAction]);
+
+  const deleteContainer = useCallback((containerId: string) => {
+    sendAction({ user_role: MASTER_ROLE, msg_type: 'delete_container', container_id: containerId } as any);
+  }, [sendAction]);
+
+  /** Переложить предмет (или qty из стопки). Мастеру — куда угодно, игроку — между своими и общими. */
+  const moveToContainer = useCallback((itemId: string, toContainerId: string, qty?: number) => {
+    sendAction({
+      user_role: isMaster ? MASTER_ROLE : 'player',
+      msg_type: 'move_to_container',
+      item_id: itemId,
+      to_container_id: toContainerId,
+      ...(qty != null ? { qty } : {}),
+    } as any);
+  }, [sendAction, isMaster]);
 
   const mergeScene = useCallback((sceneId: string, toSceneId: string) => {
     const action: MasterMergeScene = {
@@ -798,12 +826,13 @@ export function useSessionWebSocket(sessionId: string) {
   // Мемоизация результата чтобы не пересоздавать объект на каждый рендер
   return useMemo(() => ({
     connected, selfPlayer,
-    session, locations, characters, npcs, items, scenes, mapOverlays, notes, counters, logs, actions, observers, settings,
+    session, locations, characters, npcs, items, scenes, mapOverlays, containers, notes, counters, logs, actions, observers, settings,
     audio_queue, audio_player, presentedEntity, dataRevealedEntities, playerSeen,
     isMaster, isPlayer, notifications, dispatches, message_replies, storyBeats, factories, pluginUI, timeline, audio,
     setLocationCheck, addScene, updateScene, delScene, expandScene, setShowParentSceneMap, collapseScene, moveCharacterToScene, makeNPCDead,
     createSceneCanvases, deleteSceneCanvas, setShownCanvas, setPlayerCanvas, updateSceneCanvas,
     saveMapOverlay, deleteMapOverlay, mergeMapOverlay, setLocationMapGrid,
+    createContainer, updateContainer, deleteContainer, moveToContainer,
     moveToScene, moveOutScene, mergeScene, setMainScene, setSceneLocation, setSceneTime, setSessionTime, makeElementPublic,
     moveItem, dropItem, takeItem, submitActionStep, patchActionStep, updateSettings, setDefaultSettings,
     masterKickPlayer, masterDeselectPlayerCharacter, masterAssignPlayerCharacter, masterSetPlayerColor,
@@ -814,12 +843,13 @@ export function useSessionWebSocket(sessionId: string) {
     sendRequest, createFactoryObject, applySceneExposure, audioCommand, audioPlayEntry, enqueueAudioTrack, setMasterVolume, syncPosition, toggleLocationHidden,
     reloadSessionFields, presentEntity, dismissPresentedEntity, grantEntityDataAccess, revokeEntityDataAccess,
   }), [
-    connected, selfPlayer, session, locations, characters, npcs, items, scenes, mapOverlays, observers, settings,
+    connected, selfPlayer, session, locations, characters, npcs, items, scenes, mapOverlays, containers, observers, settings,
     audio_queue, audio_player, presentedEntity, dataRevealedEntities, playerSeen,
     notes, counters, logs, actions, isMaster, isPlayer, notifications, dispatches, message_replies, storyBeats, factories, pluginUI, timeline, audio,
     setLocationCheck, addScene, updateScene, delScene, expandScene, setShowParentSceneMap, collapseScene, moveCharacterToScene, makeNPCDead,
     createSceneCanvases, deleteSceneCanvas, setShownCanvas, setPlayerCanvas, updateSceneCanvas,
     saveMapOverlay, deleteMapOverlay, mergeMapOverlay, setLocationMapGrid,
+    createContainer, updateContainer, deleteContainer, moveToContainer,
     moveToScene, moveOutScene, mergeScene, setMainScene, setSceneLocation, setSceneTime, setSessionTime, makeElementPublic,
     moveItem, dropItem, takeItem, submitActionStep, patchActionStep, updateSettings, setDefaultSettings,
     masterKickPlayer, masterDeselectPlayerCharacter, masterAssignPlayerCharacter, masterSetPlayerColor,

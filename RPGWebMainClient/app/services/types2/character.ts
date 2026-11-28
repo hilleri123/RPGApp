@@ -1,3 +1,4 @@
+import type { ItemContainer } from './container';
 import { Player } from '../types/lobby';
 import type { UUID } from './common';
 import type { EntityData, Issue, UpsertResult, WithLineage } from './entities';
@@ -27,6 +28,8 @@ export interface PlayerCharacterOut extends PlayerCharacterBase, WithLineage {
   // scenario_id: UUID;
   bound_user_id?: UUID | null;
   owned_items: GameItemOut[];
+  /** Контейнеры владельца со стопками предметов. */
+  containers?: ItemContainer[];
 }
 
 // соответствует PlayerCharacter (бэк) = Out + data

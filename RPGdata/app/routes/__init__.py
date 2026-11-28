@@ -31,6 +31,7 @@ from .entity_lineage import router as entity_lineage_router
 from .scenario_tags import router as scenario_tags_router
 from .fronts import router as fronts_router
 from .flaticon import router as flaticon_router
+from .containers import router as containers_router
 
 
 routers = [
@@ -47,6 +48,7 @@ routers = [
     rulesystem_router, config_router,
     item_router,
     characters_router, npcs_router,
+    containers_router,
     session_router, lobby_router, observer_router,
     counter_router, notes_router,
     story_beat_router,

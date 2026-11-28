@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 
 import HtmlEditor from '@/app/components/common/HtmlEditor';
 import { InventoryEditor } from '../common/InventoryEditor';
+import { ContainersPanel } from '../common/ContainersPanel';
 import ImagePicker from '@/app/components/common/MapGallery';
 import { useDialogMode } from '../common/DialogModeContext';
 import ValidationIssues from '@/app/components/rules/ValidationIssues';
@@ -305,6 +306,16 @@ export function NpcItemsTab({ dlg }: any) {
           ? 'Связи владения сохраняются вместе с NPC. Новый предмет можно создать кнопками выше или выбрать из списка.'
           : 'Предметы выбираются из шаблонов пака; создавать и править их нужно на вкладке предметов пака.'}
       </div>
+
+      {canManageItems && scenarioId && dlg.form?.id ? (
+        <ContainersPanel
+          scenarioId={scenarioId}
+          owner={{ type: 'npc', id: String(dlg.form.id) }}
+          readOnly={readOnly}
+          reloadKey={dlg.form?.owned_items}
+          onChanged={() => void dlg.reloadLookups?.()}
+        />
+      ) : null}
 
       {canManageItems && scenarioId ? (
         <>
