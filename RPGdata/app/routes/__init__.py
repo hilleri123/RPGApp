@@ -67,3 +67,11 @@ routers = [
     fronts_router,
     flaticon_router,
 ] + scenarios_routers + access_groups_routers + image_routers + template_routers
+
+# Комментарии тестировщика — только на деве, на проде ручки нет.
+from app.infrastructure.settings import settings as _settings
+
+if _settings.env != "production":
+    from .dev_feedback import router as dev_feedback_router
+
+    routers.append(dev_feedback_router)

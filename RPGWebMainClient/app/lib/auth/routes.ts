@@ -1,5 +1,7 @@
 /** Paths reachable without a session cookie (middleware + client guards). */
-const PUBLIC_EXACT = new Set(['/', '/login', '/observer', '/contacts']);
+// '/dev-feedback' — форма комментария дев-стенда: открывается и со страницы входа.
+// Без флага NEXT_PUBLIC_DEV_FEEDBACK страница сама отдаёт 404.
+const PUBLIC_EXACT = new Set(['/', '/login', '/observer', '/contacts', '/dev-feedback']);
 
 const PUBLIC_PREFIXES = ['/auth/link', '/session-obs'];
 

@@ -35,6 +35,8 @@ PUBLIC_ROUTES = {
     ("GET", "/health"): "liveness-проба для healthcheck в compose",
     ("GET", "/rulesystems"): "каталог систем правил, данных пользователей нет",
     ("GET", "/integrations/flaticon/credits"): "атрибуция авторов иконок на странице контактов",
+    ("POST", "/dev/feedback"): "только дев: комментарий тестировщика, можно и без входа",
+    ("GET", "/dev/feedback"): "только дев: список комментариев тестировщика",
 }
 
 # WS-каналы, открытые осознанно. Каталог комнат (`GET /session-obs/rooms`)
