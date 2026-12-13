@@ -149,6 +149,15 @@ def upgrade() -> None:
     )
     op.execute("UPDATE inventory_item ii SET stack_key = g.copied_from FROM game_item g "
                "WHERE g.id = ii.item_id AND ii.stack_key IS NULL")
+    # Теневые сумки, которые не стали ничьим контейнером (их участник — шаблон пака
+    # или уже есть основной), пустые и безымянные: иначе они висят «общими» в сценарии.
+    op.execute(
+        """
+        DELETE FROM inventory i
+        WHERE i.character_id IS NULL AND i.npc_id IS NULL AND i.name = ''
+          AND NOT EXISTS (SELECT 1 FROM inventory_item ii WHERE ii.inventory_id = i.id)
+        """
+    )
 
 
 def downgrade() -> None:
