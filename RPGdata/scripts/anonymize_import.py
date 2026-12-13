@@ -23,6 +23,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 
 from sqlalchemy import text
@@ -33,6 +34,24 @@ from app.infrastructure.settings import settings
 
 PROD_ORIGINS = ("https://www.rpgzona.xyz", "https://rpgzona.xyz", "https://www.rpgzona.ru", "https://rpgzona.ru")
 TEXT_TYPES = ("text", "character varying", "json", "jsonb")
+
+
+WORD_CHARS = r"[:alnum:]_+/="
+
+
+def _word_pattern(term: str) -> str:
+    """Регулярка Postgres: term, не прилепленный к букве, цифре или символам base64."""
+    escaped = re.sub(r"([^\w\s])", r"\\\1", term)
+    return f"(?<![{WORD_CHARS}]){escaped}(?![{WORD_CHARS}])"
+
+
+def _word_regex(term: str) -> re.Pattern[str]:
+    """То же для Python (ключи Redis)."""
+    return re.compile(rf"(?<![\w+/=]){re.escape(term)}(?![\w+/=])")
+
+
+def _pg_replacement(new: str) -> str:
+    return new.replace("\\", "\\\\")
 
 
 def _alias(user_id: str) -> tuple[str, str]:
@@ -85,9 +104,21 @@ async def anonymize_db(base_url: str, map_out: Path) -> None:
         changed = 0
         for table, column, data_type in columns:
             cast = {"json": "::json", "jsonb": "::jsonb"}.get(data_type, "")
-            for old, new in ordered + origins:
-                if table == "user" and column in ("full_name", "email", "tg"):
-                    continue
+            if table == "user" and column in ("full_name", "email", "tg"):
+                continue
+            for old, new in ordered:
+                # Только отдельным словом: короткое имя («Mat») не должно
+                # заменяться внутри base64-картинок, id и чужих слов.
+                result = await conn.execute(
+                    text(
+                        f'UPDATE "{table}" SET "{column}" = '
+                        f'regexp_replace("{column}"::text, :pattern, :new, \'g\'){cast} '
+                        f'WHERE strpos("{column}"::text, :old) > 0'
+                    ),
+                    {"old": old, "new": _pg_replacement(new), "pattern": _word_pattern(old)},
+                )
+                changed += result.rowcount or 0
+            for old, new in origins:
                 result = await conn.execute(
                     text(
                         f'UPDATE "{table}" SET "{column}" = replace("{column}"::text, :old, :new){cast} '
@@ -106,15 +137,21 @@ async def import_redis(map_path: Path, folder: Path) -> None:
     from app.infrastructure.redis_service import redis_client
 
     data = json.loads(map_path.read_text(encoding="utf-8"))
-    pairs = [tuple(p) for p in data["replacements"]] + [tuple(p) for p in data["origins"]]
+    names = [
+        (_word_regex(json.dumps(old, ensure_ascii=False)[1:-1]), json.dumps(new, ensure_ascii=False)[1:-1])
+        for old, new in data["replacements"]
+    ]
+    origins = [tuple(p) for p in data["origins"]]
     added = skipped = 0
     for path in sorted(folder.glob("*.json")):
         key = path.stem.replace("__", ":")
         raw = path.read_text(encoding="utf-8").strip()
         if not raw:
             continue
-        for old, new in pairs:
-            raw = raw.replace(json.dumps(old, ensure_ascii=False)[1:-1], json.dumps(new, ensure_ascii=False)[1:-1])
+        for pattern, new in names:
+            raw = pattern.sub(lambda _m, new=new: new, raw)
+        for old, new in origins:
+            raw = raw.replace(old, new)
         value = json.loads(raw)
         ok = await redis_client.json().set(key, "$", value, nx=True)
         if ok:
