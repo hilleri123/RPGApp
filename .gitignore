@@ -9,6 +9,13 @@ __pycache__/
 # backups
 backups
 
+# комментарии с дев-стенда (снимки экрана, состояние)
+RPGdata/dev_feedback/
+# дампы импорта с прода на дев и временные файлы (карта имён, ключи Redis)
+.dev_data/
+RPGdata/.prod_import_map.json
+RPGdata/.prod_import_redis/
+
 # Distribution / packaging
 .Python
 build/

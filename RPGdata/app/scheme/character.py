@@ -6,7 +6,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, HttpUrl, Field
 
 from .common import ORMWithTagsModel, UpsertPayload, UpsertResult
-from .game_item import GameItemOut, ItemContainedLinkIn, GameItemOut
+from .game_item import GameItemOut, ItemContainedLinkIn
+from .container import ItemContainerOut
 
 
 
@@ -40,6 +41,7 @@ class PlayerCharacterOut(PlayerCharacterBase, ORMWithTagsModel):
     bound_user_id: Optional[UUID] = None
     data: Dict[str, Any] = Field(default_factory=dict)
     owned_items: list[GameItemOut] = Field(default_factory=list)
+    containers: list[ItemContainerOut] = Field(default_factory=list)
 
     class Config:
         from_attributes = True

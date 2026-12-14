@@ -65,7 +65,7 @@ class ItemUpsertResult(UpsertResult):
 
 # ------- OWNER ------------------
 
-OwnerType = Literal["character", "npc", "item"]
+OwnerType = Literal["character", "npc", "item", "container"]
 
 class ItemOwnerShort(BaseModel):
     type: OwnerType
@@ -111,6 +111,25 @@ class GameItemWithOwnerShort(GameItemList):
                 link = getattr(obj, "ownership_link", None)
 
         owner = data.get("owner")
+        if owner is None and link is None and not isinstance(obj, dict):
+            # Предмет в контейнере: владелец — хозяин контейнера, у общего — сам контейнер.
+            try:
+                container_link = getattr(obj, "container_link", None)
+            except Exception:  # не загружено в async — владельца не показываем
+                container_link = None
+            container = getattr(container_link, "inventory", None) if container_link is not None else None
+            if container is not None:
+                holder = getattr(container, "character", None) or getattr(container, "npc", None)
+                if holder is not None:
+                    owner = ItemOwnerShort(
+                        type="character" if getattr(container, "character_id", None) else "npc",
+                        id=holder.id,
+                        name=holder.name,
+                        icon_url=getattr(holder, "icon_url", None),
+                        img_url=getattr(holder, "img_url", None),
+                    )
+                else:
+                    owner = ItemOwnerShort(type="container", id=container.id, name=container.name or "")
         if owner is None and link is not None:
             if getattr(link, "character", None) is not None:
                 c = link.character

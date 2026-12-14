@@ -40,6 +40,15 @@ class GameItem(Base):
         cascade="all, delete-orphan",
     )
 
+    # Контейнер, в котором лежит предмет (и количество в стопке).
+    container_link = relationship(
+        "InventoryItem",
+        back_populates="item",
+        uselist=False,
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
     contained_item_links = relationship(
         "ItemOwnership",
         foreign_keys="[ItemOwnership.owner_item_id]",

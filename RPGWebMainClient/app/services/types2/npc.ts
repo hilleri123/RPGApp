@@ -1,3 +1,4 @@
+import type { ItemContainer } from './container';
 import type { UUID } from './common';
 import type { EntityData, Issue, UpsertResult, WithLineage } from './entities';
 import type { ItemContainedLinkIn, GameItemOut } from './item';
@@ -20,6 +21,8 @@ export interface NPCOut extends NPCBase, WithLineage {
   id: UUID;
   // scenario_id: UUID;
   owned_items: GameItemOut[];
+  /** Контейнеры владельца со стопками предметов. */
+  containers?: ItemContainer[];
 }
 
 // соответствует NPC (бэк) = Out + data

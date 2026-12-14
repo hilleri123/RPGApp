@@ -22,6 +22,8 @@ import type {
   Counter,
   Factory,
   StoryBeatOut,
+  ItemContainer,
+  CharacterWallet,
 } from '../types2';
 
 import type { LogMsg } from '../types/logmsg';
@@ -56,6 +58,10 @@ type EnrichedSession = {
   items: GameItem[];
   scenes: Scene[];
   mapOverlays: MapOverlay[];
+  /** Контейнеры предметов в зоне видимости (свои, общие открытые; мастеру — все). */
+  containers: ItemContainer[];
+  /** Кошельки персонажей (свой — игроку, все — мастеру). */
+  wallets: CharacterWallet[];
   observers: Observer[];
 
   notes: Note[];
@@ -269,12 +275,13 @@ const OBJECT_FIELDS: Record<string, string> = {
   log: 'logs',
   audio_queue: 'audio_queue',
   inventory: 'inventories',
+  wallet: 'wallets',
   gesture: 'gestures',
 };
 
 const OBJECT_ORDER = [
   'player_character', 'npc', 'game_item', 'location', 'obstacle', 'note', 'story_beat',
-  'inventory', 'log', 'audio_queue', 'gesture', 'scene', 'action',
+  'inventory', 'wallet', 'log', 'audio_queue', 'gesture', 'scene', 'action',
 ];
 
 function upsertById(list: any[], body: any): any[] {
@@ -482,6 +489,8 @@ function toEnrichedSession(
     items:         sessionData.items        ?? [],
     scenes:        sessionData.scenes       ?? [],
     mapOverlays:   (sessionData as any).map_overlays ?? [],
+    containers:    (sessionData as any).inventories ?? [],
+    wallets:       (sessionData as any).wallets ?? [],
     observers:     sessionData.observers    ?? [],
     notes:         sessionData.notes        ?? [],
     counters:      sessionData.counters     ?? [],

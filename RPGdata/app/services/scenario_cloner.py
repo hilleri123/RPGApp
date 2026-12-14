@@ -332,6 +332,65 @@ async def _copy_owned_template_sets(
     return template_id_map
 
 
+async def _clone_containers(
+    db: AsyncSession,
+    *,
+    source_scenario_id: UUID,
+    target_scenario_id: UUID,
+    owners: list,
+    id_map: "IdMap",
+    known_items: set,
+) -> None:
+    """Копирует контейнеры (личные и общие) с их стопками в новый сценарий."""
+    from app.models.inventory import Inventory, InventoryItem
+
+    sources: list[tuple[Inventory, UUID | None, UUID | None]] = []
+    for owner in owners:
+        for container in getattr(owner, "containers", None) or []:
+            if isinstance(owner, models.NPC):
+                sources.append((container, None, id_map.remap(owner.id)))
+            else:
+                sources.append((container, id_map.remap(owner.id), None))
+    shared = (
+        await db.execute(
+            select(Inventory).where(
+                Inventory.scenario_id == source_scenario_id,
+                Inventory.character_id.is_(None),
+                Inventory.npc_id.is_(None),
+            )
+        )
+    ).scalars().all()
+    sources.extend((container, None, None) for container in shared)
+
+    for container, char_id, npc_id in sources:
+        new_container = Inventory(
+            id=id_map.register(container.id),
+            scenario_id=target_scenario_id,
+            name=container.name,
+            character_id=char_id,
+            npc_id=npc_id,
+            data=dict(container.data or {}),
+            open_to_players=bool(container.open_to_players),
+            is_default=bool(container.is_default),
+            sort_order=int(container.sort_order or 0),
+        )
+        db.add(new_container)
+        await db.flush()
+        for link in container.links or []:
+            if link.item_id not in known_items and link.item_id not in id_map._m:
+                continue
+            db.add(
+                InventoryItem(
+                    inventory_id=new_container.id,
+                    item_id=id_map.remap(link.item_id),
+                    qty=link.qty,
+                    equipped=link.equipped,
+                    stack_key=link.stack_key,
+                )
+            )
+    await db.flush()
+
+
 async def _remap_exposure_template_links(
     db: AsyncSession,
     *,
@@ -544,24 +603,24 @@ async def _clone_scenario(
 
     await db.flush()
 
-    # item ownership (after all owners exist)
-    all_ownership_sources = list(src.npcs or []) + list(src.characters or [])
-    for owner_obj in all_ownership_sources:
-        for link in getattr(owner_obj, "owned_item_links", None) or []:
-            old_item_id = link.item_id
-            if old_item_id not in item_by_old and old_item_id not in id_map._m:
-                continue
-            new_item_id = id_map.remap(old_item_id)
-            kwargs: dict[str, Any] = {
-                "item_id": new_item_id,
-                "qty": link.qty,
-                "equipped": link.equipped,
-            }
-            if isinstance(owner_obj, models.NPC):
-                kwargs["npc_id"] = id_map.remap(owner_obj.id)
-            else:
-                kwargs["character_id"] = id_map.remap(owner_obj.id)
-            db.add(models.ItemOwnership(**kwargs))
+    # Кошельки клонированных персонажей: остатки переносятся, журнал начинается заново.
+    for ch in src.characters or []:
+        new_ch_id = id_map.remap(ch.id)
+        if new_ch_id is None or new_ch_id == ch.id:
+            continue
+        wallet = (await db.execute(select(models.Wallet).where(models.Wallet.character_id == ch.id))).scalars().first()
+        if wallet is not None:
+            db.add(models.Wallet(id=uuid.uuid4(), character_id=new_ch_id, data=dict(wallet.data or {})))
+
+    # Контейнеры владельцев и общие контейнеры сценария — вместе со стопками.
+    await _clone_containers(
+        db,
+        source_scenario_id=src.id,
+        target_scenario_id=new_sid,
+        owners=list(src.npcs or []) + list(src.characters or []),
+        id_map=id_map,
+        known_items=set(item_by_old),
+    )
 
     # container items
     for item in src.items or []:

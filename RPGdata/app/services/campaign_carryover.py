@@ -98,34 +98,65 @@ def _create_item_from_dump(
     return new_id
 
 
-def _attach_owned_items(
+async def _attach_owned_items(
     db: AsyncSession,
     *,
     scenario_id: UUID,
     owner_kind: str,
     owner_id: UUID,
     owned_items: list[dict] | None,
+    containers: list[dict] | None = None,
     rule_id_str: str | None = None,
 ) -> None:
+    """Восстанавливает предметы владельца в новом сценарии.
+
+    Если в выгрузке есть контейнеры — пересоздаёт их (имя, data, стопки), иначе
+    кладёт плоский список предметов в основной контейнер.
+    """
+    from app.services import inventory_service
+
+    if owner_kind not in ("character", "npc"):
+        return
+    owner = {"character_id": owner_id} if owner_kind == "character" else {"npc_id": owner_id}
+    await db.flush()
+
+    if containers:
+        for raw in containers:
+            if raw.get("is_default"):
+                target = await inventory_service.default_container(db, scenario_id=scenario_id, **owner)
+                target.name = raw.get("name") or target.name
+                target.data = copy.deepcopy(raw.get("data") or {})
+            else:
+                target = await inventory_service.create_container(
+                    db,
+                    scenario_id=scenario_id,
+                    name=raw.get("name") or "Контейнер",
+                    data=copy.deepcopy(raw.get("data") or {}),
+                    **owner,
+                )
+            for item_data in raw.get("items") or []:
+                item_id = _create_item_from_dump(db, scenario_id, item_data, rule_id_str=rule_id_str)
+                await db.flush()
+                await inventory_service.place_item(
+                    db,
+                    item_id=item_id,
+                    container_id=target.id,
+                    qty=item_data.get("qty") or 1,
+                    equipped=bool(item_data.get("equipped")),
+                )
+        return
+
     for item_data in owned_items or []:
-        item_id = _create_item_from_dump(
+        item_id = _create_item_from_dump(db, scenario_id, item_data, rule_id_str=rule_id_str)
+        await db.flush()
+        await inventory_service.put_in_default(
             db,
-            scenario_id,
-            item_data,
-            rule_id_str=rule_id_str,
+            item_id=item_id,
+            scenario_id=scenario_id,
+            qty=item_data.get("qty") or 1,
+            equipped=bool(item_data.get("equipped")),
+            **owner,
         )
-        kwargs: dict[str, Any] = {
-            "item_id": item_id,
-            "qty": item_data.get("qty") or 1,
-            "equipped": bool(item_data.get("equipped")),
-        }
-        if owner_kind == "character":
-            kwargs["character_id"] = owner_id
-        elif owner_kind == "npc":
-            kwargs["npc_id"] = owner_id
-        else:
-            continue
-        db.add(models.ItemOwnership(**kwargs))
 
 
 def build_application_characters(
@@ -145,6 +176,8 @@ def build_application_characters(
         data = copy.deepcopy(ch.get("data") or {})
         if owned:
             data["_campaign_owned_items"] = owned
+        if ch.get("containers"):
+            data["_campaign_containers"] = ch.get("containers")
         rule_id_str = resolve_rule_id_from_data(data) or ""
         out.append(
             models.CharacterApplication(
@@ -188,12 +221,14 @@ async def apply_carryover_after_clone(
             continue
         owned = ch_data.get("owned_items") or []
         data_owned = (ch_data.get("data") or {}).get("_campaign_owned_items") or []
-        _attach_owned_items(
+        data_containers = (ch_data.get("data") or {}).get("_campaign_containers") or []
+        await _attach_owned_items(
             db,
             scenario_id=scenario_id,
             owner_kind="character",
             owner_id=char_id,
             owned_items=owned or data_owned,
+            containers=ch_data.get("containers") or data_containers,
             rule_id_str=rule_id_str,
         )
 
@@ -216,12 +251,13 @@ async def apply_carryover_after_clone(
             )
         )
         await db.flush()
-        _attach_owned_items(
+        await _attach_owned_items(
             db,
             scenario_id=scenario_id,
             owner_kind="npc",
             owner_id=new_npc_id,
             owned_items=npc_data.get("owned_items"),
+            containers=npc_data.get("containers"),
             rule_id_str=rule_id_str,
         )
 

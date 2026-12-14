@@ -24,6 +24,15 @@ APPLICATION_CHARACTER_TAG = "application_character"
 BOUND_ITEM_TAG = "application_bound"
 
 
+def _character_items(pc) -> list:
+    """Предметы персонажа: из его контейнеров и из прежнего владения (если оно загружено)."""
+    out = []
+    for container in getattr(pc, "containers", None) or []:
+        out.extend(link.item for link in (getattr(container, "links", None) or []))
+    out.extend(link.item for link in (getattr(pc, "owned_item_links", None) or []))
+    return out
+
+
 def _ensure_tag(tags: list | None, tag: str) -> list:
     result = [str(t) for t in (tags or [])]
     if tag not in result:
@@ -270,7 +279,7 @@ async def grant_item_to_application_character(
     item_id: UUID,
     master_id: UUID | None = None,
     master_comment: str | None = None,
-) -> models.ItemOwnership:
+) -> models.InventoryItem:
     pc = await sync_application_character_from_application(db, app)
     item = await db.get(models.GameItem, item_id)
     if item is None:
@@ -295,26 +304,24 @@ async def grant_item_to_application_character(
         db.add(pool_item)
         await db.flush()
 
-    existing = (
-        await db.execute(
-            select(models.ItemOwnership).where(
-                models.ItemOwnership.character_id == pc.id,
-                models.ItemOwnership.item_id == pool_item.id,
-            )
-        )
-    ).scalars().first()
-    if existing:
-        return existing
+    from app.services import inventory_service
 
-    link = models.ItemOwnership(
-        character_id=pc.id,
+    # Предмет кладётся в основной контейнер персонажа (у персонажа заявки сценария нет).
+    current = await inventory_service.link_of(db, pool_item.id)
+    if current is not None:
+        container = await db.get(models.Inventory, current.inventory_id)
+        if container is not None and container.character_id == pc.id:
+            return current
+    placed_id = await inventory_service.put_in_default(
+        db,
         item_id=pool_item.id,
+        scenario_id=None,
+        character_id=pc.id,
         qty=1,
         equipped=False,
     )
-    db.add(link)
     await db.flush()
-    return link
+    return await inventory_service.link_of(db, placed_id)
 
 
 def character_dict_from_application(app: models.CharacterApplication) -> dict[str, Any]:
@@ -337,7 +344,8 @@ def character_dict_from_application(app: models.CharacterApplication) -> dict[st
                     "qty": link.qty,
                     "equipped": link.equipped,
                 }
-                for link in (pc.owned_item_links or [])
+                for container in (pc.containers or [])
+                for link in (container.links or [])
                 if link.item is not None
             ],
             "location_id": str(pc.location_id) if pc.location_id else None,
@@ -415,8 +423,7 @@ async def attach_application_characters_to_scenario(
             pc.bound_user_id = app.user_id
         attached[pc.id] = pc
 
-        for link in pc.owned_item_links or []:
-            item = link.item
+        for item in _character_items(pc):
             if item is None:
                 continue
             item.scenario_id = scenario_id
@@ -456,8 +463,7 @@ async def detach_application_pool_from_scenario(
             loc = await db.get(models.Location, pc.location_id)
             if loc is not None and loc.scenario_id == scenario_id:
                 pc.location_id = None
-        for link in pc.owned_item_links or []:
-            item = link.item
+        for item in _character_items(pc):
             if item is None:
                 continue
             if item.scenario_id == scenario_id:

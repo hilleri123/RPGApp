@@ -439,7 +439,10 @@ def test_weapon_choice_brings_bonus_and_piercing():
         id=uuid4(),
         name="s",
         data={},
-        characters=[CharacterContext(id=hero, name="Герой", data={"damage_die": "d8"}, items=[sword])],
+        characters=[CharacterContext(
+            id=hero, name="Герой", data={"damage_die": "d8"},
+            containers=[{"id": uuid4(), "name": "Снаряжение", "items": [sword]}],
+        )],
         npcs=[],
     )
     weapon = next(o for o in damage_quick_options(scene) if o["kind"] == "character_weapon")

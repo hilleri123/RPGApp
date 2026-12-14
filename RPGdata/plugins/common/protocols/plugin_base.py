@@ -4,6 +4,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from .workflow import WorkflowRouter
 from .editor_dispatch import dispatch_manager_kind
+from .default_managers import DefaultContainersManager, DefaultWalletsManager
 from ..types import ActionContext, EntityKind, SceneContext
 from ..workflows import COMMON_WORKFLOWS
 
@@ -31,6 +32,9 @@ class BaseRulesFactory:
     locations_manager_cls = None
     obstacles_manager_cls = None
     scenes_manager_cls = None
+    # Контейнер предметов: у плагина без своей реализации — общий по умолчанию.
+    containers_manager_cls = DefaultContainersManager
+    wallets_manager_cls = DefaultWalletsManager
 
     workflows: list[Any] = []
 
@@ -47,6 +51,8 @@ class BaseRulesFactory:
         self.locations = self._build_manager("locations_manager_cls")
         self.obstacles = self._build_manager("obstacles_manager_cls")
         self.scenes = self._build_manager("scenes_manager_cls")
+        self.containers = self._build_manager("containers_manager_cls")
+        self.wallets = self._build_manager("wallets_manager_cls")
 
         self.workflow_router = WorkflowRouter(self.codex)
         for workflow in self.workflows:
@@ -151,6 +157,8 @@ class BaseRulesFactory:
             "location": self.locations,
             "obstacle": self.obstacles,
             "scene": self.scenes,
+            "container": self.containers,
+            "wallet": self.wallets,
         }
         return mapping.get(entity)
 

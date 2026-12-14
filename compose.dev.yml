@@ -50,6 +50,8 @@ services:
     working_dir: /app
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+      # Кнопка «Комментарий» поверх всего — только на дев-стенде.
+      NEXT_PUBLIC_DEV_FEEDBACK: "1"
       TZ: Europe/Moscow
     ports:
       - "6602:3000"

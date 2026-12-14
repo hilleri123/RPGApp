@@ -9,6 +9,7 @@ import HtmlEditor from '@/app/components/common/HtmlEditor';
 import ImagePicker from '../../../common/MapGallery';
 import ValidationIssues from '@/app/components/rules/ValidationIssues';
 import { InventoryEditor } from '../common/InventoryEditor';
+import { ContainersPanel } from '../common/ContainersPanel';
 import { useDialogMode } from '../common/DialogModeContext';
 import { RandomNamePicker } from '@/app/components/common/RandomNamePicker';
 import { getNameGeneratorEntries } from '../common/nameGenerators';
@@ -369,6 +370,16 @@ export function CharacterItemsTab({
           ? 'Связи владения сохраняются вместе с персонажем. Новый предмет можно создать кнопками выше или выбрать из списка.'
           : 'Предметы выбираются из шаблонов пака; создавать и править их нужно на вкладке предметов пака.'}
       </div>
+
+      {canManageItems && scenarioId && ownerId ? (
+        <ContainersPanel
+          scenarioId={scenarioId}
+          owner={{ type: 'character', id: ownerId }}
+          readOnly={readOnly}
+          reloadKey={dlg.form?.owned_items}
+          onChanged={() => void dlg.reloadLookups?.()}
+        />
+      ) : null}
 
       {canManageItems && scenarioId ? (
         <>

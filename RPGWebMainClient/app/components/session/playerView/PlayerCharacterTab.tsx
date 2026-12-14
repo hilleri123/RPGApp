@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Package, BookOpen, Wrench } from "lucide-react";
+import { Package, BookOpen, Wrench, Coins } from "lucide-react";
 
 import { usePlayerSessionWebSocket } from "@/app/services/hooks/usePlayerSessionWebSocket";
 import { ScenarioScopedApiService } from "@/app/services/api/scenario_scoped";
@@ -12,8 +12,8 @@ import { applicationApiService } from "@/app/services/api/application";
 import { useSessionsStore } from "@/app/services/stores/sessions";
 import { DialogModeProvider } from "@/app/components/scenarios/dialogs/common/DialogModeContext";
 
-import { ItemDraggableSquare } from "@/app/components/common/squares/ItemDraggableSquare";
-import { ContextActions } from "@/app/components/common/DraggableSquare";
+import { SessionContainersPanel } from "@/app/components/session/common/SessionContainersPanel";
+import { SessionWalletPanel } from "@/app/components/common/wallet/SessionWalletPanel";
 import { SessionEntityDialogs } from "@/app/components/session/common/SessionEntityDialogs";
 import { useSessionEntityDialogs } from "@/app/services/hooks/session/useSessionEntityDialogs";
 
@@ -21,7 +21,7 @@ interface PlayerCharacterTabProps {
   sessionId: string;
 }
 
-type TabKey = "story" | "rules" | "items";
+type TabKey = "story" | "rules" | "items" | "wallet";
 
 export default function PlayerCharacterTab({ sessionId }: PlayerCharacterTabProps) {
   const {
@@ -122,15 +122,10 @@ export default function PlayerCharacterTab({ sessionId }: PlayerCharacterTabProp
     };
   }, [character, scene, rulesConfig, rulesLoading]);
 
-  const ownedItems = useMemo(() => {
-    const raw = character.owned_items ?? [];
-    return Array.isArray(raw) ? raw : [];
-  }, [character]);
-
   return (
     <div className="flex flex-col min-h-0 h-full">
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabKey)} className="flex flex-col min-h-0 flex-1">
-        <TabsList className="mb-2 shrink-0 grid grid-cols-3 w-full h-auto">
+        <TabsList className="mb-2 shrink-0 grid grid-cols-4 w-full h-auto">
           <TabsTrigger value="story" className="flex items-center gap-1 text-xs px-2 py-2">
             <BookOpen className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">Нарратив</span>
@@ -142,6 +137,10 @@ export default function PlayerCharacterTab({ sessionId }: PlayerCharacterTabProp
           <TabsTrigger value="items" className="flex items-center gap-1 text-xs px-2 py-2">
             <Package className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">Вещи</span>
+          </TabsTrigger>
+          <TabsTrigger value="wallet" className="flex items-center gap-1 text-xs px-2 py-2">
+            <Coins className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Кошелёк</span>
           </TabsTrigger>
         </TabsList>
 
@@ -182,31 +181,26 @@ export default function PlayerCharacterTab({ sessionId }: PlayerCharacterTabProp
         </TabsContent>
 
         <TabsContent value="items" className="flex-1 min-h-0 overflow-y-auto overscroll-contain mt-0 pr-1">
-            <div className="flex flex-wrap gap-2">
-              {ownedItems.map((it: any) => {
-                const id = String(it?.id ?? it);
-                return (
-                  <ItemDraggableSquare
-                    key={id}
-                    item={it}
-                    isFullSize={true}
-                    onInfo={() => entityDialogs.viewItem(it)}
-                    contextItems={[
-                      {
-                        ...ContextActions.dropItem,
-                        label: canDrop ? "Бросить в сцену" : "Бросить (нельзя вне сцены)",
-                        onClick: () => {
-                          if (!canDrop) return;
-                          dropItem(id);
-                        },
-                      },
-                    ]}
-                  />
-                );
-              })}
+          {/* Вещи персонажа — по контейнерам, плюс общие контейнеры, открытые всем игрокам. */}
+          <SessionContainersPanel
+            sessionId={sessionId}
+            characterId={characterId ? String(characterId) : null}
+            onItemInfo={(it) => entityDialogs.viewItem(it as any)}
+            onDrop={(id) => {
+              if (canDrop) dropItem(id);
+            }}
+            canDrop={canDrop}
+          />
+        </TabsContent>
 
-              {ownedItems.length === 0 ? <div className="text-xs text-gray-500 italic">Пусто.</div> : null}
-            </div>
+        <TabsContent value="wallet" className="flex-1 min-h-0 overflow-y-auto overscroll-contain mt-0 pr-1">
+          {characterId ? (
+            <SessionWalletPanel
+              sessionId={sessionId}
+              characterId={String(characterId)}
+              pluginEditor={(pluginUI as any)?.WalletDataEditor}
+            />
+          ) : null}
         </TabsContent>
       </Tabs>
 

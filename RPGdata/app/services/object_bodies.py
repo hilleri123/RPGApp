@@ -104,7 +104,11 @@ async def _refresh_scene_actions(manager, inner, scene_ids: set[UUID]) -> None:
             await manager._recompute_available_actions_for_scene(inner, scene)
 
 
-async def _inventory_body(object_id: UUID) -> dict | None:
+async def _inventory_body(object_id: UUID, *, is_master: bool = True) -> dict | None:
+    """Контейнер: data, владелец, доступ и стопки с телами предметов."""
+    from app import scheme
+    from app.services.inventory_service import container_body
+
     async with AsyncSessionLocal() as db:
         row = await db.get(Inventory, object_id)
         if row is None:
@@ -114,23 +118,39 @@ async def _inventory_body(object_id: UUID) -> dict | None:
                 select(InventoryParticipant).where(InventoryParticipant.inventory_id == object_id)
             )
         ).scalars().all()
-        items = (
-            await db.execute(select(InventoryItem).where(InventoryItem.inventory_id == object_id))
-        ).scalars().all()
-    return {
-        "id": str(row.id),
-        "scenario_id": str(row.scenario_id),
-        "name": row.name,
-        "version": row.version,
-        "participants": [
-            {"participant_type": p.participant_type, "participant_id": str(p.participant_id)}
-            for p in participants
-        ],
-        "items": [
-            {"item_id": str(item.item_id), "qty": item.qty, "equipped": item.equipped}
-            for item in items
-        ],
-    }
+        body = container_body(row, with_items=False)
+        items = []
+        for link in row.links or []:
+            if link.item is None:
+                continue
+            item = scheme.GameItemOut.model_validate(link.item).model_dump(mode="json")
+            if not is_master:
+                item["description_for_master"] = ""
+            item.update({
+                "item_id": str(link.item_id),
+                "qty": int(link.qty or 1),
+                "equipped": bool(link.equipped),
+                "stack_key": str(link.stack_key) if link.stack_key else None,
+            })
+            items.append(item)
+    body["items"] = items
+    body["participants"] = [
+        {"participant_type": p.participant_type, "participant_id": str(p.participant_id)}
+        for p in participants
+    ]
+    return body
+
+
+async def _wallet_body(object_id: UUID, scenario_id) -> dict | None:
+    from app import models
+    from app.services import wallet_service
+
+    async with AsyncSessionLocal() as db:
+        wallet = await db.get(models.Wallet, object_id)
+        if wallet is None:
+            return None
+        currencies = await wallet_service.currencies_for_scenario(db, scenario_id)
+        return await wallet_service.wallet_body(db, wallet, currencies=currencies)
 
 
 async def _gesture_body(object_id: UUID) -> dict | None:
@@ -197,7 +217,9 @@ async def _project_one(
     own_ids: set[UUID],
 ) -> dict | None:
     if object_type == "inventory":
-        return await _inventory_body(object_id)
+        return await _inventory_body(object_id, is_master=is_master)
+    if object_type == "wallet":
+        return await _wallet_body(object_id, getattr(inner, "scenario_id", None))
     if object_type == "gesture":
         return await _gesture_body(object_id)
 

@@ -344,6 +344,15 @@ async def apply_item_ownership(
     owned_items: list[scheme.ItemContainedLinkIn],
     validate_qty: bool = True,
 ) -> None:
+    """Приводит предметы владельца к переданному списку.
+
+    Персонаж и НПС держат предметы в своих контейнерах: новые попадают в основной,
+    уже лежащие у владельца остаются в своём контейнере, исключённые из списка
+    становятся свободными. Предмет чужого владельца без take_from_other_owner — 409.
+    Вложения предмет-в-предмет по-прежнему идут через ItemOwnership.
+    """
+    from app.services import inventory_service
+
     # 1) validate items exist in scenario
     item_ids = [x.item_id for x in owned_items]
     if item_ids:
@@ -358,81 +367,88 @@ async def apply_item_ownership(
         if missing:
             raise HTTPException(status_code=400, detail=f"Некоторые предметы не найдены в сценарии: {missing}")
 
-    owner_col = _OWNER_FIELD[owner_type]
+    if owner_type == models.OwnerTypeEnum.item:
+        await _apply_contained_items(db, owner_id=owner_id, owned_items=owned_items)
+        return
 
-    # 2) delete previous links for this owner only (как и раньше)
-    await db.execute(delete(models.ItemOwnership).where(owner_col == owner_id))
-    await db.flush()  # важно, чтобы уникальность по item_id освободилась в рамках транзакции
+    char_id = owner_id if owner_type == models.OwnerTypeEnum.character else None
+    npc_id = owner_id if owner_type == models.OwnerTypeEnum.npc else None
+    mine = await inventory_service.owner_containers(db, character_id=char_id, npc_id=npc_id)
+    mine_ids = {c.id for c in mine}
+    held = {link.item_id for c in mine for link in (c.links or [])}
+    wanted = set(item_ids)
 
-    # helper: текущий владелец совпадает с тем, кого мы апдейтим?
-    def _same_owner(link: models.ItemOwnership) -> bool:
-        if owner_type == models.OwnerTypeEnum.character:
-            return link.character_id == owner_id
-        if owner_type == models.OwnerTypeEnum.npc:
-            return link.npc_id == owner_id
-        if owner_type == models.OwnerTypeEnum.item:
-            return link.owner_item_id == owner_id
-        return False
+    for item_id in held - wanted:
+        await inventory_service.release_item(db, item_id)
 
-    # 3) create new links
     for x in owned_items:
-        # 3.1) проверяем: есть ли уже владелец у item_id
-        existing_q = (
-            select(models.ItemOwnership)
-            .where(models.ItemOwnership.item_id == x.item_id)
-            .options(
-                selectinload(models.ItemOwnership.character),
-                selectinload(models.ItemOwnership.npc),
-                selectinload(models.ItemOwnership.owner_item),
+        if x.item_id in held:
+            continue
+        link = await inventory_service.link_of(db, x.item_id)
+        nested = (await db.execute(
+            select(models.ItemOwnership).where(models.ItemOwnership.item_id == x.item_id)
+        )).scalars().first()
+        other = None
+        if link is not None and link.inventory_id not in mine_ids:
+            container = await db.get(models.Inventory, link.inventory_id)
+            other = _container_owner_payload(container)
+        elif nested is not None:
+            other = {"type": "item", "id": str(nested.owner_item_id), "name": ""}
+        if other is not None and not x.take_from_other_owner:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "ITEM_ALREADY_OWNED", "item_id": str(x.item_id), "owner": other},
             )
+        await inventory_service.put_in_default(
+            db,
+            item_id=x.item_id,
+            scenario_id=scenario_id,
+            character_id=char_id,
+            npc_id=npc_id,
+            qty=getattr(x, "qty", None),
+            equipped=getattr(x, "equipped", None),
         )
-        existing = (await db.execute(existing_q)).scalars().first()
+    # commit снаружи, как и раньше
 
-        if existing and not _same_owner(existing):
-            if not x.take_from_other_owner:
-                # можно вернуть детали владельца, чтобы UI показал подтверждение
-                owner_payload = None
-                if existing.character_id and existing.character:
-                    owner_payload = {"type": "character", "id": str(existing.character_id), "name": existing.character.name}
-                elif existing.npc_id and existing.npc:
-                    owner_payload = {"type": "npc", "id": str(existing.npc_id), "name": existing.npc.name}
-                elif existing.owner_item_id and existing.owner_item:
-                    owner_payload = {"type": "item", "id": str(existing.owner_item_id), "name": existing.owner_item.name}
 
-                raise HTTPException(
-                    status_code=409,
-                    detail={"code": "ITEM_ALREADY_OWNED", "item_id": str(x.item_id), "owner": owner_payload},
-                )
+def _container_owner_payload(container) -> dict | None:
+    if container is None:
+        return None
+    if container.character_id:
+        return {"type": "character", "id": str(container.character_id), "name": container.name or ""}
+    if container.npc_id:
+        return {"type": "npc", "id": str(container.npc_id), "name": container.name or ""}
+    return {"type": "container", "id": str(container.id), "name": container.name or ""}
 
-            # take_from_other_owner=True => отбираем: удаляем старую связь
-            await db.delete(existing)
-            await db.flush()
 
-        # 3.2) создаём новую ownership
-        link = models.ItemOwnership(item_id=x.item_id)
+async def _apply_contained_items(
+    db: AsyncSession,
+    *,
+    owner_id: UUID,
+    owned_items: list[scheme.ItemContainedLinkIn],
+) -> None:
+    """Предметы внутри предмета (ItemOwnership.owner_item_id) — прежняя логика."""
+    from app.services import inventory_service
 
-        if owner_type == models.OwnerTypeEnum.character:
-            link.character_id = owner_id
-        elif owner_type == models.OwnerTypeEnum.npc:
-            link.npc_id = owner_id
-        elif owner_type == models.OwnerTypeEnum.item:
-            link.owner_item_id = owner_id
-        else:
-            raise HTTPException(status_code=500, detail="Unknown owner type")
-
-        db.add(link)
-
-    from app.services.inventory_service import sync_owner_inventory
-
-    await sync_owner_inventory(
-        db,
-        scenario_id=scenario_id,
-        owner_type=owner_type,
-        owner_id=owner_id,
-        items=[(x.item_id, int(getattr(x, "qty", None) or 1), bool(getattr(x, "equipped", False))) for x in owned_items],
-    )
-
-    # commit снаружи, как у тебя сейчас
+    await db.execute(delete(models.ItemOwnership).where(models.ItemOwnership.owner_item_id == owner_id))
+    await db.flush()
+    for x in owned_items:
+        link = await inventory_service.link_of(db, x.item_id)
+        existing = (await db.execute(
+            select(models.ItemOwnership).where(models.ItemOwnership.item_id == x.item_id)
+        )).scalars().first()
+        if (link is not None or existing is not None) and not x.take_from_other_owner:
+            owner = None
+            if link is not None:
+                owner = _container_owner_payload(await db.get(models.Inventory, link.inventory_id))
+            elif existing is not None:
+                owner = {"type": "item", "id": str(existing.owner_item_id), "name": ""}
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "ITEM_ALREADY_OWNED", "item_id": str(x.item_id), "owner": owner},
+            )
+        await inventory_service.release_item(db, x.item_id)
+        db.add(models.ItemOwnership(item_id=x.item_id, owner_item_id=owner_id))
 
 
 

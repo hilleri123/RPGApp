@@ -24,7 +24,7 @@ async def create_character_from_ws_dict(
     tags: list[str],
 ) -> scheme.PlayerCharacterOut:
     payload = CharacterUpsertPayload.model_validate({
-        **{k: v for k, v in ch_dict.items() if k not in ("data", "tags", "owned_items", "force")},
+        **{k: v for k, v in ch_dict.items() if k not in ("data", "tags", "owned_items", "containers", "force")},
         "data": enriched_data,
         "tags": tags,
         "owned_items": ch_dict.get("owned_items") or [],
@@ -85,7 +85,7 @@ async def update_character_from_ws_dict(
         raise HTTPException(status_code=400, detail="missing character id")
 
     payload = CharacterUpsertPayload.model_validate({
-        **{k: v for k, v in ch_dict.items() if k not in ("data", "tags", "owned_items", "force")},
+        **{k: v for k, v in ch_dict.items() if k not in ("data", "tags", "owned_items", "containers", "force")},
         "data": enriched_data,
         "tags": tags,
         "owned_items": ch_dict.get("owned_items") or [],

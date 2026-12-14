@@ -31,6 +31,8 @@ from .entity_lineage import router as entity_lineage_router
 from .scenario_tags import router as scenario_tags_router
 from .fronts import router as fronts_router
 from .flaticon import router as flaticon_router
+from .containers import router as containers_router
+from .wallets import router as wallets_router
 
 
 routers = [
@@ -47,6 +49,8 @@ routers = [
     rulesystem_router, config_router,
     item_router,
     characters_router, npcs_router,
+    containers_router,
+    wallets_router,
     session_router, lobby_router, observer_router,
     counter_router, notes_router,
     story_beat_router,
@@ -63,3 +67,11 @@ routers = [
     fronts_router,
     flaticon_router,
 ] + scenarios_routers + access_groups_routers + image_routers + template_routers
+
+# Комментарии тестировщика — только на деве, на проде ручки нет.
+from app.infrastructure.settings import settings as _settings
+
+if _settings.env != "production":
+    from .dev_feedback import router as dev_feedback_router
+
+    routers.append(dev_feedback_router)

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app import models
+from app.services import inventory_service
 from app.infrastructure.s3_service import BASE_URL, MEDIA_ROOT, MEDIA_URL_PREFIX
 from app.models.scenario.scene_exposure import (
     scene_exposure_item,
@@ -336,6 +337,36 @@ async def build_archive_payload(
         for link in item.contained_item_links or []:
             _add_ownership(link)
 
+    # Контейнеры: личные (персонажей и НПС сценария) и общие, со стопками.
+    container_rows: dict[UUID, models.Inventory] = {}
+    for owner in list(src.npcs or []) + list(src.characters or []):
+        for container in getattr(owner, "containers", None) or []:
+            container_rows[container.id] = container
+    for container in (
+        await db.execute(
+            select(models.Inventory).where(
+                models.Inventory.scenario_id == scenario_id,
+                models.Inventory.character_id.is_(None),
+                models.Inventory.npc_id.is_(None),
+            )
+        )
+    ).scalars().all():
+        container_rows[container.id] = container
+    inventories = [_row_to_dict(c, models.Inventory) for c in container_rows.values()]
+    inventory_items = [
+        _row_to_dict(link, models.InventoryItem)
+        for c in container_rows.values()
+        for link in (c.links or [])
+    ]
+
+    char_ids = [c.id for c in (src.characters or [])]
+    wallets = [
+        _row_to_dict(w, models.Wallet)
+        for w in (
+            await db.execute(select(models.Wallet).where(models.Wallet.character_id.in_(char_ids)))
+        ).scalars().all()
+    ] if char_ids else []
+
     story_beats = [_row_to_dict(sb, models.StoryBeat) for sb in (src.story_beats or [])]
     story_beat_links = [
         {
@@ -508,6 +539,9 @@ async def build_archive_payload(
         "items.json": items,
         "characters.json": characters,
         "item_ownership.json": item_ownership,
+        "inventories.json": inventories,
+        "inventory_items.json": inventory_items,
+        "wallets.json": wallets,
         "story_beats.json": story_beats,
         "story_beat_links.json": story_beat_links,
         "scene_exposures.json": scene_exposures,
@@ -773,7 +807,83 @@ async def import_scenario_archive(
             if not owner_ok:
                 report.bump(report.skipped, "item_ownership")
                 continue
+            if data.get("character_id") or data.get("npc_id"):
+                # Архив до контейнеров: владение персонажем/НПС → его основной контейнер.
+                if await inventory_service.link_of(db, item_id) is None:
+                    await inventory_service.put_in_default(
+                        db,
+                        item_id=item_id,
+                        scenario_id=root_id,
+                        character_id=data.get("character_id"),
+                        npc_id=data.get("npc_id"),
+                        qty=data.get("qty"),
+                        equipped=data.get("equipped"),
+                    )
+                    report.bump(report.created, "item_ownership")
+                continue
             await _create_if_missing(db, models.ItemOwnership, eid, data, report, "item_ownership")
+        await db.flush()
+
+        for raw in _read_zip_json(zf, "inventories.json", default=[]) or []:
+            if not isinstance(raw, dict) or raw.get("id") is None:
+                continue
+            eid = _parse_uuid(raw["id"])
+            if eid is None:
+                continue
+            data = _filter_columns(models.Inventory, _prepare_entity(raw))
+            data["scenario_id"] = root_id
+            for field_name, model_cls in (("character_id", models.PlayerCharacter), ("npc_id", models.NPC)):
+                oid = data.get(field_name)
+                if oid and not await _exists(db, model_cls, oid):
+                    data[field_name] = None
+            if data.get("is_default"):
+                owner_has_default = False
+                if data.get("character_id") or data.get("npc_id"):
+                    q = select(models.Inventory.id).where(models.Inventory.is_default.is_(True))
+                    q = (
+                        q.where(models.Inventory.character_id == data["character_id"])
+                        if data.get("character_id")
+                        else q.where(models.Inventory.npc_id == data["npc_id"])
+                    )
+                    owner_has_default = (await db.execute(q)).first() is not None
+                if owner_has_default or not (data.get("character_id") or data.get("npc_id")):
+                    data["is_default"] = False
+            data.setdefault("data", {})
+            await _create_if_missing(db, models.Inventory, eid, data, report, "inventories")
+        await db.flush()
+        for raw in _read_zip_json(zf, "wallets.json", default=[]) or []:
+            if not isinstance(raw, dict) or raw.get("id") is None:
+                continue
+            eid = _parse_uuid(raw["id"])
+            data = _filter_columns(models.Wallet, _prepare_entity(raw))
+            cid = data.get("character_id")
+            if eid is None or not cid or not await _exists(db, models.PlayerCharacter, cid):
+                report.bump(report.skipped, "wallets")
+                continue
+            if (await db.execute(select(models.Wallet.id).where(models.Wallet.character_id == cid))).first():
+                report.bump(report.skipped, "wallets")
+                continue
+            data.setdefault("data", {"balances": {}})
+            await _create_if_missing(db, models.Wallet, eid, data, report, "wallets")
+        await db.flush()
+
+        for raw in _read_zip_json(zf, "inventory_items.json", default=[]) or []:
+            if not isinstance(raw, dict) or raw.get("id") is None:
+                continue
+            eid = _parse_uuid(raw["id"])
+            data = _filter_columns(models.InventoryItem, _prepare_entity(raw))
+            item_id, inv_id = data.get("item_id"), data.get("inventory_id")
+            if (
+                eid is None
+                or not item_id
+                or not await _exists(db, models.GameItem, item_id)
+                or not inv_id
+                or not await _exists(db, models.Inventory, inv_id)
+                or await inventory_service.link_of(db, item_id) is not None
+            ):
+                report.bump(report.skipped, "inventory_items")
+                continue
+            await _create_if_missing(db, models.InventoryItem, eid, data, report, "inventory_items")
         await db.flush()
 
         await ingest_list("notes.json", models.Note, "notes", force={"scenario_id": root_id})

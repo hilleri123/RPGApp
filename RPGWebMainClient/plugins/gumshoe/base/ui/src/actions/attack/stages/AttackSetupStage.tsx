@@ -67,8 +67,11 @@ export function AttackSetupStage({ user_id, action, value, patch, onSubmit, setS
   const selectTargetChar = (id: string) => { setTargetCharId(id); setTargetNpcId('');  };
 
   // ── Оружие / атака ─────────────────────────────────────────────────────────
+  // Оружие — из контейнеров персонажа (у каждого контейнера свои стопки предметов).
   const weapons: any[] = useMemo(() =>
-    (attackerChar?.items ?? []).filter((it: any) => it?.data?.weapon),
+    (attackerChar?.containers ?? [])
+      .flatMap((c: any) => c?.items ?? [])
+      .filter((it: any) => it?.data?.weapon),
     [attackerChar]
   );
 

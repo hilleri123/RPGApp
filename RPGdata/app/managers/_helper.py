@@ -99,6 +99,14 @@ def _convert_character(ch: models.PlayerCharacter) -> dict:
                 "data": getattr(it, "data", None) or {},
                 "tags": getattr(it, "tags", None) or [],
             })
+    from sqlalchemy import inspect as sa_inspect
+
+    containers = []
+    if "containers" not in sa_inspect(ch).unloaded:
+        containers = [
+            scheme.ItemContainerOut.model_validate(c).model_dump(mode="python")
+            for c in (ch.containers or [])
+        ]
     return {
         "id": ch.id,
         "name": ch.name,
@@ -109,6 +117,7 @@ def _convert_character(ch: models.PlayerCharacter) -> dict:
         "img_url": ch.img_url,
         "location_id": ch.location_id,
         "owned_items": owned_items,
+        "containers": containers,
         "player": _pick_one(getattr(ch, "player", None)),
     }
 
@@ -160,9 +169,10 @@ def _collect_audio_tracks(raw_audios: list[dict]) -> list[dict]:
 
 
 def _free_items(items: list) -> list:
+    """Свободные предметы: не лежат ни в контейнере, ни внутри другого предмета."""
     return [
         it for it in (items or [])
-        if getattr(it, "ownership_link", None) is None
+        if getattr(it, "ownership_link", None) is None and getattr(it, "container_link", None) is None
     ]
 
 

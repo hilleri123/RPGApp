@@ -12,6 +12,7 @@ from .actions_manager import ActionsManager
 from .workflows import workflows
 from plugins.common.protocols import WorkflowRouter
 from plugins.common.protocols.editor_dispatch import dispatch_manager_kind
+from plugins.common.protocols.default_managers import DefaultContainersManager, DefaultWalletsManager
 
 from plugins.common.types import EntityKind, SceneContext, ActionContext
 
@@ -27,6 +28,8 @@ class RulesFactory:
         self.locations = LocationManager()
         self.obstacles = ObstaclesManager(self.codex)
         self.scenes = ScenesManager()
+        self.containers = DefaultContainersManager(self.codex)
+        self.wallets = DefaultWalletsManager(self.codex)
 
         self.workflow_router = WorkflowRouter(self.codex)
         for w in workflows:
@@ -73,6 +76,10 @@ class RulesFactory:
             manager = self.obstacles
         elif entity == "scene":
             manager = self.scenes
+        elif entity == "container":
+            manager = self.containers
+        elif entity == "wallet":
+            manager = self.wallets
         else:
             return {"ok": False, "issues": [{"path": "", "message": "Unknown route", "icon": "error", "level": "error"}]}
 
