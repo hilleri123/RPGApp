@@ -315,6 +315,12 @@ export interface MasterMoveOutScene extends MasterSessionActionBase {
   obstacle_id?: string;
 }
 
+export interface MasterClearSceneSide extends MasterSessionActionBase {
+  msg_type: 'clear_scene_side';
+  scene_id: string;
+  side: 'public' | 'private';
+}
+
 export interface MasterAddScene extends MasterSessionActionBase {
   msg_type: 'add_scene';
   location_id: string;
@@ -803,6 +809,7 @@ export type MasterSessionAction =
   | MasterMakeNPCDead
   | MasterMoveToScene
   | MasterMoveOutScene
+  | MasterClearSceneSide
   | MasterAddScene
   | MasterUpdateSceneData
   | MasterDelScene

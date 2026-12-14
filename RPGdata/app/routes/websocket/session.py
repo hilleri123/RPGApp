@@ -277,6 +277,8 @@ async def websocket_endpoint(
                     ok, fields = await session_m.move_to_scene(action.scene_id, action.npc_id, action.item_id)
                 elif isinstance(action, scheme.MoveOutScene):
                     ok, fields = await session_m.move_out_scene(action.scene_id, action.npc_id, action.item_id, action.obstacle_id)
+                elif isinstance(action, scheme.ClearSceneSide):
+                    ok, fields = await session_m.clear_scene_side(action.scene_id, action.side)
                 elif isinstance(action, scheme.AddScene):
                     ok, fields = await session_m.scene_from_location(action.location_id)
                 elif isinstance(action, scheme.UpdateSceneData):
