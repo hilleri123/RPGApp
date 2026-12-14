@@ -37,6 +37,9 @@ class LobbyBase(BaseModel):
     jitsi_auto: bool = False
     # Ветка форума конференции, которую бот создаёт при появлении лобби.
     telegram_topic_id: Optional[int] = None
+    # Группа (и тема в ней), где мастер создал лобби командой бота.
+    telegram_chat_id: Optional[int] = None
+    telegram_thread_id: Optional[int] = None
 
     model_config = ConfigDict(
         ser_json_encoders={

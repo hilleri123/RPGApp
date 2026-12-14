@@ -233,7 +233,17 @@ async def discard_lobby_preview(db: AsyncSession, lobby_id: UUID) -> None:
 
 
 async def carry_lobby_table(db: AsyncSession, lobby, game_session_id: UUID) -> None:
-    """Настройки комнаты из лобби становятся настоящим столом. Проверочная запись стирается."""
+    """Настройки комнаты из лобби становятся настоящим столом. Проверочная запись стирается.
+
+    Заодно подход запоминает группу Telegram, где создано лобби: лобби к концу игры может исчезнуть.
+    """
+    chat_id = getattr(lobby, "telegram_chat_id", None)
+    if chat_id:
+        game_session = await db.get(models.GameSession, game_session_id)
+        if game_session is not None:
+            game_session.telegram_chat_id = int(chat_id)
+            thread_id = getattr(lobby, "telegram_thread_id", None)
+            game_session.telegram_thread_id = int(thread_id) if thread_id else None
     lobby_id = getattr(lobby, "id", None)
     if lobby_id is not None:
         await discard_lobby_preview(db, lobby_id)

@@ -112,6 +112,8 @@ async def create_lobby_from_bot(
     lobby_name: str,
     tg_usernames: list[str],
     master_username: str | None = None,
+    chat_id: int | None = None,
+    thread_id: int | None = None,
 ) -> CreateLobbyFromBotResult:
     master = await _find_master(master_telegram_id, master_username)
     if master is None:
@@ -152,6 +154,8 @@ async def create_lobby_from_bot(
 
     lobby_data = scheme.LobbyCreate(name=name, max_players=max_players)
     lobby = await lobby_manager.create_lobby(lobby_data, master)
+    if chat_id:
+        await lobby_manager[str(lobby.id)].set_telegram_chat(chat_id, thread_id)
 
     # Приглашённые — не «подключённые»: в users лежат только те, у кого открыт сокет.
     # Иначе они числились бы онлайн с момента создания лобби.
@@ -183,11 +187,15 @@ async def create_lobby_from_bot_dict(
     lobby_name: str,
     tg_usernames: list[str],
     master_username: str | None = None,
+    chat_id: int | None = None,
+    thread_id: int | None = None,
 ) -> dict[str, Any]:
     result = await create_lobby_from_bot(
         master_telegram_id=master_telegram_id,
         lobby_name=lobby_name,
         tg_usernames=tg_usernames,
         master_username=master_username,
+        chat_id=chat_id,
+        thread_id=thread_id,
     )
     return result_to_dict(result)

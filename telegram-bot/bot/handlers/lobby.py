@@ -88,6 +88,9 @@ async def _handle_create_lobby(message: Message) -> None:
                 "master_username": from_user.username,
                 "lobby_name": lobby_name,
                 "tg_usernames": usernames,
+                # Сюда же после игры придёт PDF с итогами.
+                "chat_id": message.chat.id,
+                "thread_id": message.message_thread_id if message.is_topic_message else None,
             },
         )
     except Exception as exc:

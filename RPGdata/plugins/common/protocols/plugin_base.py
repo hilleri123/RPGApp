@@ -61,6 +61,17 @@ class BaseRulesFactory:
             self.workflow_router.register(workflow)
         self._common_workflow_instances = [WF(self.codex) for WF in COMMON_WORKFLOWS]
 
+    # ── Итоги игры (PDF) ────────────────────────────────────────────────────
+    def report_character(self, character: dict) -> list[tuple[str, str]]:
+        """Что показать о персонаже на конец игры: [(подпись, значение)]. Пусто — только имя."""
+        return []
+
+    def report_action(self, action: dict, names: dict[str, str]) -> dict | None:
+        """Завершённое действие → {"title", "lines", "roll_seeds"}; None — в отчёт не идёт."""
+        from ..report import describe_common_action
+
+        return describe_common_action(action, names)
+
     def handle(self, kind: str, entity: EntityKind, payload: Any = None, context: Any = None) -> Any:
         ctx = context if isinstance(context, dict) else {}
         p = payload if isinstance(payload, dict) else {}

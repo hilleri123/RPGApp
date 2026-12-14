@@ -79,6 +79,16 @@ class CurrentLobbyManager:
     async def lobby_exists(self) -> bool:
         return await redis_client.exists(self._lobby_key()) == 1
 
+    async def set_telegram_chat(self, chat_id: int, thread_id: int | None) -> bool:
+        """Группа, где лобби создали командой бота. Туда уйдёт PDF с итогами игры."""
+        if not await self.lobby_exists():
+            return False
+        await redis_client.json().set(self._lobby_key(), self._m_path("telegram_chat_id"), int(chat_id))
+        await redis_client.json().set(
+            self._lobby_key(), self._m_path("telegram_thread_id"), int(thread_id) if thread_id else None
+        )
+        return True
+
     async def set_telegram_topic(self, topic_id: int) -> bool:
         if not await self.lobby_exists():
             return False
@@ -1016,6 +1026,8 @@ class LobbyManager:
                 "online_user_ids",
                 "banned_user_ids",
                 "telegram_topic_id",
+                "telegram_chat_id",
+                "telegram_thread_id",
             },
         )
         lobby = scheme.Lobby(

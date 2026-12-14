@@ -89,6 +89,8 @@ async def _dispatch(method: str, params: dict[str, Any]) -> Any:
             lobby_name=str(params.get("lobby_name") or ""),
             tg_usernames=list(params.get("tg_usernames") or []),
             master_username=params.get("master_username"),
+            chat_id=int(params["chat_id"]) if params.get("chat_id") else None,
+            thread_id=int(params["thread_id"]) if params.get("thread_id") else None,
         )
 
     if method == "set_lobby_topic":
@@ -166,6 +168,23 @@ async def publish_table_asr(segment_id: str) -> None:
     await channel.default_exchange.publish(
         Message(
             body=json.dumps({"segment_id": segment_id}).encode(),
+            content_type="application/json",
+            delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+        ),
+        routing_key=queue.name,
+    )
+
+
+GAME_REPORT_QUEUE = "game.report"
+
+
+async def publish_game_report(game_session_id: str) -> None:
+    """Игра закончилась — воркер собирает PDF с итогами (когда распознается речь)."""
+    channel = await connect()
+    queue = await channel.declare_queue(GAME_REPORT_QUEUE, durable=True)
+    await channel.default_exchange.publish(
+        Message(
+            body=json.dumps({"game_session_id": game_session_id}).encode(),
             content_type="application/json",
             delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
         ),

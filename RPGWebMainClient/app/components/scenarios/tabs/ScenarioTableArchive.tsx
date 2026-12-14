@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { tableApi, type TableState } from '@/app/services/api/table';
 
+import { GameReportControls } from './GameReportControls';
+
 type Approach = {
   id: string;
   name: string;
@@ -120,6 +122,7 @@ export function ScenarioTableArchive({ scenarioId }: { scenarioId: string }) {
           {packing ? 'Собираю…' : 'Скачать для рассказа'}
         </button>
       )}
+      {approach && <GameReportControls sessionId={approach.id} />}
       {(approach?.runs.length ?? 0) > 0 && (
         <div className="flex flex-wrap gap-1">
           {approach?.runs.map((row, index) => (

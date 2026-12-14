@@ -22,6 +22,8 @@ class BotSettings:
     rabbit_url: str = os.getenv("RABBIT_URL", "amqp://rpg:rpg@rabbitmq:5672/")
     rpc_timeout_seconds: float = float(os.getenv("BOT_RPC_TIMEOUT", "10"))
     forum_chat_id: str = os.getenv("TELEGRAM_FORUM_CHAT_ID", "").strip()
+    # Общий том с файлами приложения: оттуда бот берёт PDF с итогами игры.
+    media_root: str = os.getenv("MEDIA_ROOT", "/app/media")
 
     @property
     def enabled(self) -> bool:
