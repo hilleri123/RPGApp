@@ -1220,7 +1220,20 @@ class CurrentSessionManager(
             )
             gs.finished_at = datetime.now(timezone.utc)
             launched_id = gs.launched_scenario_id
+            if not forced:
+                # PDF с итогами: запись заводится в той же транзакции, воркер найдёт её
+                # обходом, даже если сообщение в очередь не уйдёт.
+                from app.services.game_report import request_report
+
+                await request_report(db, gs.id)
             await db.commit()
+            if not forced:
+                try:
+                    from app.infrastructure.rabbitmq import publish_game_report
+
+                    await publish_game_report(str(gs.id))
+                except Exception:
+                    logger.exception("finish_session: could not queue the game report")
 
         if launched_id:
             if close_launched_scenario:

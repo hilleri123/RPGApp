@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from pathlib import Path
 from typing import Any
 
 import aio_pika
 from aio_pika import ExchangeType, IncomingMessage
 from aiogram import Bot
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from bot.config import bot_settings
 from bot.forum_rights import lacks_forum_admin_rights
@@ -193,8 +194,51 @@ async def _handle_session_topic(bot: Bot, event: dict[str, Any]) -> None:
     )
 
 
+def report_file(event: dict[str, Any]) -> Path | None:
+    """PDF из общего тома; путь не выходит за его пределы."""
+    root = Path(bot_settings.media_root).resolve()
+    relative = str(event.get("pdf_path") or "")
+    if not relative:
+        return None
+    path = (root / relative).resolve()
+    if root not in path.parents or not path.is_file():
+        return None
+    return path
+
+
+def report_targets(event: dict[str, Any]) -> list[tuple[int, int | None]]:
+    """Куда слать: группа (и тема в ней), где создали лобби, иначе каждому в личку."""
+    if event.get("chat_id"):
+        thread = event.get("thread_id")
+        return [(int(event["chat_id"]), int(thread) if thread else None)]
+    return [(int(tid), None) for tid in event.get("telegram_ids") or []]
+
+
+async def _handle_game_report(bot: Bot, event: dict[str, Any]) -> None:
+    path = report_file(event)
+    if path is None:
+        logger.warning("game report: file %s is missing", event.get("pdf_path"))
+        return
+    caption = f"📜 {event.get('caption') or 'Итоги игры'}"
+    name = str(event.get("file_name") or path.name)
+    for chat_id, thread_id in report_targets(event):
+        try:
+            await bot.send_document(
+                chat_id,
+                FSInputFile(path, filename=name),
+                caption=caption,
+                message_thread_id=thread_id,
+            )
+        except Exception:
+            # Игрок не писал боту /start или бота убрали из группы — остальным всё равно шлём.
+            logger.exception("game report: could not send to %s", chat_id)
+
+
 async def handle_event(bot: Bot, event: dict[str, Any]) -> None:
     kind = event.get("event")
+    if kind == "game_report":
+        await _handle_game_report(bot, event)
+        return
     if kind == "session_started":
         text, keyboard = render_session_started(event)
         await bot.send_message(int(event["telegram_id"]), text, reply_markup=keyboard)

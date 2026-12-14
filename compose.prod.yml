@@ -49,6 +49,10 @@ services:
       TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:-dev-table-bridge}
       YANDEX_API_KEY: ${YANDEX_API_KEY:-}
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
+      GIGACHAT_AUTH_KEY: ${GIGACHAT_AUTH_KEY:-}
+      GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-GIGACHAT_API_PERS}
+      GIGACHAT_AUDIO_MODEL: ${GIGACHAT_AUDIO_MODEL:-}
+      GIGACHAT_TEXT_MODEL: ${GIGACHAT_TEXT_MODEL:-}
       TZ: Europe/Moscow
     # Ровно один воркер, и это ограничение архитектуры, а не экономия: реестр
     # менеджеров сессий и кеш сущностей внутри них живут в памяти процесса и
@@ -198,6 +202,10 @@ services:
       RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
       TELEGRAM_FORUM_CHAT_ID: ${TELEGRAM_FORUM_CHAT_ID:-}
       TZ: Europe/Moscow
+      MEDIA_ROOT: /srv/media
+    volumes:
+      # PDF с итогами игры бот берёт отсюда.
+      - media_data:/srv/media:ro
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -257,6 +265,10 @@ services:
       RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
       YANDEX_API_KEY: ${YANDEX_API_KEY:-}
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
+      GIGACHAT_AUTH_KEY: ${GIGACHAT_AUTH_KEY:-}
+      GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-GIGACHAT_API_PERS}
+      GIGACHAT_AUDIO_MODEL: ${GIGACHAT_AUDIO_MODEL:-}
+      GIGACHAT_TEXT_MODEL: ${GIGACHAT_TEXT_MODEL:-}
       MEDIA_ROOT: /app/media
       TZ: Europe/Moscow
     volumes:
@@ -272,6 +284,41 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  game-report:
+    # PDF с итогами игры: XeLaTeX и GigaChat, по одному отчёту за раз.
+    mem_limit: 512m
+    cpus: 0.5
+    build:
+      context: ./RPGdata
+      target: report
+    image: rpgzona/app-report:latest
+    restart: unless-stopped
+    environment:
+      PG_ENDPOINT: postgresql://db:5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: rpg_sessions
+      SECRET_KEY: ${SECRET_KEY}
+      ENV: production
+      RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
+      GIGACHAT_AUTH_KEY: ${GIGACHAT_AUTH_KEY:-}
+      GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-GIGACHAT_API_PERS}
+      GIGACHAT_AUDIO_MODEL: ${GIGACHAT_AUDIO_MODEL:-}
+      GIGACHAT_TEXT_MODEL: ${GIGACHAT_TEXT_MODEL:-}
+      MEDIA_ROOT: /app/media
+      TZ: Europe/Moscow
+    volumes:
+      - media_data:/app/media
+    depends_on:
+      app:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   postgres_data:

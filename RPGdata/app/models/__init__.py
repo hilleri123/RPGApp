@@ -15,6 +15,7 @@ from .roll_gesture import RollGesture
 from .object_change import ObjectChange
 from .inventory import Inventory, InventoryItem, InventoryParticipant
 from .wallet import Wallet, WalletEntry
+from .game_report import GameReport
 from .visibility import VisibilityMember
 from .session_object import SessionActionRow, SessionAudioQueueRow, SessionLogRow, SessionSceneRow
 from .prepared_seed import PreparedRollSeed

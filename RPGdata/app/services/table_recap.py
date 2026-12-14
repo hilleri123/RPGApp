@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 import os
 import time
 import urllib.request
@@ -18,6 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
 from app.services.table_session import MEDIA_ROOT, utterances_of
+
+logger = logging.getLogger(__name__)
 
 
 def draft_from_sources(
@@ -67,7 +70,27 @@ def _yandex(url: str, body: dict) -> dict:
         return json.loads(response.read().decode())
 
 
+RECAP_SYSTEM = (
+    "Ты летописец настольной ролевой игры. По репликам игроков, хронике и ходам напиши "
+    "связный пересказ сыгранной сессии на русском: что произошло, кто что сделал, чем "
+    "закончилось. Пиши от третьего лица, по именам персонажей, абзацами, без заголовков "
+    "и списков. Не выдумывай событий, которых нет во входе; внеигровую болтовню опусти."
+)
+
+
 def polish_with_model(draft: str) -> str:
+    from app.services import gigachat
+
+    if gigachat.configured():
+        try:
+            text = gigachat.chat(
+                [{"role": "system", "content": RECAP_SYSTEM}, {"role": "user", "content": draft[:60000]}],
+                temperature=0.4,
+            )
+            return text or draft
+        except Exception:
+            logger.exception("GigaChat не пересказал игру")
+            return draft
     if not (os.getenv("YANDEX_API_KEY") and os.getenv("YANDEX_FOLDER_ID")):
         return draft
     folder = os.environ["YANDEX_FOLDER_ID"]

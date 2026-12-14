@@ -1,8 +1,13 @@
-"""Сдача уже записанного файла в SpeechKit и запись реплик."""
+"""Распознавание записанного куска и запись реплик.
+
+Провайдер: GigaChat Audio, если задан GIGACHAT_AUTH_KEY, иначе Yandex SpeechKit.
+TABLE_ASR_PROVIDER=gigachat|speechkit выбирает явно.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import os
 from datetime import timedelta
 from uuid import UUID
 
@@ -10,8 +15,22 @@ from sqlalchemy import select, update
 
 from app import models
 from app.infrastructure.database import AsyncSessionLocal
-from app.services.speechkit import recognize_file
+from app.services import gigachat, speechkit
 from app.services.table_session import MEDIA_ROOT, game_time_at, marks_for_session
+
+
+def provider() -> str:
+    chosen = (os.getenv("TABLE_ASR_PROVIDER") or "").strip().lower()
+    if chosen in ("gigachat", "speechkit"):
+        return chosen
+    return "gigachat" if gigachat.configured() else "speechkit"
+
+
+def recognize(path, duration_ms: int) -> tuple[str, list]:
+    name = provider()
+    if name == "gigachat":
+        return name, gigachat.transcribe_file(path, duration_ms)
+    return name, speechkit.recognize_file(path)
 
 
 async def transcribe_segment(segment_id: UUID) -> None:
@@ -32,8 +51,9 @@ async def transcribe_segment(segment_id: UUID) -> None:
         if segment is None:
             return
         path = MEDIA_ROOT / segment.file_path
+        duration_ms = max(int((segment.real_ended_at - segment.real_started_at).total_seconds() * 1000), 0)
         try:
-            phrases = await asyncio.to_thread(recognize_file, path)
+            used, phrases = await asyncio.to_thread(recognize, path, duration_ms)
         except Exception as exc:
             segment = await db.get(models.TableSegment, segment_id)
             if segment is not None:
@@ -58,7 +78,7 @@ async def transcribe_segment(segment_id: UUID) -> None:
                 real_started_at=start,
                 real_ended_at=end,
                 game_time=game_time_at(marks, start),
-                provider="speechkit",
+                provider=used,
             ))
         segment.status = "ready"
         segment.error = None
