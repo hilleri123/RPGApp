@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timezone
 
 import pytest
@@ -69,3 +70,79 @@ def test_recap_keeps_utterances_chronicle_and_moves():
     assert "дождь" in text
     assert "Discern Realities" in text
     assert paragraphs_of(text)
+
+
+# ── Память и зависшие столы ─────────────────────────────────────────────────
+
+import io
+from datetime import timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from app.services import table_session as table_svc
+
+
+class _Rows:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return list(self._rows)
+
+    def first(self):
+        return self._rows[0] if self._rows else None
+
+
+class _FakeDb:
+    """Отдаёт столы на запрос столов и куски — на запрос кусков."""
+
+    def __init__(self, tables, pending_for=()):
+        self.tables = tables
+        self.pending_for = set(pending_for)
+        self.asked_segments_for = []
+
+    async def execute(self, query):
+        text = str(query)
+        if "table_segment" in text:
+            table_id = query.whereclause.clauses[0].right.value
+            self.asked_segments_for.append(table_id)
+            return _Rows([(1,)] if table_id in self.pending_for else [])
+        return _Rows(self.tables)
+
+
+def test_segment_is_written_in_pieces_and_capped(tmp_path):
+    dest = tmp_path / "seg.ogg"
+    data = b"x" * (3 * 1024 * 1024 + 5)
+    assert table_svc.store_segment(io.BytesIO(data), dest) == len(data)
+    assert dest.read_bytes() == data
+
+    with pytest.raises(table_svc.SegmentTooLarge):
+        table_svc.store_segment(io.BytesIO(b"y" * 2048), tmp_path / "big.ogg", limit=1024)
+    assert not (tmp_path / "big.ogg").exists()
+
+
+@pytest.mark.asyncio
+async def test_stale_stopping_tables_close_themselves():
+    now = datetime(2026, 12, 14, 20, 0, tzinfo=timezone.utc)
+    old_quiet = SimpleNamespace(id="a", status="stopping", left_at=now - timedelta(minutes=5), joined_at=None, created_at=now)
+    old_with_speech = SimpleNamespace(id="b", status="stopping", left_at=None, joined_at=None, created_at=now - timedelta(hours=3))
+    fresh = SimpleNamespace(id="c", status="stopping", left_at=now - timedelta(seconds=30), joined_at=None, created_at=now)
+    db = _FakeDb([old_quiet, old_with_speech, fresh], pending_for={"b"})
+
+    assert await table_svc.close_stale_stopping(db, now) == 2
+    assert old_quiet.status == "ready"
+    assert old_with_speech.status == "transcribing" and old_with_speech.left_at == now
+    assert fresh.status == "stopping"
+
+
+@pytest.mark.asyncio
+async def test_new_table_stops_the_previous_one():
+    keep = SimpleNamespace(id="new")
+    old = SimpleNamespace(id="old", status="joining", left_at=None)
+    db = _FakeDb([old])
+    await table_svc.retire_other_tables(db, keep, game_session_id=uuid.uuid4())
+    assert old.status == "stopping" and old.left_at is not None

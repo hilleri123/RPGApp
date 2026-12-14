@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -148,6 +149,7 @@ async def open_preview(
         current.status = "joining"
         current.status_detail = None
         current.left_at = None
+        await retire_other_tables(db, current, lobby_id=lobby_id)
         return current
     row = models.TableSession(
         game_session_id=None,
@@ -164,6 +166,7 @@ async def open_preview(
     )
     db.add(row)
     await db.flush()
+    await retire_other_tables(db, row, lobby_id=lobby_id)
     return row
 
 
@@ -215,7 +218,7 @@ async def settle_tables(db: AsyncSession, game_session_id: UUID, *, discard: boo
             row.left_at = datetime.now(timezone.utc)
             continue
         if row.status in LIVE_STATUSES or row.status == "stopping":
-            row.status = "stopping"
+            stop_row(row)
 
 
 async def discard_lobby_preview(db: AsyncSession, lobby_id: UUID) -> None:
@@ -276,6 +279,7 @@ async def open_table(
         current.status = "joining"
         current.status_detail = None
         current.left_at = None
+        await retire_other_tables(db, current, game_session_id=game_session_id)
         return current
     row = models.TableSession(
         game_session_id=game_session_id,
@@ -290,6 +294,7 @@ async def open_table(
     )
     db.add(row)
     await db.flush()
+    await retire_other_tables(db, row, game_session_id=game_session_id)
     return row
 
 
@@ -485,6 +490,90 @@ async def recording_stats(db: AsyncSession, table_id: UUID, participants: list) 
             seconds,
         ))
     return tally_recordings(items)
+
+
+# Кусок записи — три минуты одного игрока, это пара мегабайт. Больше 40 МБ — что-то не так.
+MAX_SEGMENT_BYTES = 40 * 1024 * 1024
+# Бот отпускает стол за секунды; «stopping» дольше этого — бот его уже не держит.
+STOPPING_GRACE = timedelta(minutes=2)
+
+
+class SegmentTooLarge(Exception):
+    pass
+
+
+def store_segment(source: BinaryIO, dest: Path, limit: int = MAX_SEGMENT_BYTES) -> int:
+    """Переписать загруженный файл на диск кусками, не держа его в памяти целиком."""
+    written = 0
+    try:
+        with dest.open("wb") as out:
+            while True:
+                chunk = source.read(1024 * 1024)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > limit:
+                    raise SegmentTooLarge()
+                out.write(chunk)
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
+    return written
+
+
+def stop_row(row: models.TableSession, now: datetime | None = None) -> None:
+    """Отпустить стол: бот уйдёт на следующем опросе, время остановки — для запасного закрытия."""
+    row.status = "stopping"
+    if row.left_at is None:
+        row.left_at = now or datetime.now(timezone.utc)
+
+
+async def retire_other_tables(
+    db: AsyncSession, keep: models.TableSession, *, game_session_id: UUID | None = None, lobby_id: UUID | None = None,
+) -> None:
+    """Один стол на подход (или на лобби): прежний живой стол гасится, иначе в комнату входят два бота."""
+    query = select(models.TableSession).where(
+        models.TableSession.id != keep.id,
+        models.TableSession.status.in_(LIVE_STATUSES),
+    )
+    if game_session_id is not None:
+        query = query.where(
+            models.TableSession.game_session_id == game_session_id,
+            models.TableSession.preview.is_(False),
+        )
+    elif lobby_id is not None:
+        query = query.where(
+            models.TableSession.lobby_id == lobby_id,
+            models.TableSession.preview.is_(True),
+        )
+    else:
+        return
+    for row in (await db.execute(query)).scalars().all():
+        stop_row(row)
+
+
+async def close_stale_stopping(db: AsyncSession, now: datetime | None = None) -> int:
+    """«stopping», которое бот так и не подтвердил, закрывается само."""
+    now = now or datetime.now(timezone.utc)
+    rows = (await db.execute(
+        select(models.TableSession).where(models.TableSession.status == "stopping")
+    )).scalars().all()
+    closed = 0
+    for row in rows:
+        since = row.left_at or row.joined_at or row.created_at
+        if since is not None and _aware(since) > now - STOPPING_GRACE:
+            continue
+        pending = (await db.execute(
+            select(models.TableSegment.id).where(
+                models.TableSegment.table_session_id == row.id,
+                models.TableSegment.status.in_(("pending", "transcribing")),
+            ).limit(1)
+        )).first()
+        row.status = "transcribing" if pending else "ready"
+        if row.left_at is None:
+            row.left_at = now
+        closed += 1
+    return closed
 
 
 def segment_dir() -> Path:

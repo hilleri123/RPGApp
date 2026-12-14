@@ -153,6 +153,9 @@ services:
         condition: service_started
 
   table-bridge:
+    # Потолок: разросшийся процесс перезапустится сам, а не положит сервер.
+    mem_limit: 256m
+    cpus: 0.5
     build:
       context: ./table-bridge
     restart: unless-stopped
@@ -168,6 +171,9 @@ services:
         condition: service_started
 
   table-asr:
+    # Потолок: разросшийся процесс перезапустится сам, а не положит сервер.
+    mem_limit: 384m
+    cpus: 0.5
     build:
       context: ./RPGdata
       target: dev

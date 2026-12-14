@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -14,6 +16,7 @@ import (
 	"table-bridge/internal/discover"
 	"table-bridge/internal/jingle"
 	"table-bridge/internal/media"
+	"table-bridge/internal/spool"
 	"table-bridge/internal/xmpp"
 )
 
@@ -36,7 +39,7 @@ var euClock = time.FixedZone("+03", 3*60*60)
 type euWriter struct{ dst io.Writer }
 
 func (w euWriter) Write(p []byte) (int, error) {
-	stamp := time.Now().In(euClock).Format("02.01.2006 15:04:05+03 ")
+	stamp := time.Now().In(euClock).Format("02.01.2006 15:04:05-07 ")
 	n, err := w.dst.Write([]byte(stamp))
 	m, err2 := w.dst.Write(p)
 	if err2 != nil {
@@ -49,6 +52,19 @@ func main() {
 	log.SetFlags(0)
 	log.SetOutput(euWriter{dst: os.Stderr})
 	client := api.New()
+	queue, err := spool.New(spool.DefaultDir(), func(meta spool.Meta, path string) error {
+		err := client.UploadSegment(meta.TableID, meta.JitsiID, meta.Name, meta.Started, meta.Ended, path)
+		var refused *api.HTTPError
+		if errors.As(err, &refused) && refused.Status >= 400 && refused.Status < 500 &&
+			refused.Status != http.StatusRequestTimeout && refused.Status != http.StatusTooManyRequests {
+			return spool.Permanent(err)
+		}
+		return err
+	})
+	if err != nil {
+		log.Fatalf("очередь записей: %v", err)
+	}
+	go queue.Run(context.Background())
 	var mu sync.Mutex
 	seats := map[string]*seat{}
 	log.Printf("table-bridge ждёт столы у %s", client.Base)
@@ -89,7 +105,7 @@ func main() {
 				ctx, cancel := context.WithCancel(context.Background())
 				current.cancel = cancel
 				go func(table api.Table, current *seat) {
-					serve(ctx, client, table, current)
+					serve(ctx, client, queue, table, current)
 					mu.Lock()
 					if seats[table.ID] == current {
 						delete(seats, table.ID)
@@ -109,7 +125,7 @@ func main() {
 	}
 }
 
-func serve(ctx context.Context, client api.Client, table api.Table, current *seat) {
+func serve(ctx context.Context, client api.Client, queue *spool.Spool, table api.Table, current *seat) {
 	phase := "joining"
 	var gotJingle atomic.Bool
 	fail := func(err error) {
@@ -154,6 +170,12 @@ func serve(ctx context.Context, client api.Client, table api.Table, current *sea
 	_ = session.SetMuted(!current.music.Load())
 	book := media.NewBook()
 	var closeMedia func()
+	// Any way out of serve (error, closed room, stop) must close the call and its music.
+	defer func() {
+		if closeMedia != nil {
+			closeMedia()
+		}
+	}()
 	var uploaded atomic.Bool
 	var appliedMute *bool
 	var testSent bool
@@ -259,13 +281,15 @@ func serve(ctx context.Context, client api.Client, table api.Table, current *sea
 				if err := session.Ack(event.Data, event.From); err != nil {
 					log.Printf("подтверждение видеомоста: %v", err)
 				}
-				answer, ssrc, done, err := media.Answer(ctx, event.Data, event.From, &current.audio, book, client, func(jitsiID, name string, started, ended time.Time, file []byte) {
+				answer, ssrc, done, err := media.Answer(ctx, event.Data, event.From, &current.audio, book, queue.NewFile, func(jitsiID, name string, started, ended time.Time, path string) {
 					name = knownNick(current, jitsiID, name)
 					current.heardMu.Lock()
 					delete(current.heard, jitsiID)
 					current.heardMu.Unlock()
-					if err := client.Segment(table.ID, jitsiID, name, started, ended, file); err != nil {
+					meta := spool.Meta{TableID: table.ID, JitsiID: jitsiID, Name: name, Started: started, Ended: ended}
+					if err := queue.Enqueue(path, meta); err != nil {
 						log.Printf("сегмент: %v", err)
+						os.Remove(path)
 						return
 					}
 					uploaded.Store(true)
@@ -300,6 +324,10 @@ func serve(ctx context.Context, client api.Client, table api.Table, current *sea
 					continue
 				}
 				log.Printf("видеомост принят %s", offer.SID)
+				// Jitsi re-invites when the bridge moves; the old call must not keep running.
+				if closeMedia != nil {
+					closeMedia()
+				}
 				closeMedia = done
 			case "closed":
 				fail(errString(event.Data))

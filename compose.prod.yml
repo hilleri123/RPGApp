@@ -210,6 +210,9 @@ services:
         max-file: "3"
 
   table-bridge:
+    # Потолок: разросшийся процесс перезапустится сам, а не положит сервер.
+    mem_limit: 256m
+    cpus: 0.5
     build:
       context: ./table-bridge
     image: rpgzona/table-bridge:latest
@@ -238,6 +241,9 @@ services:
         max-file: "3"
 
   table-asr:
+    # Потолок: разросшийся процесс перезапустится сам, а не положит сервер.
+    mem_limit: 384m
+    cpus: 0.5
     image: rpgzona/app:latest
     restart: unless-stopped
     command: ["python", "-m", "app.workers.table_asr"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 
 from datetime import datetime, timezone
@@ -355,9 +356,9 @@ async def stop_table(
     table = await db.get(models.TableSession, table.id, with_for_update=True)
     if table is None:
         raise HTTPException(status_code=404, detail="Стол не запущен")
-    table.status = "stopping"
-    await db.commit()
+    svc.stop_row(table)
     table.auto_connect = False
+    await db.commit()
     await svc.route_session_music(session_id, False)
     return {"status": table.status, "status_label": _status_label(table.status)}
 
@@ -639,6 +640,8 @@ async def lobby_test(
 async def active_tables(
     db: AsyncSession = Depends(get_db),
 ):
+    if await svc.close_stale_stopping(db):
+        await db.commit()
     rows = (await db.execute(
         select(models.TableSession).where(models.TableSession.status.in_(svc.LIVE_STATUSES))
     )).scalars().all()
@@ -815,7 +818,6 @@ async def upload_segment(
     if table.preview or table.status == "discarded":
         return {"ok": True, "preview": table.preview}
     participant = await svc.upsert_participant(db, table_id, jitsi_id, display_name)
-    payload = await file.read()
     folder = svc.segment_dir()
     segment = models.TableSegment(
         table_session_id=table_id,
@@ -828,7 +830,11 @@ async def upload_segment(
     db.add(segment)
     await db.flush()
     relative = f"table/segments/{segment.id}.ogg"
-    (folder / f"{segment.id}.ogg").write_bytes(payload)
+    try:
+        await asyncio.to_thread(svc.store_segment, file.file, folder / f"{segment.id}.ogg")
+    except svc.SegmentTooLarge:
+        await db.rollback()
+        raise HTTPException(status_code=413, detail="Кусок записи больше 40 МБ")
     segment.file_path = relative
     participant.live_bytes = 0
     participant.live_seconds = 0

@@ -41,9 +41,10 @@ type Table struct {
 }
 
 type Client struct {
-	Base  string
-	Token string
-	HTTP  *http.Client
+	Base   string
+	Token  string
+	HTTP   *http.Client
+	Upload *http.Client
 }
 
 func New() Client {
@@ -55,7 +56,12 @@ func New() Client {
 	if token == "" {
 		token = "dev-table-bridge"
 	}
-	return Client{Base: base, Token: token, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	return Client{
+		Base:   base,
+		Token:  token,
+		HTTP:   &http.Client{Timeout: 30 * time.Second},
+		Upload: &http.Client{Timeout: 5 * time.Minute},
+	}
 }
 
 func (c Client) do(method, path string, body any) (*http.Response, error) {
@@ -217,35 +223,60 @@ func (c Client) Progress(id, jitsiID, name string, nbytes int64, seconds float64
 	return nil
 }
 
-func (c Client) Segment(id, jitsiID, name string, started, ended time.Time, file []byte) error {
-	var buf bytes.Buffer
-	form := multipart.NewWriter(&buf)
-	_ = form.WriteField("jitsi_id", jitsiID)
-	_ = form.WriteField("display_name", name)
-	_ = form.WriteField("started_at", started.UTC().Format(time.RFC3339Nano))
-	_ = form.WriteField("ended_at", ended.UTC().Format(time.RFC3339Nano))
-	part, err := form.CreateFormFile("file", "segment.ogg")
+// HTTPError is a non-2xx answer from the server.
+type HTTPError struct {
+	Status int
+	Body   string
+}
+
+func (e *HTTPError) Error() string { return fmt.Sprintf("%d %s", e.Status, e.Body) }
+
+// UploadSegment streams a recorded chunk from disk. The file is never held in memory.
+func (c Client) UploadSegment(id, jitsiID, name string, started, ended time.Time, path string) error {
+	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	if _, err := part.Write(file); err != nil {
-		return err
-	}
-	form.Close()
-	req, err := http.NewRequest(http.MethodPost, c.Base+"/internal/tables/"+id+"/segments", &buf)
+	defer file.Close()
+	reader, writer := io.Pipe()
+	form := multipart.NewWriter(writer)
+	go func() {
+		err := func() error {
+			_ = form.WriteField("jitsi_id", jitsiID)
+			_ = form.WriteField("display_name", name)
+			_ = form.WriteField("started_at", started.UTC().Format(time.RFC3339Nano))
+			_ = form.WriteField("ended_at", ended.UTC().Format(time.RFC3339Nano))
+			part, err := form.CreateFormFile("file", "segment.ogg")
+			if err != nil {
+				return err
+			}
+			if _, err := io.Copy(part, file); err != nil {
+				return err
+			}
+			return form.Close()
+		}()
+		writer.CloseWithError(err)
+	}()
+	req, err := http.NewRequest(http.MethodPost, c.Base+"/internal/tables/"+id+"/segments", reader)
 	if err != nil {
+		reader.CloseWithError(err)
 		return err
 	}
 	req.Header.Set("X-Table-Token", c.Token)
 	req.Header.Set("Content-Type", form.FormDataContentType())
-	resp, err := c.HTTP.Do(req)
+	httpClient := c.Upload
+	if httpClient == nil {
+		httpClient = c.HTTP
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
+		reader.CloseWithError(err)
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		raw, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("сегмент: %s %s", resp.Status, raw)
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return &HTTPError{Status: resp.StatusCode, Body: string(raw)}
 	}
 	return nil
 }
