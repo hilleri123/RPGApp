@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pion/interceptor"
+	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 	"github.com/pion/webrtc/v4/pkg/media/oggwriter"
@@ -26,11 +28,38 @@ import (
 
 var silence = []byte{0xf8, 0xff, 0xfe}
 
-type SegmentFunc func(jitsiID, name string, started, ended time.Time, file []byte)
+// ChunkFunc gets a finished chunk on disk; the callee owns the file from then on.
+type ChunkFunc func(jitsiID, name string, started, ended time.Time, path string)
+
+// NewFileFunc gives a path to record the next chunk into.
+type NewFileFunc func() (string, error)
+
+// ChunkLength is how much of one speaker goes into one file. Short chunks keep memory,
+// uploads and recognition small; a long call no longer ends with one huge file per player.
+var ChunkLength = 3 * time.Minute
+
+// A pause longer than this starts a new chunk, so times inside a chunk stay true.
+var ChunkGap = 10 * time.Second
+
+// Packets bigger than this carry speech; DTX and comfort noise are a few bytes.
+const voicedPayload = 10
+
+// A chunk with less speech than this (in packets of 20 ms, about one second) is dropped.
+const minVoicedPackets = 50
+
+// VolumeSettle is how long the volume must stay put before the track is re-encoded.
+var VolumeSettle = 1500 * time.Millisecond
+
+var now = time.Now
+
+type rtpSource interface {
+	ReadRTP() (*rtp.Packet, interceptor.Attributes, error)
+	SSRC() webrtc.SSRC
+}
 
 type ProgressFunc func(jitsiID, name string, nbytes int64, seconds float64, replaced string)
 
-func Answer(ctx context.Context, raw, from string, audio *atomic.Pointer[api.Audio], book *Book, client api.Client, onSegment SegmentFunc, onProgress ProgressFunc) (jingle.Answer, uint32, func(), error) {
+func Answer(ctx context.Context, raw, from string, audio *atomic.Pointer[api.Audio], book *Book, newFile NewFileFunc, onChunk ChunkFunc, onProgress ProgressFunc) (jingle.Answer, uint32, func(), error) {
 	offer, err := jingle.ParseOffer(raw, from)
 	if err != nil {
 		return jingle.Answer{}, 0, nil, err
@@ -53,7 +82,13 @@ func Answer(ctx context.Context, raw, from string, audio *atomic.Pointer[api.Aud
 		pc.Close()
 		return jingle.Answer{}, 0, nil, err
 	}
-	go play(ctx, track, audio)
+	// Music lives as long as this call, not the whole table: a replaced call stops playing.
+	callCtx, cancel := context.WithCancel(ctx)
+	closeAll := func() {
+		cancel()
+		_ = pc.Close()
+	}
+	go play(callCtx, track, audio)
 	if book == nil {
 		book = NewBook()
 	}
@@ -62,20 +97,20 @@ func Answer(ctx context.Context, raw, from string, audio *atomic.Pointer[api.Aud
 		if remote.Codec().MimeType != webrtc.MimeTypeOpus {
 			return
 		}
-		record(remote, book, onSegment, onProgress)
+		record(remote, book, newFile, onChunk, onProgress)
 	})
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: jingle.OfferSDP(offer)}); err != nil {
-		pc.Close()
+		closeAll()
 		return jingle.Answer{}, 0, nil, err
 	}
 	local, err := pc.CreateAnswer(nil)
 	if err != nil {
-		pc.Close()
+		closeAll()
 		return jingle.Answer{}, 0, nil, err
 	}
 	gather := webrtc.GatheringCompletePromise(pc)
 	if err := pc.SetLocalDescription(local); err != nil {
-		pc.Close()
+		closeAll()
 		return jingle.Answer{}, 0, nil, err
 	}
 	select {
@@ -92,11 +127,11 @@ func Answer(ctx context.Context, raw, from string, audio *atomic.Pointer[api.Aud
 	}
 	book.SetSelf(ssrc)
 	log.Printf("свой звук ssrc %d", ssrc)
-	return jingle.ParseAnswerSDP(desc.SDP), ssrc, func() { _ = pc.Close() }, nil
+	return jingle.ParseAnswerSDP(desc.SDP), ssrc, closeAll, nil
 }
 
-func record(remote *webrtc.TrackRemote, book *Book, onSegment SegmentFunc, onProgress ProgressFunc) {
-	if onSegment == nil || book == nil {
+func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc, onProgress ProgressFunc) {
+	if onChunk == nil || book == nil || newFile == nil {
 		return
 	}
 	ssrc := uint32(remote.SSRC())
@@ -104,15 +139,42 @@ func record(remote *webrtc.TrackRemote, book *Book, onSegment SegmentFunc, onPro
 	var writer *oggwriter.OggWriter
 	var path string
 	var heard int64
-	started := time.Now()
+	var voiced int
+	started := now()
+	last := started
 	reported := started
 	posted := ""
 	logged := false
 	discard := false
+
+	drop := func() {
+		if writer != nil {
+			_ = writer.Close()
+			os.Remove(path)
+			writer = nil
+		}
+	}
+	finish := func(ended time.Time) {
+		if writer == nil {
+			return
+		}
+		_ = writer.Close()
+		writer = nil
+		id, name, skip := book.Identify(ssrc, fallback)
+		if skip || voiced < minVoicedPackets {
+			os.Remove(path)
+			return
+		}
+		onChunk(id, name, started, ended, path)
+	}
+
 	for {
 		packet, _, err := remote.ReadRTP()
 		if err != nil {
 			break
+		}
+		if discard {
+			continue
 		}
 		id, name, skip := book.Identify(ssrc, fallback)
 		if !logged {
@@ -121,72 +183,80 @@ func record(remote *webrtc.TrackRemote, book *Book, onSegment SegmentFunc, onPro
 		}
 		if skip {
 			discard = true
-			if writer != nil {
-				_ = writer.Close()
-				os.Remove(path)
-				writer = nil
-			}
+			drop()
 			if posted != "" && onProgress != nil {
 				onProgress("", "", 0, 0, posted)
 				posted = ""
 			}
 			continue
 		}
+		at := now()
+		if writer != nil && (at.Sub(started) >= ChunkLength || at.Sub(last) >= ChunkGap) {
+			finish(last)
+		}
+		last = at
 		if writer == nil {
-			file, err := os.CreateTemp("", "table-*.ogg")
+			path, err = newFile()
 			if err != nil {
+				log.Printf("файл записи: %v", err)
 				continue
 			}
-			path = file.Name()
-			file.Close()
 			writer, err = oggwriter.New(path, 48000, 2)
 			if err != nil {
+				log.Printf("файл записи: %v", err)
 				os.Remove(path)
+				writer = nil
 				continue
 			}
-			started = time.Now()
-			reported = started
+			started = at
+			reported = at
 			heard = 0
+			voiced = 0
 		}
 		_ = writer.WriteRTP(packet)
 		heard += int64(len(packet.Payload))
-		if onProgress != nil && time.Since(reported) >= 3*time.Second {
-			reported = time.Now()
+		if len(packet.Payload) > voicedPayload {
+			voiced++
+		}
+		if onProgress != nil && at.Sub(reported) >= 3*time.Second {
+			reported = at
 			replaced := ""
 			if posted != "" && posted != id {
 				replaced = posted
 			}
 			posted = id
-			onProgress(id, name, heard, time.Since(started).Seconds(), replaced)
+			onProgress(id, name, heard, at.Sub(started).Seconds(), replaced)
 		}
 	}
-	if writer == nil || discard {
-		if writer != nil {
-			_ = writer.Close()
-			os.Remove(path)
-		}
+	if discard {
+		drop()
 		return
 	}
-	_ = writer.Close()
-	id, name, skip := book.Identify(ssrc, fallback)
-	payload, err := os.ReadFile(path)
-	os.Remove(path)
-	if skip || err != nil || len(payload) == 0 {
-		return
-	}
-	onSegment(id, name, started, time.Now(), payload)
+	finish(last)
 }
 
 func play(ctx context.Context, track *webrtc.TrackLocalStaticSample, audio *atomic.Pointer[api.Audio]) {
 	var packets []media.Sample
 	loaded := ""
+	loadedPath := ""
+	pending := ""
+	var pendingSince time.Time
 	for {
 		current := audio.Load()
 		key := ""
+		path := ""
 		if current != nil && current.Path != "" {
+			path = current.Path
 			key = current.Path + "|" + formatVolume(current.Volume)
 		}
-		if key != loaded {
+		if key != pending {
+			pending = key
+			pendingSince = now()
+		}
+		// A new track loads at once; a volume change waits until the slider stops,
+		// so dragging it does not re-encode the whole track on every step.
+		if key != loaded && (path != loadedPath || now().Sub(pendingSince) >= VolumeSettle) {
+			loadedPath = path
 			packets = nil
 			loaded = key
 			if current != nil && current.Path != "" {
@@ -284,7 +354,7 @@ func toOpus(path string, volume float64) ([]byte, error) {
 	if volume <= 0 {
 		volume = 1
 	}
-	cmd := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-i", path,
+	cmd := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "1", "-i", path,
 		"-filter:a", "volume="+formatVolume(volume),
 		"-c:a", "libopus", "-ar", "48000", "-ac", "2", "-frame_duration", "20",
 		"-f", "ogg", "-page_duration", "20000", "pipe:1")
