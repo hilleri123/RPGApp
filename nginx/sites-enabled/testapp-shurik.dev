@@ -1,7 +1,7 @@
 # nginx работает на хосте, поэтому проксировать нужно на порты, которые
 # compose.prod.yml публикует наружу (6602 → web-client:3000, 6601 → app:8000),
 # а не на внутренние порты контейнеров. Домен и сертификаты — те же, что в
-# compose.prod.yml (BASE_URL / WEB_CLIENT_URL).
+# compose.prod.yml (WEB_CLIENT_URL). Ставит на сервер nginx/enable-site.sh.
 
 upstream rpg_web_client {
     server 127.0.0.1:6602;
@@ -12,13 +12,14 @@ upstream rpg_api {
 }
 
 server {
-    server_name rpgzona.xyz www.rpgzona.xyz;
+    server_name testapp-shurik.dev;
 
-    listen 443 ssl; # managed by Certbot
-    ssl_certificate /etc/letsencrypt/live/rpgzona.xyz/fullchain.pem; # managed by Certbot
-    ssl_certificate_key /etc/letsencrypt/live/rpgzona.xyz/privkey.pem; # managed by Certbot
-    include /etc/letsencrypt/options-ssl-nginx.conf; # managed by Certbot
-    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem; # managed by Certbot
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    ssl_certificate /etc/letsencrypt/live/testapp-shurik.dev/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/testapp-shurik.dev/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
     # Загрузка карт и аудио: дефолтного лимита в 1 МБ не хватает.
     client_max_body_size 64m;
@@ -53,15 +54,16 @@ server {
 }
 
 server {
-    if ($host = rpgzona.xyz) {
-        return 301 https://$host$request_uri;
-    } # managed by Certbot
-
-    if ($host = www.rpgzona.xyz) {
-        return 301 https://rpgzona.xyz$request_uri;
-    } # managed by Certbot
-
     listen 80;
-    server_name rpgzona.xyz www.rpgzona.xyz;
-    return 404; # managed by Certbot
+    listen [::]:80;
+    server_name testapp-shurik.dev;
+
+    # Let's Encrypt проверяет домен по http при выпуске и продлении сертификата.
+    location /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
 }

@@ -35,7 +35,7 @@ services:
         max-size: "10m"
         max-file: "3"
     environment:
-      BASE_URL: https://rpgzona.xyz/api
+      BASE_URL: ${WEB_CLIENT_URL:-https://testapp-shurik.dev}/api
       PG_ENDPOINT: postgresql://db:5432
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -43,7 +43,7 @@ services:
       SECRET_KEY: ${SECRET_KEY}
       ENV: production
       BOT_TOKEN: ${BOT_TOKEN}
-      WEB_CLIENT_URL: ${WEB_CLIENT_URL:-https://rpgzona.xyz}
+      WEB_CLIENT_URL: ${WEB_CLIENT_URL:-https://testapp-shurik.dev}
       ROOT_PATH: ""
       RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
       TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:-dev-table-bridge}
@@ -196,7 +196,7 @@ services:
     restart: unless-stopped
     environment:
       BOT_TOKEN: ${BOT_TOKEN}
-      WEB_CLIENT_URL: ${WEB_CLIENT_URL:-https://rpgzona.xyz}
+      WEB_CLIENT_URL: ${WEB_CLIENT_URL:-https://testapp-shurik.dev}
       RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
       TELEGRAM_FORUM_CHAT_ID: ${TELEGRAM_FORUM_CHAT_ID:-}
       TZ: Europe/Moscow
