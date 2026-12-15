@@ -16,6 +16,7 @@ from app.logger import logger
 from app import scheme, models
 from app.scheme.session.runtime import SessionRuntimeState
 from app.managers.session.entity_loader import SessionEntityLoader, ScenarioEntitiesSnapshot
+from app.managers.session.locks import session_writer
 
 SESSION_KEY_PREFIX = "session"
 LAUNCHED_KEY_PREFIX = "launched"
@@ -47,11 +48,16 @@ class SessionDataManager:
         self.session_id = session_id
         self.launched_scenario_id = launched_scenario_id
         self._entity_cache: dict[UUID, ScenarioEntitiesSnapshot] = {}
+        self._entity_generation = 0
 
     def _session_key(self) -> str:
         if self.launched_scenario_id:
             return f"{LAUNCHED_KEY_PREFIX}:{self.launched_scenario_id}"
         return f"{SESSION_KEY_PREFIX}:{self.session_id}"
+
+    def writing(self):
+        """Очередь записи: одно действие над сессией за раз, вложенность разрешена."""
+        return session_writer(self._session_key())
 
     def _m_path(self, field: str) -> Path:
         assert field in _RUNTIME_FIELDS, f"Поле {field} отсутствует в SessionRuntimeState"
@@ -117,18 +123,49 @@ class SessionDataManager:
 
         scheduler.mark_dirty(self.session_id)
 
+    async def journal_objects(self, objects: list[tuple[str, Any]]) -> None:
+        """Попросить стол перечитать тела, хотя сами объекты не менялись.
+
+        Нужно, когда меняется не объект, а то, сколько его видит игрок:
+        мастер открыл характеристики или передал персонажа.
+        """
+        from app.models.object_change import ObjectChange
+
+        async with AsyncSessionLocal() as db:
+            for object_type, object_id in objects:
+                if object_id:
+                    db.add(ObjectChange(
+                        object_type=object_type, object_id=UUID(str(object_id)), version=0, op="updated",
+                        session_id=UUID(str(self.session_id)),
+                    ))
+            await db.commit()
+        self._mark_visibility_dirty()
+
     async def _load_entities(self, scenario_id: UUID) -> ScenarioEntitiesSnapshot:
         cached = self._entity_cache.get(scenario_id)
         if cached is not None:
             return cached
 
+        generation = self._entity_generation
         async with AsyncSessionLocal() as db:
             entities = await SessionEntityLoader(db).load_snapshot(scenario_id, use_cache=False)
 
-        self._entity_cache[scenario_id] = entities
+        # Пока читали, кто-то сбросил кэш: отдать снимок можно, запоминать нельзя.
+        if generation == self._entity_generation:
+            self._entity_cache[scenario_id] = entities
         return entities
 
     async def invalidate_entity_cache(self) -> None:
+        """Объекты сценария изменились: перечитать их и пересобрать зоны видимости.
+
+        Без пересборки новая заметка или НПС не входили ни в чью зону и не
+        появлялись за столом, пока зону не сдвигало что-нибудь другое.
+        """
+        await self.drop_entity_cache()
+        self._mark_visibility_dirty()
+
+    async def drop_entity_cache(self) -> None:
+        self._entity_generation += 1
         runtime = await self.get_runtime()
         self._entity_cache.pop(runtime.scenario_id, None)
 

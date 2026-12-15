@@ -304,6 +304,7 @@ class SessionCharacterManager(SessionUserManager):
             character_source_type=source_type,
         )
 
+        await self.journal_objects([("player_character", new_character_id), ("player_character", old_character_id)])
         return True, ["characters", "scenes", "players", "self_player"]
 
     async def update_character(

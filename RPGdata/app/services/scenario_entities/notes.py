@@ -60,19 +60,3 @@ async def update_note(
     await db.commit()
     await db.refresh(obj)
     return obj
-
-
-async def update_note_checked(
-    db: AsyncSession,
-    *,
-    note_id: UUID,
-    is_checked: bool,
-) -> bool:
-    obj = (await db.execute(select(models.Note).where(models.Note.id == note_id))).scalars().first()
-    if not obj:
-        return False
-    tags = dict(obj.tags or {})
-    tags["is_checked"] = is_checked
-    obj.tags = tags
-    await db.commit()
-    return True

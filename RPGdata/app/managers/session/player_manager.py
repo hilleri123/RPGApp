@@ -110,6 +110,7 @@ class SessionPlayerManager(SessionCharacterManager):
                 await db.commit()
 
         await self._persist_players(players_out)
+        await self.journal_objects([("player_character", old_character_id)])
         return True, ["players", "scenes", "self_player"]
 
     async def master_assign_character(
@@ -145,7 +146,7 @@ class SessionPlayerManager(SessionCharacterManager):
         for p in inner.players or []:
             d = p.model_dump(mode="json")
             if str(p.id) == str(player_id):
-                d["character_id"] = character_id
+                d["character_id"] = str(character_id)
                 d["character"] = new_snapshot
                 d["character_snapshot"] = new_snapshot
                 d["character_source_type"] = "scenario"
@@ -160,4 +161,6 @@ class SessionPlayerManager(SessionCharacterManager):
                 await db.commit()
 
         await self._persist_players(players_out)
+        # Свой персонаж виден игроку целиком, чужой — без листа: тело надо перечитать.
+        await self.journal_objects([("player_character", character_id), ("player_character", old_character_id)])
         return True, ["players", "characters", "scenes", "self_player"]

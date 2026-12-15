@@ -36,6 +36,7 @@ async def notify_session_snapshot_entity_change(
         return
 
     from app.managers.connection_manager import session_sockets
+    from app.managers.session import JOURNAL_FIELDS
     from app.managers.session_manager import session_manager
 
 
@@ -47,16 +48,16 @@ async def notify_session_snapshot_entity_change(
                 continue
             await sm.invalidate_entity_cache()
             extra: list[str] = []
-            if "locations" in fields and hasattr(sm, "sync_subscenes_from_locations"):
-                if await sm.sync_subscenes_from_locations():
-                    extra.append("scenes")
-            if "notes" in fields and hasattr(sm, "sync_dispatches_after_notes_change"):
-                extra.extend(await sm.sync_dispatches_after_notes_change())
-            # Scenes embed location snapshots — refresh them whenever locations change.
-            merged = list(fields)
-            if "locations" in fields and "scenes" not in fields:
-                merged.append("scenes")
-            merged_fields = list(dict.fromkeys([*merged, *extra]))
-            await sm.push_entity_updates(session_sockets(sid), merged_fields)
+            async with sm.writing():
+                if "locations" in fields and hasattr(sm, "sync_subscenes_from_locations"):
+                    if await sm.sync_subscenes_from_locations():
+                        extra.append("scenes")
+                if "notes" in fields and hasattr(sm, "sync_dispatches_after_notes_change"):
+                    extra.extend(await sm.sync_dispatches_after_notes_change())
+            # Сами объекты уходят журналом. Раньше правка одного НПС слала
+            # каждому за столом полные списки НПС и сцен.
+            rest = [name for name in dict.fromkeys([*fields, *extra]) if name not in JOURNAL_FIELDS]
+            if rest:
+                await sm.push_entity_updates(session_sockets(sid), rest)
         except Exception:
             logger.exception("notify_session_snapshot_entity_change failed session=%s", sid)

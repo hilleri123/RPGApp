@@ -791,12 +791,3 @@ class SessionNoteManager(SessionUserManager):
             return False, []
         await self.invalidate_entity_cache()
         return True, ["counters"]
-
-    async def set_note_check(self, user: models.User, note_id: UUID, is_checked: bool) -> Tuple[bool, list[str]]:
-        ok = await with_db(
-            lambda db: notes_service.update_note_checked(db, note_id=note_id, is_checked=is_checked)
-        )
-        if not ok:
-            return False, []
-        await self.invalidate_entity_cache()
-        return True, ["notes"]

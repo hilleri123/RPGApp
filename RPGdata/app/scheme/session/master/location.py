@@ -16,13 +16,6 @@ class SetLocationCheck(MasterSessionActionBase):
 
 
 
-class SetNoteCheck(MasterSessionActionBase):
-    msg_type: Literal['set_note_check'] = 'set_note_check'
-    note_id: UUID
-    is_checked: bool
-
-
-
 class MoveCharacterToLocation(MasterSessionActionBase):
     msg_type: Literal['move_character_to_location'] = 'move_character_to_location'
     character_id: UUID

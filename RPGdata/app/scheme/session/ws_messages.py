@@ -22,6 +22,26 @@ class WsBase(BaseModel):
     role: Literal["master", "player"]
 
 
+class SessionUpdateBase(WsBase):
+    fields: list[str] = Field(default_factory=list)
+
+    def payload(self) -> dict:
+        """Пакет клиенту: только то, что обновилось.
+
+        Пустые значения остальных полей клиент принимал за новые: плеер
+        останавливался, а показанный мастером объект закрывался от любой правки.
+        """
+        keep = {"msg_type", "role", "fields", *self.fields}
+        if "audio_queue" in keep:
+            keep.add("audio_player")
+        # Эти поля клиент берёт и без упоминания в fields.
+        keep |= {
+            name for name in ("player_seen", "data_revealed_entities", "self_player")
+            if getattr(self, name, None) is not None
+        }
+        return self.model_dump(mode="json", include=keep)
+
+
 # --- MASTER ---
 class MasterSessionInit(WsBase):
     msg_type: Literal["session_init"] = "session_init"
@@ -64,11 +84,9 @@ class MasterSessionInit(WsBase):
     data_revealed_entities: list[PlayerSeenEntry] = Field(default_factory=list)
 
 
-class MasterSessionUpdate(WsBase):
+class MasterSessionUpdate(SessionUpdateBase):
     msg_type: Literal["session_update"] = "session_update"
     role: Literal["master"] = "master"
-
-    fields: list[str] = Field(default_factory=list)
 
     locations: Optional[list[LocationOut]] = None
     story_beats: Optional[list[StoryBeatOut]] = None
@@ -127,11 +145,9 @@ class PlayerSessionInit(WsBase):
     presented_entity: Optional[PresentedEntityView] = None
 
 
-class PlayerSessionUpdate(WsBase):
+class PlayerSessionUpdate(SessionUpdateBase):
     msg_type: Literal["session_update"] = "session_update"
     role: Literal["player"] = "player"
-
-    fields: list[str] = Field(default_factory=list)
 
     locations: Optional[list[LocationOut]] = None
     characters: Optional[list[InnerCharacter]] = None

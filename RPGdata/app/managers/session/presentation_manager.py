@@ -198,6 +198,7 @@ class PresentationManager(SessionDataManager):
                         entity_id=canonical_id,
                     )
                 await db.commit()
+            await self.journal_objects([(entity_type, entity_id)])
 
         return True, [
             "data_revealed_entities",

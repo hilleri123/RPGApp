@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.infrastructure.database import AsyncSessionLocal
 from app.logger import logger
 from app.models.object_change import ObjectChange
 
 TICK_SEC = 0.1
+
+# Номер строки журнала выдаётся до фиксации транзакции: строка 5 может появиться
+# позже строки 6. Пропущенные номера ждём столько, потом считаем их откатом.
+GAP_WAIT_SEC = 10.0
+_GAP_LIMIT = 1000
 
 
 # Таблицы сущностей сценария: только их правка делает кэш get_inner() устаревшим.
@@ -35,6 +41,14 @@ def inventory_changed(rows) -> bool:
     return any(row.object_type == "inventory" and row.op not in ("gone", "appeared") for row in rows)
 
 
+def entities_created(rows) -> bool:
+    """Появился ли новый объект сценария: его ещё нет ни в одной зоне."""
+    return any(
+        row.object_type in ENTITY_TYPES and row.version == 1 and row.op not in ("gone", "appeared")
+        for row in rows
+    )
+
+
 @dataclass
 class _Watch:
     session_id: UUID
@@ -49,6 +63,8 @@ class ChangeScheduler:
     dirty_sessions: set[UUID] = field(default_factory=set)
     _task: asyncio.Task | None = None
     _cursor_ready: bool = False
+    _top: int = 0
+    _gaps: dict[int, float] = field(default_factory=dict)
 
     def mark_dirty(self, session_id: UUID | str) -> None:
         self.dirty_sessions.add(UUID(str(session_id)))
@@ -66,6 +82,23 @@ class ChangeScheduler:
 
     def unwatch(self, session_id: UUID | str, user_id: UUID | str) -> None:
         self.watches.pop((UUID(str(session_id)), UUID(str(user_id))), None)
+
+    def _note_gaps(self, ids: list[int]) -> set[int]:
+        """Запомнить пропущенные номера и вернуть те, что нашлись с опозданием."""
+        now = time.monotonic()
+        late = {row_id for row_id in ids if row_id in self._gaps}
+        for row_id in late:
+            del self._gaps[row_id]
+        for row_id in [key for key, deadline in self._gaps.items() if deadline < now]:
+            del self._gaps[row_id]
+        top = max(ids, default=0)
+        if self._top and 0 < top - self._top <= _GAP_LIMIT:
+            got = set(ids)
+            for row_id in range(self._top + 1, top):
+                if row_id not in got:
+                    self._gaps[row_id] = now + GAP_WAIT_SEC
+        self._top = max(self._top, top)
+        return late
 
     def start(self) -> None:
         if self._task is None:
@@ -98,11 +131,16 @@ class ChangeScheduler:
             rows = (
                 await db.execute(
                     select(ObjectChange)
-                    .where(ObjectChange.id > floor)
+                    .where(
+                        or_(ObjectChange.id > floor, ObjectChange.id.in_(list(self._gaps)))
+                        if self._gaps
+                        else ObjectChange.id > floor
+                    )
                     .order_by(ObjectChange.id)
                     .limit(500)
                 )
             ).scalars().all()
+        late = self._note_gaps([int(row.id) for row in rows])
         if not rows and not self.dirty_sessions:
             return
         from app.managers import session_manager
@@ -113,13 +151,13 @@ class ChangeScheduler:
             for sid in {watch.session_id for watch in self.watches.values()}:
                 manager = session_manager.managers.get(str(sid))
                 if manager is not None:
-                    await manager.invalidate_entity_cache()
+                    await manager.drop_entity_cache()
 
         pending = set(self.dirty_sessions)
         self.dirty_sessions.clear()
-        inventory_rows = inventory_changed(rows)
+        zones_moved = inventory_changed(rows) or entities_created(rows)
         for watch in list(self.watches.values()):
-            if watch.session_id in pending or inventory_rows:
+            if watch.session_id in pending or zones_moved:
                 await rebuild_for_user(watch.session_id, watch.user_id, watch.role)
         if not rows:
             return
@@ -127,7 +165,7 @@ class ChangeScheduler:
 
         visible_cache: dict[tuple[UUID, UUID], set[tuple[str, UUID]]] = {}
         for watch in list(self.watches.values()):
-            mine = [row for row in rows if int(row.id) > watch.cursor]
+            mine = [row for row in rows if int(row.id) > watch.cursor or int(row.id) in late]
             watch.cursor = max(watch.cursor, newest)
             if not mine:
                 continue
