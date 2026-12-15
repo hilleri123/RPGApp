@@ -206,12 +206,13 @@ class Person:
         self.server = server
         self.name = name
         self.id = ""
+        self.email = f"{uuid.uuid4().hex}@example.com"
         self.http = httpx.AsyncClient(base_url=server.http, timeout=30)
         self.sockets: list[Any] = []
 
     async def sign_up(self, *, master: bool = False) -> "Person":
         done = await self.http.post("/auth/register", json={
-            "full_name": self.name, "email": f"{uuid.uuid4().hex}@example.com", "password": PASSWORD,
+            "full_name": self.name, "email": self.email, "password": PASSWORD,
         })
         assert done.status_code == 200, done.text
         self.id = done.json()["id"]
@@ -253,7 +254,7 @@ class Person:
         await self.http.aclose()
 
 
-async def eventually(check: Callable[[], Any], *, timeout: float = 5.0, what: str = "") -> Any:
+async def eventually(check: Callable[[], Any], *, timeout: float = 5.0, what: str = "", step: float = 0.02) -> Any:
     """Ждать, пока условие станет истинным: изменения приходят журналом, а не ответом.
 
     Условие может смотреть в объект, которого ещё нет: это тоже «пока не истинно».
@@ -270,7 +271,7 @@ async def eventually(check: Callable[[], Any], *, timeout: float = 5.0, what: st
             return value
         if time.monotonic() > deadline:
             raise AssertionError(f"не дождались: {what or check}")
-        await asyncio.sleep(0.02)
+        await asyncio.sleep(step)
 
 
 class LobbySocket:

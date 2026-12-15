@@ -351,7 +351,7 @@ class SessionItemManager(SessionSceneManager):
             return False, []
 
         await self.invalidate_entity_cache()
-        await self._remove_item_from_any_scene(item_uuid)
+        await self.forget_object(item_uuid)
 
         fields: list[str] = ["scenes", "logs", "items"]
         if owner_kind == "character":

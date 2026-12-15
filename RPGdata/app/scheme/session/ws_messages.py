@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from typing import Any, Literal, Optional
+from pydantic import BaseModel, Field, model_serializer
 
 from app.scheme.audio import AudioTrackOut
 from app.scheme.location import Location, LocationBase, LocationOut  # если у тебя другой импорт — поправь
@@ -20,6 +20,30 @@ from app.scheme.seen import PlayerSeenEntry
 class WsBase(BaseModel):
     msg_type: str
     role: Literal["master", "player"]
+
+
+# Чего игрок не получает ни в каком объекте: текст для мастера и контакты людей за столом.
+_NOT_FOR_PLAYERS = {"description_for_master": "", "email": None, "telegram_id": None}
+
+
+def hide_private_fields(body: Any) -> Any:
+    """Стирает закрытые поля и у самого объекта, и у вложенных: вещей в сумке персонажа или НПС."""
+    if isinstance(body, dict):
+        return {
+            key: _NOT_FOR_PLAYERS[key] if key in _NOT_FOR_PLAYERS else hide_private_fields(value)
+            for key, value in body.items()
+        }
+    if isinstance(body, list):
+        return [hide_private_fields(value) for value in body]
+    return body
+
+
+class PlayerMessage(BaseModel):
+    """Пакет игроку: закрытые поля вырезаются на выходе, откуда бы объект ни взялся."""
+
+    @model_serializer(mode="wrap")
+    def _without_private_fields(self, handler):
+        return hide_private_fields(handler(self))
 
 
 class SessionUpdateBase(WsBase):
@@ -115,7 +139,7 @@ class MasterSessionUpdate(SessionUpdateBase):
 
 
 # --- PLAYER ---
-class PlayerSessionInit(WsBase):
+class PlayerSessionInit(PlayerMessage, WsBase):
     msg_type: Literal["session_init"] = "session_init"
     role: Literal["player"] = "player"
 
@@ -145,7 +169,7 @@ class PlayerSessionInit(WsBase):
     presented_entity: Optional[PresentedEntityView] = None
 
 
-class PlayerSessionUpdate(SessionUpdateBase):
+class PlayerSessionUpdate(PlayerMessage, SessionUpdateBase):
     msg_type: Literal["session_update"] = "session_update"
     role: Literal["player"] = "player"
 

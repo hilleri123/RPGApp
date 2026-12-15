@@ -269,7 +269,7 @@ async def delete_item(
 
     await db.delete(obj)
     await db.commit()
-    await notify_active_sessions_for_scenario(db, scenario, ["items"])
+    await notify_active_sessions_for_scenario(db, scenario, ["items"], deleted_id=item_id)
     return {"ok": True}
 
 

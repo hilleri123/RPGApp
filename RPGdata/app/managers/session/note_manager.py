@@ -679,6 +679,10 @@ class SessionNoteManager(SessionUserManager):
             return False, []
 
         uid = user.id
+        recipients = {str(x) for x in (target.recipient_user_ids or [])}
+        allowed = not recipients or str(uid) in recipients or str(target.sender_id) == str(uid)
+        if not allowed and not await self.is_master(user):
+            return False, []
         if uid not in (target.read_by or []):
             target.read_by = list(target.read_by or []) + [uid]
             target.read_at_by = dict(target.read_at_by or {})
@@ -729,6 +733,8 @@ class SessionNoteManager(SessionUserManager):
         inner = await self.get_inner()
         note = next((n for n in (inner.notes or []) if n.id == note_id), None)
         if not note:
+            return False, []
+        if not self._user_can_see_note(user.id, note_id, inner, is_master=await self.is_master(user)):
             return False, []
 
         tags = [str(t) for t in (note.tags or [])]

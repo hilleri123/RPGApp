@@ -146,6 +146,42 @@ class SessionSceneManager(SessionDataManager):
         await self.set_field("actions", serialized_actions)
         return True, ["scenes", "actions"]
 
+    async def forget_object(self, object_id: UUID) -> bool:
+        """Убирает удалённый объект из всех сцен: из списков, подлокаций и фишек на картах.
+
+        Ссылка, оставшаяся в сцене, держала удалённый объект в зоне мастера,
+        и он висел на экране до перезагрузки.
+        """
+        inner = await self.get_inner()
+        for scene in [s for s in inner.scenes or [] if s.location_id == object_id]:
+            await self.del_scene(scene.id)
+            inner = await self.get_inner()
+        scenes = list(inner.scenes or [])
+        changed = False
+
+        def drop(owner, name: str, same) -> None:
+            nonlocal changed
+            old = list(getattr(owner, name, None) or [])
+            kept = [x for x in old if not same(x)]
+            if len(kept) != len(old):
+                setattr(owner, name, kept)
+                changed = True
+
+        for scene in scenes:
+            for holder in (scene, *(scene.containers or [])):
+                drop(holder, "character_ids", lambda x: x == object_id)
+                for side in (holder.public, holder.private):
+                    if side is None:
+                        continue
+                    for name in ("npc_ids", "item_ids", "obstacle_ids"):
+                        drop(side, name, lambda x: x == object_id)
+                    drop(side, "obstacles", lambda x: x.id == object_id)
+            for canvas in scene.canvases or []:
+                drop(canvas, "tokens", lambda t: t.entity_id == object_id)
+        if changed:
+            await self._save_scenes(scenes)
+        return changed
+
     async def set_scene_location(self, scene_id: UUID, location_id: UUID) -> Tuple[bool, list[str]]:
         inner = await self.get_inner()
         scenes = inner.scenes
