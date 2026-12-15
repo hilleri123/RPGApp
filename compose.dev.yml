@@ -21,10 +21,8 @@ services:
       TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:-dev-table-bridge}
       YANDEX_API_KEY: ${YANDEX_API_KEY:-}
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
-      GIGACHAT_AUTH_KEY: ${GIGACHAT_AUTH_KEY:-}
-      GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-GIGACHAT_API_PERS}
-      GIGACHAT_AUDIO_MODEL: ${GIGACHAT_AUDIO_MODEL:-}
-      GIGACHAT_TEXT_MODEL: ${GIGACHAT_TEXT_MODEL:-}
+      AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-dev-ai-worker}
+      REPORT_AI_WAIT_HOURS: ${REPORT_AI_WAIT_HOURS:-24}
       TZ: Europe/Moscow
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
@@ -176,42 +174,8 @@ services:
       app:
         condition: service_started
 
-  table-asr:
-    # Потолок: разросшийся процесс перезапустится сам, а не положит сервер.
-    mem_limit: 384m
-    cpus: 0.5
-    build:
-      context: ./RPGdata
-      target: dev
-    restart: unless-stopped
-    command: ["python", "-m", "app.workers.table_asr"]
-    environment:
-      PG_ENDPOINT: postgresql://db:5432
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: rpg_sessions
-      SECRET_KEY: ${SECRET_KEY}
-      ENV: development
-      RABBIT_URL: ${RABBIT_URL:-amqp://rpg:rpg@rabbitmq:5672/}
-      YANDEX_API_KEY: ${YANDEX_API_KEY:-}
-      YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
-      GIGACHAT_AUTH_KEY: ${GIGACHAT_AUTH_KEY:-}
-      GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-GIGACHAT_API_PERS}
-      GIGACHAT_AUDIO_MODEL: ${GIGACHAT_AUDIO_MODEL:-}
-      GIGACHAT_TEXT_MODEL: ${GIGACHAT_TEXT_MODEL:-}
-      MEDIA_ROOT: /app/media
-      TZ: Europe/Moscow
-    volumes:
-      - ./RPGdata:/app
-      - media_data:/app/media
-    depends_on:
-      app:
-        condition: service_started
-      rabbitmq:
-        condition: service_healthy
-
   game-report:
-    # PDF с итогами игры: XeLaTeX и GigaChat, по одному отчёту за раз.
+    # PDF с итогами игры: XeLaTeX, по одному отчёту за раз.
     mem_limit: 512m
     cpus: 0.5
     build:
@@ -226,10 +190,8 @@ services:
       SECRET_KEY: ${SECRET_KEY}
       ENV: development
       RABBIT_URL: ${RABBIT_URL:-amqp://rpg:rpg@rabbitmq:5672/}
-      GIGACHAT_AUTH_KEY: ${GIGACHAT_AUTH_KEY:-}
-      GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-GIGACHAT_API_PERS}
-      GIGACHAT_AUDIO_MODEL: ${GIGACHAT_AUDIO_MODEL:-}
-      GIGACHAT_TEXT_MODEL: ${GIGACHAT_TEXT_MODEL:-}
+      AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-dev-ai-worker}
+      REPORT_AI_WAIT_HOURS: ${REPORT_AI_WAIT_HOURS:-24}
       MEDIA_ROOT: /app/media
       TZ: Europe/Moscow
     volumes:

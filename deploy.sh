@@ -90,7 +90,7 @@ build_and_deploy() {
   verify_migrate
 
   log "Starting / recreating application services"
-  "${COMPOSE[@]}" up -d --no-build --force-recreate app web-client telegram-bot table-bridge table-asr game-report
+  "${COMPOSE[@]}" up -d --no-build --force-recreate --remove-orphans app web-client telegram-bot table-bridge game-report
 
   log "Ensuring infrastructure services are up"
   "${COMPOSE[@]}" up -d --no-build db redis rabbitmq pg-backup

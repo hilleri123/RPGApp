@@ -1,6 +1,6 @@
 """PDF с итогами сыгранной сессии.
 
-Что внутри: кто играл, пересказ от GigaChat, лента игры (реплики со стола вперемешку
+Что внутри: кто играл, пересказ, лента игры (реплики со стола вперемешку
 с ходами, бросками и хроникой — по времени) и персонажи на конец игры.
 
 Сборка — XeLaTeX в отдельном контейнере session-report (в образе приложения TeX нет).
@@ -28,14 +28,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
+from app.infrastructure.settings import settings
+from app.services import ai_jobs
 from app.services.table_session import MEDIA_ROOT, tables_of, utterances_of
 
 logger = logging.getLogger(__name__)
 
 TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "templates" / "report"
 REPORT_DIR = "reports"
-# Речь распознаётся после игры. Дольше этого не ждём — собираем с тем, что есть.
-SPEECH_WAIT = timedelta(hours=2)
+# Статусы, в которых отчёт чего-то ждёт: их обходит сборщик.
+WAITING = ("waiting", "recap")
 # Реплики одного человека с паузой меньше этой склеиваются в абзац.
 SPEECH_JOIN = timedelta(seconds=45)
 LOCAL_TZ = ZoneInfo("Europe/Moscow")
@@ -266,7 +268,7 @@ async def _wallet_of(db: AsyncSession, character_id: UUID, currencies: list[dict
     return ", ".join(parts)
 
 
-async def collect(db: AsyncSession, gs: models.GameSession, *, with_recap: bool = True) -> ReportData:
+async def collect(db: AsyncSession, gs: models.GameSession, *, recap: str = "") -> ReportData:
     from app.plugins.resolver import get_factory_from_db
     from app.services.wallet_service import currencies_for_scenario
 
@@ -398,10 +400,6 @@ async def collect(db: AsyncSession, gs: models.GameSession, *, with_recap: bool 
             card.wallet = await _wallet_of(db, player.character_id, currencies)
         characters.append(card)
 
-    recap = ""
-    if with_recap and entries:
-        recap = await asyncio.to_thread(write_recap, entries)
-
     scenario = await db.get(models.Scenario, gs.scenario_id) if gs.scenario_id else None
     return ReportData(
         title=gs.name or (scenario.name if scenario else "Игра"),
@@ -427,26 +425,6 @@ def recap_source(entries: list[Entry]) -> str:
         else:
             lines.append(f"[{entry.text}]")
     return "\n".join(lines)
-
-
-def write_recap(entries: list[Entry]) -> str:
-    """Пересказ от GigaChat. Без ключа или при ошибке — пусто: раздел просто не выводится."""
-    from app.services import gigachat
-    from app.services.table_recap import RECAP_SYSTEM
-
-    if not gigachat.configured():
-        return ""
-    source = recap_source(entries)
-    if len(source) > 60000:
-        source = source[-60000:]
-    try:
-        return gigachat.chat(
-            [{"role": "system", "content": RECAP_SYSTEM}, {"role": "user", "content": source}],
-            temperature=0.4,
-        )
-    except Exception:
-        logger.exception("GigaChat не пересказал игру")
-        return ""
 
 
 # ── LaTeX ───────────────────────────────────────────────────────────────────
@@ -600,13 +578,29 @@ async def speech_pending(db: AsyncSession, game_session_id: UUID) -> bool:
     return False
 
 
-async def request_report(db: AsyncSession, game_session_id: UUID, *, again: bool = False) -> models.GameReport:
-    """Завести (или перезапустить) отчёт. Коммит — на вызывающем."""
+async def wake_worker(game_session_id: UUID) -> None:
+    """Позвать сборщик. Не вышло — он найдёт отчёт сам при обходе."""
+    try:
+        from app.infrastructure.rabbitmq import publish_game_report
+
+        await publish_game_report(str(game_session_id))
+    except Exception:
+        logger.exception("could not queue the game report of session %s", game_session_id)
+
+
+async def request_report(
+    db: AsyncSession, game_session_id: UUID, *, again: bool = False, skip_ai: bool = False
+) -> models.GameReport:
+    """Завести (или перезапустить) отчёт. Коммит — на вызывающем.
+
+    skip_ai — собрать сразу из того, что есть. Иначе пересказ пишется заново: с прошлой
+    сборки могла распознаться речь.
+    """
     report = (await db.execute(
         select(models.GameReport).where(models.GameReport.game_session_id == game_session_id)
     )).scalars().first()
     if report is None:
-        report = models.GameReport(game_session_id=game_session_id, status="waiting")
+        report = models.GameReport(game_session_id=game_session_id, status="waiting", skip_ai=skip_ai)
         db.add(report)
         await db.flush()
     elif again:
@@ -614,25 +608,38 @@ async def request_report(db: AsyncSession, game_session_id: UUID, *, again: bool
         report.error = None
         report.requested_at = datetime.now(timezone.utc)
         report.sent_at = None
+        report.skip_ai = skip_ai
+        if not skip_ai:
+            report.recap = None
+            report.recap_claimed_at = None
+            report.recap_attempts = 0
     return report
 
 
 async def advance(db: AsyncSession, report: models.GameReport, *, now: datetime | None = None) -> str:
-    """Один шаг: ждать речь → собрать PDF → отдать боту. Возвращает новый статус."""
+    """Один шаг: ждать речь → ждать пересказ → собрать PDF → отдать боту. Возвращает новый статус."""
     now = now or datetime.now(timezone.utc)
-    if report.status not in ("waiting",):
+    if report.status not in WAITING:
         return report.status
     gs = await db.get(models.GameSession, report.game_session_id)
     if gs is None:
         report.status = "error"
         report.error = "Сессия удалена"
         return report.status
-    if await speech_pending(db, gs.id) and _aware(report.requested_at) > now - SPEECH_WAIT:
-        return report.status
+    # Помощник — домашняя машина, она может быть выключена. Вышел срок — собираем с тем, что есть.
+    deadline = _aware(report.requested_at) + timedelta(hours=settings.report_ai_wait_hours)
+    if ai_jobs.enabled() and not report.skip_ai and now < deadline:
+        if report.status == "waiting":
+            if await speech_pending(db, gs.id):
+                return report.status
+            if report.recap is None and (await collect(db, gs)).entries:
+                report.status = "recap"
+        if report.status == "recap" and not ai_jobs.recap_settled(report, now):
+            return report.status
     report.status = "building"
     await db.commit()
     try:
-        data = await collect(db, gs)
+        data = await collect(db, gs, recap=report.recap or "")
         if not data.entries and not data.characters:
             report.status = "empty"
             report.built_at = now

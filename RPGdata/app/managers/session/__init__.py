@@ -1244,12 +1244,9 @@ class CurrentSessionManager(
                 await request_report(db, gs.id)
             await db.commit()
             if not forced:
-                try:
-                    from app.infrastructure.rabbitmq import publish_game_report
+                from app.services.game_report import wake_worker
 
-                    await publish_game_report(str(gs.id))
-                except Exception:
-                    logger.exception("finish_session: could not queue the game report")
+                await wake_worker(gs.id)
 
         if launched_id:
             if close_launched_scenario:

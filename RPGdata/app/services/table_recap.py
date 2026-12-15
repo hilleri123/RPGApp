@@ -73,24 +73,15 @@ def _yandex(url: str, body: dict) -> dict:
 RECAP_SYSTEM = (
     "Ты летописец настольной ролевой игры. По репликам игроков, хронике и ходам напиши "
     "связный пересказ сыгранной сессии на русском: что произошло, кто что сделал, чем "
-    "закончилось. Пиши от третьего лица, по именам персонажей, абзацами, без заголовков "
-    "и списков. Не выдумывай событий, которых нет во входе; внеигровую болтовню опусти."
+    "закончилось. Пиши от третьего лица, по именам персонажей, в порядке событий, абзацами, "
+    "без заголовков и списков. Пиши только то, что прямо есть во входе: не добавляй чувств, "
+    "описаний и развязок от себя и не упоминай, чего во входе нет. Броски и числа не "
+    "перечисляй, говори об исходе: удалось, удалось с ценой, не удалось. Внеигровую "
+    "болтовню опусти."
 )
 
 
 def polish_with_model(draft: str) -> str:
-    from app.services import gigachat
-
-    if gigachat.configured():
-        try:
-            text = gigachat.chat(
-                [{"role": "system", "content": RECAP_SYSTEM}, {"role": "user", "content": draft[:60000]}],
-                temperature=0.4,
-            )
-            return text or draft
-        except Exception:
-            logger.exception("GigaChat не пересказал игру")
-            return draft
     if not (os.getenv("YANDEX_API_KEY") and os.getenv("YANDEX_FOLDER_ID")):
         return draft
     folder = os.environ["YANDEX_FOLDER_ID"]

@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     algorithm: str = os.getenv('ALGORITHM', 'HS256')
     bot_token: str = os.getenv('BOT_TOKEN', '')
     table_bridge_token: str = os.getenv('TABLE_BRIDGE_TOKEN', 'dev-table-bridge')
+    # Токен домашнего помощника (речь и пересказ). Пусто — помощника нет, отчёты его не ждут.
+    ai_worker_token: str = os.getenv('AI_WORKER_TOKEN', '')
+    # Сколько отчёт ждёт помощника, прежде чем собраться без него.
+    report_ai_wait_hours: float = float(os.getenv('REPORT_AI_WAIT_HOURS') or 24)
     access_token_lifetime_hours: int = 72
     refresh_token_lifetime_days: int = 14
     # Флаг secure на куках с токенами. В проде включён по умолчанию, локально

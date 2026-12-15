@@ -1,4 +1,4 @@
-"""Воркер: PDF с итогами игры. Очередь game.report и обход отчётов, ждущих речь."""
+"""Воркер: PDF с итогами игры. Очередь game.report и обход отчётов, ждущих помощника."""
 
 from __future__ import annotations
 
@@ -14,11 +14,11 @@ from app import models
 from app.infrastructure.database import AsyncSessionLocal
 from app.infrastructure.rabbitmq import GAME_REPORT_QUEUE, connect
 from app.logger import LOG_CONFIG
-from app.services.game_report import advance
+from app.services.game_report import WAITING, advance
 
 logger = logging.getLogger(__name__)
 
-# Один отчёт за раз: XeLaTeX и GigaChat не должны идти параллельно на слабом сервере.
+# Один отчёт за раз: два XeLaTeX разом слабый сервер не вытянет.
 _lock = asyncio.Lock()
 
 
@@ -32,7 +32,7 @@ async def advance_session(game_session_id: UUID) -> None:
                 return
             status = await advance(db, report)
             await db.commit()
-            if status not in ("waiting",):
+            if status not in WAITING:
                 logger.info("game report %s: %s", game_session_id, status)
 
 
@@ -41,7 +41,7 @@ async def _sweep() -> None:
         try:
             async with AsyncSessionLocal() as db:
                 waiting = (await db.execute(
-                    select(models.GameReport.game_session_id).where(models.GameReport.status == "waiting")
+                    select(models.GameReport.game_session_id).where(models.GameReport.status.in_(WAITING))
                 )).scalars().all()
             for game_session_id in waiting:
                 await advance_session(game_session_id)
