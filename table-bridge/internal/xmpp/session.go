@@ -37,6 +37,9 @@ type Session struct {
 	muted    atomic.Bool
 	told     atomic.Bool // какой микрофон комната уже видит
 	inside   atomic.Bool // комната подтвердила вход
+	gone     chan struct{}
+	ping     time.Duration
+	dead     time.Duration
 }
 
 // Переговорка рвёт соединение, если сообщение пришло частями (RFC 7395), а библиотека
@@ -71,6 +74,9 @@ func Dial(cfg discover.Config, password string) (*Session, error) {
 		password: password,
 		conn:     conn,
 		Events:   make(chan Event, 32),
+		gone:     make(chan struct{}),
+		ping:     PingEvery,
+		dead:     DeadAfter,
 	}
 	session.muted.Store(true)
 	if err := session.send(fmt.Sprintf(
@@ -81,14 +87,48 @@ func Dial(cfg discover.Config, password string) (*Session, error) {
 		return nil, err
 	}
 	go session.read()
+	go session.keepAlive()
 	return session, nil
+}
+
+// Переговорка закрывает соединение, по которому минуту ничего не шло. Её собственный клиент
+// шлёт такой же ping. Ответы заодно показывают, что связь жива: без них соединение
+// считается потерянным, и бот входит заново, а не висит в тишине.
+var (
+	PingEvery = 10 * time.Second
+	DeadAfter = 60 * time.Second
+)
+
+func (s *Session) keepAlive() {
+	ticker := time.NewTicker(s.ping)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.gone:
+			return
+		case <-ticker.C:
+			if !s.inside.Load() {
+				continue
+			}
+			if err := s.write(fmt.Sprintf(
+				`<iq xmlns='jabber:client' to='%s' type='get' id='ping-%s'><ping xmlns='urn:xmpp:ping'/></iq>`,
+				s.cfg.Domain, randomID(),
+			)); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func (s *Session) write(xml string) error {
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	return s.conn.WriteMessage(websocket.TextMessage, []byte(xml))
 }
 
 func (s *Session) send(xml string) error {
 	log.Printf("переговорка → %s, %d байт", stanzaName(xml), len(xml))
-	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
-	err := s.conn.WriteMessage(websocket.TextMessage, []byte(xml))
+	err := s.write(xml)
 	if err != nil {
 		log.Printf("переговорка → %s не ушло: %v", stanzaName(xml), err)
 	}
@@ -97,7 +137,9 @@ func (s *Session) send(xml string) error {
 
 func (s *Session) read() {
 	defer close(s.Events)
+	defer close(s.gone)
 	for {
+		_ = s.conn.SetReadDeadline(time.Now().Add(s.dead))
 		_, raw, err := s.conn.ReadMessage()
 		if err != nil {
 			log.Printf("переговорка ← обрыв: %v", err)
@@ -105,8 +147,13 @@ func (s *Session) read() {
 			return
 		}
 		xml := string(raw)
+		if strings.HasPrefix(attr(xml, "id"), "ping-") {
+			continue
+		}
 		log.Printf("переговорка ← %s, %d байт", stanzaName(xml), len(raw))
 		switch {
+		case strings.Contains(xml, "urn:xmpp:ping") && strings.Contains(xml, "<iq"):
+			_ = s.Ack(xml, attr(xml, "from"))
 		case strings.Contains(xml, "<failure"):
 			s.Events <- Event{Kind: "closed", Data: failureText(xml)}
 			return

@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"context"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -18,14 +19,14 @@ func TestACoverInsideATrackIsNotEncoded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	opus, err := toOpus(track, 1)
-	if err != nil {
+	var packets [][]byte
+	if err := encode(context.Background(), track, 1, 0, false, func(p []byte) { packets = append(packets, p) }); err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(opus, []byte("theora")) {
+	if bytes.Contains(bytes.Join(packets, nil), []byte("theora")) {
 		t.Fatal("обложка попала в поток как видео")
 	}
-	if got := len(opusPackets(opus)); got < 95 || got > 110 {
+	if got := len(packets); got < 95 || got > 110 {
 		t.Fatalf("пакетов %d, нужно около 100", got)
 	}
 }

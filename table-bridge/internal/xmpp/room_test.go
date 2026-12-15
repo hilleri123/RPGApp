@@ -121,3 +121,55 @@ func TestALongAnswerGoesInOneFrame(t *testing.T) {
 		t.Fatal("кадр не пришёл")
 	}
 }
+
+func TestAQuietBotKeepsTheConnectionAlive(t *testing.T) {
+	every, dead := PingEvery, DeadAfter
+	PingEvery, DeadAfter = 100*time.Millisecond, 600*time.Millisecond
+	defer func() { PingEvery, DeadAfter = every, dead }()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			// Как Переговорка: молчишь слишком долго — соединение закрыто.
+			_ = conn.SetReadDeadline(time.Now().Add(400 * time.Millisecond))
+			_, raw, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			xml := string(raw)
+			answer := ""
+			switch {
+			case strings.HasPrefix(xml, "<open"):
+				answer = `<iq type='result' id='bind1'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>a@b/stol</jid></bind></iq>`
+			case strings.HasPrefix(xml, "<presence"):
+				answer = `<presence from='room@muc/Стол'><x xmlns='http://jabber.org/protocol/muc#user'><status code='110'/></x></presence>`
+			case strings.Contains(xml, "urn:xmpp:ping"):
+				answer = `<iq type='result' id='` + attr(xml, "id") + `'/>`
+			default:
+				continue
+			}
+			_ = conn.WriteMessage(websocket.TextMessage, []byte(answer))
+		}
+	}))
+	defer server.Close()
+	session, err := Dial(discover.Config{Room: "room", MUC: "muc", Domain: "d",
+		Websocket: "ws" + strings.TrimPrefix(server.URL, "http")}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Leave()
+	quiet := time.After(2 * time.Second)
+	for {
+		select {
+		case event, ok := <-session.Events:
+			if !ok || event.Kind == "closed" {
+				t.Fatalf("соединение оборвалось: %+v", event)
+			}
+		case <-quiet:
+			return
+		}
+	}
+}

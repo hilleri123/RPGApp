@@ -1,7 +1,6 @@
 package media
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -9,7 +8,6 @@ import (
 	"io"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,7 +17,6 @@ import (
 	"github.com/pion/interceptor"
 	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
-	"github.com/pion/webrtc/v4/pkg/media"
 	"github.com/pion/webrtc/v4/pkg/media/oggwriter"
 
 	"table-bridge/internal/api"
@@ -46,9 +43,6 @@ const voicedPayload = 10
 
 // A chunk with less speech than this (in packets of 20 ms, about one second) is dropped.
 const minVoicedPackets = 50
-
-// VolumeSettle is how long the volume must stay put before the track is re-encoded.
-var VolumeSettle = 1500 * time.Millisecond
 
 var now = time.Now
 
@@ -262,57 +256,6 @@ func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc
 	finish(last)
 }
 
-func play(ctx context.Context, track *webrtc.TrackLocalStaticSample, audio *atomic.Pointer[api.Audio]) {
-	var packets []media.Sample
-	loaded := ""
-	loadedPath := ""
-	pending := ""
-	var pendingSince time.Time
-	for {
-		current := audio.Load()
-		key := ""
-		path := ""
-		if current != nil && current.Path != "" {
-			path = current.Path
-			key = current.Path + "|" + formatVolume(current.Volume)
-		}
-		if key != pending {
-			pending = key
-			pendingSince = now()
-		}
-		// A new track loads at once; a volume change waits until the slider stops,
-		// so dragging it does not re-encode the whole track on every step.
-		if key != loaded && (path != loadedPath || now().Sub(pendingSince) >= VolumeSettle) {
-			loadedPath = path
-			packets = nil
-			loaded = key
-			if current != nil && current.Path != "" {
-				file, err := mediaFile(current.Path)
-				if err != nil {
-					log.Printf("музыка: %v", err)
-				} else if opus, err := toOpus(file, current.Volume); err != nil {
-					log.Printf("музыка: %v", err)
-				} else {
-					packets = opusPackets(opus)
-					log.Printf("музыка: %s, %d пакетов", current.Path, len(packets))
-				}
-			}
-		}
-		sample := media.Sample{Data: silence, Duration: 20 * time.Millisecond}
-		if current != nil && current.Playing && len(packets) > 0 {
-			sample = packets[packetAt(packets, heardPosition(current), current.Loop)]
-		}
-		_ = track.WriteSample(sample)
-		timer := time.NewTimer(sample.Duration)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-	}
-}
-
 func heardPosition(current *api.Audio) time.Duration {
 	position := time.Duration(current.Position * float64(time.Second))
 	if current.Playing && current.PositionAt != "" {
@@ -337,29 +280,6 @@ func parseMark(value string) (time.Time, error) {
 	return mark.UTC(), nil
 }
 
-func packetAt(packets []media.Sample, at time.Duration, loop bool) int {
-	var total time.Duration
-	for _, packet := range packets {
-		total += packet.Duration
-	}
-	if total <= 0 {
-		return 0
-	}
-	if loop {
-		at %= total
-	} else if at >= total {
-		return len(packets) - 1
-	}
-	var walked time.Duration
-	for i, packet := range packets {
-		walked += packet.Duration
-		if walked > at {
-			return i
-		}
-	}
-	return len(packets) - 1
-}
-
 func mediaFile(relative string) (string, error) {
 	root := os.Getenv("MEDIA_ROOT")
 	if root == "" {
@@ -377,54 +297,8 @@ func mediaFile(relative string) (string, error) {
 	return full, nil
 }
 
-func toOpus(path string, volume float64) ([]byte, error) {
-	if volume <= 0 {
-		volume = 1
-	}
-	// Только звук: обложку альбома ffmpeg иначе кодирует как видео и съедает больше гигабайта.
-	cmd := exec.Command("ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-i", path,
-		"-map", "0:a:0",
-		"-filter:a", "volume="+formatVolume(volume),
-		"-c:a", "libopus", "-ar", "48000", "-ac", "2", "-frame_duration", "20",
-		"-f", "ogg", "-page_duration", "20000", "pipe:1")
-	return cmd.Output()
-}
-
 func formatVolume(volume float64) string {
 	return strconv.FormatFloat(volume, 'f', 3, 64)
-}
-
-func opusPackets(payload []byte) []media.Sample {
-	reader := bytes.NewReader(payload)
-	var packets []media.Sample
-	var last uint64
-	for {
-		granule, segments, err := readOggPage(reader)
-		if err != nil {
-			break
-		}
-		audio := make([][]byte, 0, len(segments))
-		for _, segment := range segments {
-			if bytes.HasPrefix(segment, []byte("OpusHead")) || bytes.HasPrefix(segment, []byte("OpusTags")) {
-				continue
-			}
-			if len(segment) > 0 {
-				audio = append(audio, segment)
-			}
-		}
-		span := 20 * time.Millisecond
-		if granule > last && len(audio) > 0 {
-			span = time.Duration((granule-last)*uint64(time.Second)/48000) / time.Duration(len(audio))
-			last = granule
-		}
-		if span <= 0 || span > time.Second {
-			span = 20 * time.Millisecond
-		}
-		for _, segment := range audio {
-			packets = append(packets, media.Sample{Data: segment, Duration: span})
-		}
-	}
-	return packets
 }
 
 func readOggPage(reader io.Reader) (uint64, [][]byte, error) {
