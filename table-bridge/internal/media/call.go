@@ -381,7 +381,9 @@ func toOpus(path string, volume float64) ([]byte, error) {
 	if volume <= 0 {
 		volume = 1
 	}
-	cmd := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-threads", "1", "-i", path,
+	// Только звук: обложку альбома ffmpeg иначе кодирует как видео и съедает больше гигабайта.
+	cmd := exec.Command("ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-i", path,
+		"-map", "0:a:0",
 		"-filter:a", "volume="+formatVolume(volume),
 		"-c:a", "libopus", "-ar", "48000", "-ac", "2", "-frame_duration", "20",
 		"-f", "ogg", "-page_duration", "20000", "pipe:1")
