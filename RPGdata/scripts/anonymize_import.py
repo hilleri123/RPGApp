@@ -7,7 +7,7 @@
   - пользователи: имя «Игрок xxxx», почта player-xxxxxxxx@prod.dev, без telegram, ника,
     аватаров; пароль у всех один — DEV_PASSWORD (по умолчанию dev-password);
   - настоящие имена и @ники заменяются псевдонимами во всех текстовых и JSON-колонках;
-  - ссылки https://rpgzona.xyz / https://rpgzona.ru → адрес дев-стенда.
+  - ссылки https://testapp-shurik.dev / https://rpgzona.xyz / https://rpgzona.ru → адрес дев-стенда.
 
     python scripts/anonymize_import.py redis --map /app/.prod_import_map.json --dir /app/.prod_import_redis
 
@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.auth.auth_service import get_password_hash
 from app.infrastructure.settings import settings
 
-PROD_ORIGINS = ("https://www.rpgzona.xyz", "https://rpgzona.xyz", "https://www.rpgzona.ru", "https://rpgzona.ru")
+PROD_ORIGINS = ("https://testapp-shurik.dev", "https://www.rpgzona.xyz", "https://rpgzona.xyz", "https://www.rpgzona.ru", "https://rpgzona.ru")
 TEXT_TYPES = ("text", "character varying", "json", "jsonb")
 
 

@@ -1,6 +1,8 @@
 import { refreshAccessToken } from './tokenRefresh';
 
+// Все адреса, под которыми сайт когда-либо жил: ссылки на них остаются в старых данных.
 const PUBLIC_HOSTS = new Set([
+  'testapp-shurik.dev',
   'rpgzona.ru',
   'www.rpgzona.ru',
   'rpgzona.xyz',
@@ -8,8 +10,7 @@ const PUBLIC_HOSTS = new Set([
 ]);
 
 function resolveApiBaseUrl(): string {
-  // В браузере API всегда на том домене, который открыли. Иначе rpgzona.ru
-  // уводит запросы на rpgzona.xyz и упирается в файрвол.
+  // В браузере API всегда на том домене, который открыли, а не на прописанном при сборке.
   if (typeof window !== 'undefined') {
     return `${window.location.origin}/api`;
   }

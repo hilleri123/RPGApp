@@ -37,7 +37,7 @@ def load(path: Path = ENV_FILE) -> Config:
     if not token:
         raise SystemExit("Не задан AI_WORKER_TOKEN: впишите его в ai-helper/.env")
     return Config(
-        api_url=(values.get("RPG_API_URL") or "https://rpgzona.xyz/api").rstrip("/"),
+        api_url=(values.get("RPG_API_URL") or "https://testapp-shurik.dev/api").rstrip("/"),
         token=token,
         asr_model=values.get("ASR_MODEL") or "v3_e2e_rnnt",
         ollama_url=(values.get("OLLAMA_URL") or "http://localhost:11434").rstrip("/"),
