@@ -26,7 +26,7 @@ func TestStanzaName(t *testing.T) {
 }
 
 func TestPresenceTellsTheRoomThereIsNoDirectCall(t *testing.T) {
-	xml := presenceXML("room@muc/Стол", "Стол", "true")
+	xml := presenceXML("room@muc/Стол", "Стол", true, true)
 	if !strings.Contains(xml, "http://jitsi.org/protocol/jigasi") {
 		t.Fatal(xml)
 	}

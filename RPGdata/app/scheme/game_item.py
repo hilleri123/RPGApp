@@ -4,6 +4,7 @@ from typing import Any, Dict, Literal, Optional
 
 from uuid import UUID
 
+from sqlalchemy import inspect as sa_inspect
 from pydantic import BaseModel, Field, HttpUrl, field_serializer, model_validator, computed_field, ConfigDict
 
 from .common import UpsertPayload, UpsertResult, ORMWithTagsModel
@@ -96,7 +97,12 @@ class GameItemWithOwnerShort(GameItemList):
                     c.key: getattr(obj, c.key)
                     for c in obj.__table__.columns
                 }
-                link = getattr(obj, "ownership_link", None)
+                # Не загружено (шаблонный предмет сцены) — владельца не показываем:
+                # ленивая подгрузка в async-сессии падает с MissingGreenlet.
+                if "ownership_link" in sa_inspect(obj).unloaded:
+                    link = None
+                else:
+                    link = obj.ownership_link
 
             # 3. Pydantic / произвольный объект без __table__
             else:

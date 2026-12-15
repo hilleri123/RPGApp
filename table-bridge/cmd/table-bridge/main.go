@@ -307,6 +307,12 @@ func serve(ctx context.Context, client api.Client, queue *spool.Spool, table api
 						current.heard[jitsiID] = api.Speaker{JitsiID: jitsiID, Name: name, Bytes: nbytes, Seconds: seconds}
 					}
 					current.heardMu.Unlock()
+				}, func(up bool) {
+					detail := cfg.Room + "@" + cfg.MUC
+					if !up {
+						detail = "в комнате, но звук не проходит"
+					}
+					_ = client.Status(table.ID, "live", detail)
 				})
 				if err != nil {
 					_ = client.Status(table.ID, "live", err.Error())
