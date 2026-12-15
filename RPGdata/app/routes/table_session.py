@@ -839,9 +839,4 @@ async def upload_segment(
     participant.live_bytes = 0
     participant.live_seconds = 0
     await db.commit()
-    try:
-        from app.infrastructure.rabbitmq import publish_table_asr
-        await publish_table_asr(str(segment.id))
-    except Exception:
-        pass
     return {"id": str(segment.id)}

@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, Float, ForeignKey, JSON, String, Text, Uuid
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Float, ForeignKey, Integer, JSON, String, Text, Uuid
 
 from app.infrastructure.database import Base
 
@@ -70,8 +70,11 @@ class TableSegment(Base):
     file_path = Column(String, nullable=False)
     real_started_at = Column(DateTime(timezone=True), nullable=False)
     real_ended_at = Column(DateTime(timezone=True), nullable=False)
+    # pending → transcribing (взял помощник) → ready | error
     status = Column(String, nullable=False, default="pending")
     error = Column(Text, nullable=True)
+    claimed_at = Column(DateTime(timezone=True), nullable=True)
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
 
 
 class TableUtterance(Base):
@@ -86,7 +89,7 @@ class TableUtterance(Base):
     real_started_at = Column(DateTime(timezone=True), nullable=False)
     real_ended_at = Column(DateTime(timezone=True), nullable=False)
     game_time = Column(String, nullable=True)
-    provider = Column(String, nullable=False, default="speechkit")
+    provider = Column(String, nullable=False, default="gigaam")
 
 
 class TableMusicSpan(Base):

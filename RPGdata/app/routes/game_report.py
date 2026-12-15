@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import models
 from app.auth import get_current_user, require_master
 from app.infrastructure.database import get_async_session as get_db
+from app.services import ai_jobs
 from app.services import game_report as svc
 from app.services.table_session import MEDIA_ROOT
 
@@ -20,6 +21,7 @@ router = APIRouter(tags=["game-report"])
 
 STATUS_LABELS = {
     "waiting": "Ждёт распознавания речи",
+    "recap": "Ждёт пересказ",
     "building": "Собирается",
     "ready": "Собран",
     "sent": "Отправлен в Telegram",
@@ -49,9 +51,13 @@ async def _report(db: AsyncSession, session_id: UUID) -> models.GameReport | Non
     )).scalars().first()
 
 
-def _public(report: models.GameReport | None) -> dict:
+async def _public(report: models.GameReport | None) -> dict:
+    worker_seen_at = await ai_jobs.last_seen()
     if report is None:
-        return {"status": None, "status_label": "Не заказан", "has_pdf": False, "error": None}
+        return {
+            "status": None, "status_label": "Не заказан", "has_pdf": False, "error": None,
+            "worker_seen_at": worker_seen_at,
+        }
     return {
         "status": report.status,
         "status_label": STATUS_LABELS.get(report.status, report.status),
@@ -59,6 +65,7 @@ def _public(report: models.GameReport | None) -> dict:
         "error": report.error,
         "built_at": report.built_at,
         "sent_at": report.sent_at,
+        "worker_seen_at": worker_seen_at,
     }
 
 
@@ -69,7 +76,7 @@ async def report_status(
     db: AsyncSession = Depends(get_db),
 ):
     await _session_for(db, session_id, user, master_only=False)
-    return _public(await _report(db, session_id))
+    return await _public(await _report(db, session_id))
 
 
 @router.get("/sessions/{session_id}/report.pdf")
@@ -99,19 +106,15 @@ async def report_pdf(
 @router.post("/sessions/{session_id}/report")
 async def rebuild_report(
     session_id: UUID,
+    now: bool = False,
     user: models.User = Depends(require_master),
     db: AsyncSession = Depends(get_db),
 ):
-    """Пересобрать PDF и разослать заново (например, после распознавания речи)."""
+    """Пересобрать PDF и разослать заново. now — не ждать помощника, взять то, что есть."""
     gs = await _session_for(db, session_id, user, master_only=True)
     if gs.finished_at is None:
         raise HTTPException(status_code=409, detail="Сессия ещё идёт")
-    report = await svc.request_report(db, gs.id, again=True)
+    report = await svc.request_report(db, gs.id, again=True, skip_ai=now)
     await db.commit()
-    try:
-        from app.infrastructure.rabbitmq import publish_game_report
-
-        await publish_game_report(str(gs.id))
-    except Exception:
-        pass  # обход воркера подберёт отчёт сам
-    return _public(report)
+    await svc.wake_worker(gs.id)
+    return await _public(report)

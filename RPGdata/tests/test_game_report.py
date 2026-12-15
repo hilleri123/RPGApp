@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
 import app.main  # noqa: F401  (resolves circular imports)
-from app.services import gigachat, table_asr
 from app.services import game_report as gr
 
 T0 = datetime(2026, 11, 17, 16, 40, tzinfo=timezone.utc)
@@ -16,44 +17,10 @@ def at(seconds: float) -> datetime:
     return T0 + timedelta(seconds=seconds)
 
 
-# ── GigaChat ────────────────────────────────────────────────────────────────
-
-
-def test_phrases_from_clean_json():
-    answer = '[{"start": 1.5, "end": 3, "text": "Я бью орка"}, {"start": 4, "end": 6.2, "text": "  "}]'
-    phrases = gigachat.parse_phrases(answer, 180_000)
-    assert [(p.text, p.start_ms, p.end_ms) for p in phrases] == [("Я бью орка", 1500, 3000)]
-
-
-def test_phrases_survive_text_around_json_and_clamp_time():
-    answer = 'Вот расшифровка:\n```json\n[{"start": 170, "end": 999, "text": "Бегите!"}]\n```'
-    (phrase,) = gigachat.parse_phrases(answer, 180_000)
-    assert phrase.text == "Бегите!" and phrase.start_ms == 170_000 and phrase.end_ms == 180_000
-
-
-def test_plain_text_answer_becomes_one_phrase_for_the_chunk():
-    (phrase,) = gigachat.parse_phrases("Я открываю дверь.", 90_000)
-    assert (phrase.text, phrase.start_ms, phrase.end_ms) == ("Я открываю дверь.", 0, 90_000)
-    assert gigachat.parse_phrases("[]", 90_000) == []
-    assert gigachat.parse_phrases("", 90_000) == []
-
-
-def test_asr_provider_choice(monkeypatch):
-    monkeypatch.delenv("TABLE_ASR_PROVIDER", raising=False)
-    monkeypatch.delenv("GIGACHAT_AUTH_KEY", raising=False)
-    assert table_asr.provider() == "speechkit"
-    monkeypatch.setenv("GIGACHAT_AUTH_KEY", "key")
-    assert table_asr.provider() == "gigachat"
-    monkeypatch.setenv("TABLE_ASR_PROVIDER", "speechkit")
-    assert table_asr.provider() == "speechkit"
-
-
-def test_without_key_nothing_is_invented(monkeypatch, tmp_path):
-    monkeypatch.delenv("GIGACHAT_AUTH_KEY", raising=False)
-    path = tmp_path / "a.ogg"
-    path.write_bytes(b"OggS")
-    with pytest.raises(gigachat.GigaChatError):
-        gigachat.transcribe_file(path, 1000)
+def test_report_worker_starts_on_its_own():
+    """Сборщик — отдельный процесс: импорт не должен зависеть от того, что загрузил app.main."""
+    done = subprocess.run([sys.executable, "-c", "import app.workers.game_report"], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-2000:]
 
 
 # ── Лента ───────────────────────────────────────────────────────────────────

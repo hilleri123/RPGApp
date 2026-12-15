@@ -33,6 +33,7 @@ PG_USER = os.getenv("POSTGRES_USER", "postgres")
 PG_PASSWORD = os.getenv("POSTGRES_PASSWORD") or "postgres"
 PG_HOST = "db"
 PASSWORD = "game-test-password"
+AI_TOKEN = "game-test-ai-token"
 
 
 def pg_dsn(database: str) -> str:
@@ -138,6 +139,7 @@ class Server:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             self.port = probe.getsockname()[1]
+        self.media = Path(tempfile.gettempdir()) / f"rpg-game-tests-media-{self.port}"
         self.log_path = Path(tempfile.gettempdir()) / f"rpg-game-tests-{self.port}.log"
         self.process: subprocess.Popen | None = None
         self.rabbit_url = ""
@@ -166,6 +168,8 @@ class Server:
             "ROOT_PATH": "",
             "BOT_TOKEN": "",
             "COOKIE_SECURE": "0",
+            "AI_WORKER_TOKEN": AI_TOKEN,
+            "MEDIA_ROOT": str(self.media),
         }
         self.process = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
