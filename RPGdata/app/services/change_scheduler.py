@@ -117,15 +117,19 @@ class ChangeScheduler:
         while True:
             try:
                 await asyncio.sleep(TICK_SEC)
-                await self.tick()
+                # Пересборка зоны сама пишет в журнал, что появилось и ушло.
+                # Отправляем это сразу, а не через такт: сцена открывается быстрее.
+                if await self.tick():
+                    await self.tick()
             except asyncio.CancelledError:
                 raise
             except Exception:
                 logger.exception("change scheduler tick failed")
 
-    async def tick(self) -> None:
+    async def tick(self) -> bool:
+        """Один проход. True — пересобраны зоны, в журнале могли появиться новые строки."""
         if not self.watches:
-            return
+            return False
         floor = min(watch.cursor for watch in self.watches.values())
         async with AsyncSessionLocal() as db:
             rows = (
@@ -142,7 +146,7 @@ class ChangeScheduler:
             ).scalars().all()
         late = self._note_gaps([int(row.id) for row in rows])
         if not rows and not self.dirty_sessions:
-            return
+            return False
         from app.managers import session_manager
         from app.managers.connection_manager import session_sockets
         from app.services.visibility_service import load_visible_keys, rebuild_for_user
@@ -156,11 +160,13 @@ class ChangeScheduler:
         pending = set(self.dirty_sessions)
         self.dirty_sessions.clear()
         zones_moved = inventory_changed(rows) or entities_created(rows)
+        rebuilt = False
         for watch in list(self.watches.values()):
             if watch.session_id in pending or zones_moved:
                 await rebuild_for_user(watch.session_id, watch.user_id, watch.role)
+                rebuilt = True
         if not rows:
-            return
+            return rebuilt
         newest = int(rows[-1].id)
 
         visible_cache: dict[tuple[UUID, UUID], set[tuple[str, UUID]]] = {}
@@ -203,6 +209,7 @@ class ChangeScheduler:
                     "changes": batch,
                 },
             )
+        return rebuilt
 
 
 scheduler = ChangeScheduler()
