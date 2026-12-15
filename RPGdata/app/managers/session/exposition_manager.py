@@ -107,7 +107,6 @@ class ExpositionManager(AudioManager):
             return False, []
 
         scene = next((s for s in (inner.scenes or []) if s.id == scene_id), None)
-        print(scene)
         if not scene:
             logger.warning("ExpositionManager: scene not found: %s", scene_id)
             return False, []
@@ -115,7 +114,6 @@ class ExpositionManager(AudioManager):
         exposure = self._find_exposure(inner, exposition_id, from_location_id, from_story_beat)
         if not exposure:
             return False, []
-        print(exposure)
 
         scene.private = self._ensure_scene_elements(scene.private)
         scenes = list(inner.scenes or [])
@@ -137,8 +135,6 @@ class ExpositionManager(AudioManager):
             if loc:
                 loc_npc_ids = set(getattr(loc, "npc_ids", None) or [])
 
-        npcs = list(inner.npcs or [])
-        items = list(inner.items or [])
         changed_fields: set[str] = {"scenes"}
 
         # ── 1) обычные NPC ─────────────────────────────────────────────────
@@ -164,8 +160,7 @@ class ExpositionManager(AudioManager):
                 continue
 
             new_npc = self._clone_npc_from_factory(src)
-            print(new_npc)
-            npcs.append(new_npc)
+            await self._save_new_npc(new_npc)
             side.npc_ids.append(new_npc.id)
             existing_npc_ids.add(new_npc.id)
             changed_fields.add("npcs")
@@ -178,7 +173,7 @@ class ExpositionManager(AudioManager):
                 continue
 
             new_item = self._clone_item_from_factory(src)
-            items.append(new_item)
+            await self._save_new_item(new_item)
             side.item_ids.append(new_item.id)
             existing_item_ids.add(new_item.id)
             changed_fields.add("items")
@@ -210,18 +205,10 @@ class ExpositionManager(AudioManager):
             changed_fields.add("audio_queue")
 
         # ── 7) сохранить всё ───────────────────────────────────────────────
-        if "npcs" in changed_fields:
-            inner.npcs = npcs
-
-        if "items" in changed_fields:
-            inner.items = items
-
         await self.set_inner(inner)
+        if changed_fields & {"npcs", "items"}:
+            await self.invalidate_entity_cache()
         await self._recompute_available_actions_for_scene(inner, scene)
         await self._save_scenes(scenes)
-
-        # audio_queue сохранён внутри apply_exposure_audio через inner
-        # if audio_added:
-        #     await self.set_inner(inner)
 
         return True, list(changed_fields)

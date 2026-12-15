@@ -55,6 +55,30 @@ class FactoryManager(SessionSceneManager):
         data["owned_items"] = owned_items
         return scheme.InnerCharacter(**data)
 
+    async def _save_new_npc(self, npc: scheme.InnerNPC) -> None:
+        """Записать НПС из шаблона в сценарий игры. Шаблон уже принят мастером как есть."""
+        scenario_id = await self.get_scenario_id()
+        npc_dict = {**npc.model_dump(mode="json"), "force": True}
+        await with_db(
+            lambda db: npc_service.upsert_npc_from_ws_dict(
+                db,
+                scenario_id=scenario_id,
+                npc_dict=npc_dict,
+                enriched_data=npc_dict.get("data") or {},
+                tags=npc_dict.get("tags") or [],
+                is_create=True,
+            )
+        )
+
+    async def _save_new_item(self, item: scheme.InnerFreeGameItem) -> None:
+        scenario_id = await self.get_scenario_id()
+        item_dict = {**item.model_dump(mode="json"), "force": True}
+        await with_db(
+            lambda db: item_service.upsert_item_from_ws_dict(
+                db, scenario_id=scenario_id, item_dict=item_dict, is_create=True,
+            )
+        )
+
     # --------- public API ---------
 
     async def create_factory_object(
@@ -95,18 +119,7 @@ class FactoryManager(SessionSceneManager):
                 return False, []
 
             new_npc = self._clone_npc_from_factory(src)
-            scenario_id = await self.get_scenario_id()
-            npc_dict = new_npc.model_dump(mode="json")
-            await with_db(
-                lambda db: npc_service.upsert_npc_from_ws_dict(
-                    db,
-                    scenario_id=scenario_id,
-                    npc_dict=npc_dict,
-                    enriched_data=npc_dict.get("data") or {},
-                    tags=npc_dict.get("tags") or [],
-                    is_create=True,
-                )
-            )
+            await self._save_new_npc(new_npc)
             await self.invalidate_entity_cache()
 
             if scene_id:
@@ -170,16 +183,7 @@ class FactoryManager(SessionSceneManager):
                 return False, []
 
             new_item = self._clone_item_from_factory(src)
-            scenario_id = await self.get_scenario_id()
-            item_dict = new_item.model_dump(mode="json")
-            await with_db(
-                lambda db: item_service.upsert_item_from_ws_dict(
-                    db,
-                    scenario_id=scenario_id,
-                    item_dict=item_dict,
-                    is_create=True,
-                )
-            )
+            await self._save_new_item(new_item)
             await self.invalidate_entity_cache()
 
             if scene_id:
