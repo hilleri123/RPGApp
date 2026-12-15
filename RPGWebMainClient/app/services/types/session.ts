@@ -153,6 +153,8 @@ export interface SessionSettings {
   edit_scenario: boolean;
   allow_character_swap?: boolean;
   master_filter_tags?: string[];
+  /** Тег игры: его получает всё, что создаётся за столом. */
+  session_tags?: string[];
 }
 
 export interface SessionTimeline {

@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy import BigInteger, Column, Integer, String, Uuid, ForeignKey, DateTime, Boolean
+from sqlalchemy import JSON, BigInteger, Column, Integer, String, Uuid, ForeignKey, DateTime, Boolean
 from sqlalchemy.orm import relationship
 import uuid
 import enum
@@ -23,7 +23,7 @@ class GameSession(Base):
     description = Column(String, nullable=True)
     scenario_id = Column(Uuid, ForeignKey("scenario.id"))
     master_id = Column(Uuid, ForeignKey("user.id"))
-    created_at = Column(DateTime(timezone=True), default=datetime.now(timezone.utc))
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     is_active = Column(Boolean, default=True)
     
     status = Column(SAEnum(GameSessionStatus), default=GameSessionStatus.active, nullable=False)
@@ -37,6 +37,8 @@ class GameSession(Base):
     # Группа Telegram, где мастер создал лобби командой бота: туда уходит PDF с итогами.
     telegram_chat_id = Column(BigInteger, nullable=True)
     telegram_thread_id = Column(BigInteger, nullable=True)
+    # Тег игры из лобби: его получает всё, что создаётся за столом. NULL — не выбирали никогда.
+    default_tags = Column(JSON(none_as_null=True), nullable=True)
 
     # Отношения
     scenario = relationship("Scenario", foreign_keys=[scenario_id], back_populates="game_sessions")

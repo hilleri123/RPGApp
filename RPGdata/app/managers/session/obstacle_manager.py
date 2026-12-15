@@ -95,6 +95,8 @@ class SessionObstacleManager(SessionSceneManager, SessionUserManager, SessionDat
         scene_id: UUID | str,
         obstacle: Any,  # dict или pydantic с фронта
     ) -> Tuple[bool, List[str]]:
+        from app.services.session_tags import with_tags
+
         # 1) только мастер
         if not await self.is_master(current_user):
             return False, []
@@ -130,7 +132,8 @@ class SessionObstacleManager(SessionSceneManager, SessionUserManager, SessionDat
             description_for_master=ob_dict.get("description_for_master"),
             description_for_players=ob_dict.get("description_for_players"),
             data=enriched,
-            tags=new_tags,
+            # Препятствие живёт в сцене, а не в таблице, поэтому тег игры ставим здесь.
+            tags=with_tags(new_tags, (await self.get_inner()).settings.session_tags),
         )
 
         # 5) сохранить в inner (если есть глобальный список препятствий)

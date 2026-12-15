@@ -146,6 +146,13 @@ export function useLobbyWebSocket(lobbyId: string) {
     [sendAction],
   );
 
+  const masterSelectTags = useCallback(
+    (tags: string[]) => {
+      sendAction({ user_role: 'master', msg_type: 'select_tags', tags });
+    },
+    [sendAction],
+  );
+
   const masterKickPlayer = useCallback(
     (playerId: string) => {
       sendAction({ user_role: 'master', msg_type: 'kick_player', player_id: playerId });
@@ -273,6 +280,7 @@ export function useLobbyWebSocket(lobbyId: string) {
     masterSelectLaunchedScenario,
     masterSelectCampaign,
     masterSelectParty,
+    masterSelectTags,
     masterKickPlayer,
     masterPlayerDeselectCharacter,
     masterSetLobbyOpen,

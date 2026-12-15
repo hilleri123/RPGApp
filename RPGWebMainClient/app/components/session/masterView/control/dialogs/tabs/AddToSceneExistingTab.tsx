@@ -13,6 +13,7 @@ import { NPCDraggableSquare } from '@/app/components/common/squares/NPCDraggable
 
 import { ContextActions, type ContextItem } from '@/app/components/common/DraggableSquare';
 import { ConfirmAlertDialog } from '@/app/components/common/ConfirmAlertDialog';
+import { useTagOrder } from '@/app/services/hooks/useTagOrder';
 import {
   EntityTagFilterChips,
   collectTagKeysFromItems,
@@ -264,7 +265,7 @@ export function AddToSceneExistingTab({
     return collectTagKeysFromItems(list);
   }, [kind, npcs, catalogItems]);
 
-  const filteredNpcs = useMemo(() => {
+  const matchedNpcs = useMemo(() => {
     const list = Array.isArray(npcs) ? npcs : [];
     return list.filter((x: any) => {
       if (!entityHasAllTags(x?.tags, requiredTags)) return false;
@@ -273,8 +274,9 @@ export function AddToSceneExistingTab({
       return norm(x?.name).includes(qq);
     });
   }, [npcs, qq, activeTags, requiredTags]);
+  const { rows: filteredNpcs, byTag: npcsByTag, setByTag: setNpcsByTag } = useTagOrder(matchedNpcs, (x: any) => x?.tags);
 
-  const filteredItems = useMemo(() => {
+  const matchedItems = useMemo(() => {
     return catalogItems.filter(({ item, owner }) => {
       if (!matchItemOwnerFilter(owner, ownerFilter)) return false;
       if (!entityHasAllTags(item?.tags, requiredTags)) return false;
@@ -283,6 +285,10 @@ export function AddToSceneExistingTab({
       return norm(item?.name).includes(qq);
     });
   }, [catalogItems, qq, activeTags, requiredTags, ownerFilter]);
+  const { rows: filteredItems, byTag: itemsByTag, setByTag: setItemsByTag } = useTagOrder(
+    matchedItems,
+    ({ item }) => item?.tags,
+  );
 
   const canUse = !!isMaster && !!currentSceneId;
 
@@ -440,7 +446,13 @@ export function AddToSceneExistingTab({
         {tagOptions.length > 0 ? (
           <div>
             <div className="text-xs text-gray-400 mb-1">Фильтр по тэгам</div>
-            <EntityTagFilterChips options={tagOptions} value={activeTags} onChange={setActiveTags} />
+            <EntityTagFilterChips
+              options={tagOptions}
+              value={activeTags}
+              onChange={setActiveTags}
+              byTag={kind === 'npc' ? npcsByTag : itemsByTag}
+              onByTagChange={kind === 'npc' ? setNpcsByTag : setItemsByTag}
+            />
           </div>
         ) : null}
 

@@ -12,6 +12,7 @@ import { CharacterDraggableSquare } from '@/app/components/common/squares/Charac
 import { ContextActions } from '@/app/components/common/DraggableSquare';
 import { ConfirmAlertDialog } from '@/app/components/common/ConfirmAlertDialog';
 import { useSessionScenarioApi } from '@/app/services/hooks/session/useSessionScenarioApi';
+import { useTagOrder } from '@/app/services/hooks/useTagOrder';
 import {
   EntityTagFilterChips,
   collectTagKeysFromItems,
@@ -51,7 +52,7 @@ function CharacterCatalogPanel({
     () => collectTagKeysFromItems(Array.isArray(characters) ? characters : []),
     [characters],
   );
-  const list = useMemo(() => {
+  const matched = useMemo(() => {
     const rows = Array.isArray(characters) ? characters : [];
     return rows.filter((c: any) => {
       if (!entityHasAllTags(c?.tags, requiredTags)) return false;
@@ -60,6 +61,7 @@ function CharacterCatalogPanel({
       return norm(c?.name).includes(qq);
     });
   }, [characters, qq, activeTags, requiredTags]);
+  const { rows: list, byTag, setByTag } = useTagOrder(matched, (c: any) => c?.tags);
 
   const players = session?.players ?? [];
 
@@ -103,7 +105,13 @@ function CharacterCatalogPanel({
       {tagOptions.length > 0 ? (
         <div>
           <div className="text-xs text-gray-400 mb-1">Фильтр по тэгам</div>
-          <EntityTagFilterChips options={tagOptions} value={activeTags} onChange={setActiveTags} />
+          <EntityTagFilterChips
+            options={tagOptions}
+            value={activeTags}
+            onChange={setActiveTags}
+            byTag={byTag}
+            onByTagChange={setByTag}
+          />
         </div>
       ) : null}
 

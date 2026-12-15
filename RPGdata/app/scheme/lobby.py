@@ -11,13 +11,15 @@ from app.logger import logger
 
 class LobbyBase(BaseModel):
     name: str
-    created_at: Optional[datetime] = datetime.now(timezone.utc)
+    created_at: Optional[datetime] = Field(default_factory=lambda: datetime.now(timezone.utc))
     max_players: int
     players: Optional[List[Player]] = Field(default_factory=list)
     users: Optional[List[User]] = Field(default_factory=list)
     scenario: Optional[Scenario] = None
     launched_scenario_id: Optional[UUID] = None
     party_id: Optional[UUID] = None
+    # Ключи тегов из пула сценария: их получит всё, что создадут за игру.
+    session_tags: List[str] = Field(default_factory=list)
     campaign_id: Optional[UUID] = None
     characters: Optional[List[PlayerCharacter]] = Field(default_factory=list)
     imported_characters: Optional[List[PlayerCharacter]] = Field(default_factory=list)
@@ -185,6 +187,10 @@ class MasterSelectPartyAction(MasterActionBase):
 class MasterSelectCampaignAction(MasterActionBase):
     msg_type: Literal['select_campaign'] = 'select_campaign'
     campaign_id: UUID
+
+class MasterSelectTagsAction(MasterActionBase):
+    msg_type: Literal['select_tags'] = 'select_tags'
+    tags: List[str]
 
 class MasterKickPlayer(MasterActionBase):
     msg_type: Literal['kick_player'] = 'kick_player'

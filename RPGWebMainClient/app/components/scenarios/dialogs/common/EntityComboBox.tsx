@@ -8,6 +8,7 @@ import { ChevronsUpDown, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fieldComboboxTrigger } from '@/lib/fieldStyles';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { useTagOrder } from '@/app/services/hooks/useTagOrder';
 import {
   EntityTagFilterChips,
   collectTagKeysFromItems,
@@ -63,7 +64,7 @@ export function EntityComboBox({
     }
   }, [open]);
 
-  const filtered = React.useMemo(() => {
+  const matched = React.useMemo(() => {
     const nq = norm(q);
     return items.filter((x) => {
       if (!entityHasAllTags(x.tags, activeTags)) return false;
@@ -72,6 +73,7 @@ export function EntityComboBox({
       return norm(x.name).includes(nq) || norm(x.id).includes(nq);
     });
   }, [items, q, filterItem, activeTags]);
+  const { rows: filtered } = useTagOrder(matched, (x) => x.tags);
 
   const showTagFilter = enableTagFilter && tagOptions.length > 0;
 

@@ -194,6 +194,8 @@ async def websocket_endpoint(
                     ok = await lobby_m.select_lobby_party(action.party_id)
                 elif isinstance(action, lobby_scheme.MasterSelectCampaignAction):
                     ok = await lobby_m.select_lobby_campaign(action.campaign_id, current_user)
+                elif isinstance(action, lobby_scheme.MasterSelectTagsAction):
+                    ok = await lobby_m.select_lobby_tags(action.tags)
                 elif isinstance(action, lobby_scheme.MasterSetLobbyOpen):
                     ok = await lobby_m.set_open(action.is_open)
                 elif isinstance(action, lobby_scheme.MasterInviteUser):

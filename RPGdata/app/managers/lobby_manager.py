@@ -138,6 +138,7 @@ class CurrentLobbyManager:
         # хотя в лобби уже показана эта заготовка.
         await redis_client.json().set(self._lobby_key(), self._m_path('launched_scenario_id'), None)
         await redis_client.json().set(self._lobby_key(), self._m_path('party_id'), None)
+        await self._suggest_tags(scenario_id)
         await redis_client.json().set(self._lobby_key(), Path('.imported_characters'), [])
         players = await redis_client.json().get(
             self._lobby_key(),
@@ -392,8 +393,30 @@ class CurrentLobbyManager:
         )
         await redis_client.json().set(self._lobby_key(), self._m_path("campaign_id"), None)
         await redis_client.json().set(self._lobby_key(), self._m_path("party_id"), None)
+        await self._suggest_tags(launched_scenario_id)
 
         await self._apply_bindings_to_lobby_players(bindings)
+        return True
+
+    async def _set_tags(self, tags: list[str]) -> None:
+        await redis_client.json().set(self._lobby_key(), self._m_path("session_tags"), tags)
+
+    async def _suggest_tags(self, scenario_id: uuid.UUID) -> None:
+        """Сценарий сменился: предлагаем тег прошлой игры по нему."""
+        from app.services.session_tags import suggested_tags
+
+        async for db in get_db():
+            await self._set_tags(await suggested_tags(db, scenario_id))
+
+    async def select_lobby_tags(self, tags: list[str]) -> bool:
+        from app.services.session_tags import pool_tag_keys
+
+        scenario = await redis_client.json().get(self._lobby_key(), self._m_path("scenario"))
+        if not scenario:
+            return False
+        async for db in get_db():
+            pool = await pool_tag_keys(db, uuid.UUID(str(scenario["id"])))
+        await self._set_tags([key for key in dict.fromkeys(tags) if key in pool])
         return True
 
     async def select_lobby_party(self, party_id: uuid.UUID) -> bool:

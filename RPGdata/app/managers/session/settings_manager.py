@@ -33,6 +33,11 @@ class SessionSettingsManager(SessionUserManager):
         if not await self.is_master(user):
             raise HTTPException(status_code=403, detail="master role required")
 
+        # Вкладка со старым клиентом тегов не присылает: это не просьба их снять.
+        if "session_tags" in settings.model_fields_set:
+            settings.session_tags = await self._save_session_tags(inner.scenario_id, settings.session_tags)
+        else:
+            settings.session_tags = list(inner.settings.session_tags)
         payload = settings.model_dump(mode="json")
         ok = await redis_client.json().set(
             self._session_key(),
@@ -46,6 +51,18 @@ class SessionSettingsManager(SessionUserManager):
         # объединение сцен, локальный звук.
         self._mark_visibility_dirty()
         return True, ["settings", "scenes", "actions"]
+
+    async def _save_session_tags(self, scenario_id: UUID, tags: list[str]) -> list[str]:
+        from app.services.session_tags import pool_tag_keys
+
+        async for db in get_db():
+            pool = await pool_tag_keys(db, scenario_id)
+            tags = [key for key in dict.fromkeys(tags) if key in pool]
+            game = await db.get(models.GameSession, UUID(str(self.session_id)))
+            if game is not None and (game.default_tags or []) != tags:
+                game.default_tags = tags
+                await db.commit()
+        return tags
 
     async def reset_settings(self, user: models.User) -> scheme.Settings:
         """

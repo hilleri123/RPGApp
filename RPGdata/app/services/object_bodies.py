@@ -54,6 +54,21 @@ def _find(inner: Any, field: str, object_id: UUID) -> Any:
     return None
 
 
+def _in_session_order(inner: Any, pairs: list[tuple[str, UUID]]) -> list[tuple[str, UUID]]:
+    """Объекты в том порядке, в каком они лежат в сессии.
+
+    Зона видимости — множество без порядка: без этого вкладки сцен у мастера
+    переставлялись после каждой перезагрузки страницы.
+    """
+    place: dict[tuple[str, str], int] = {}
+    for object_type in {object_type for object_type, _ in pairs}:
+        for index, obj in enumerate(getattr(inner, _LISTS.get(object_type, ""), None) or []):
+            oid = obj.get("id") if isinstance(obj, dict) else getattr(obj, "id", None)
+            place[(object_type, str(oid))] = index
+    last = len(place)
+    return sorted(pairs, key=lambda pair: (place.get((pair[0], str(pair[1])), last), str(pair[1])))
+
+
 def _player_scene(body: dict) -> dict:
     empty = {"npc_ids": [], "item_ids": [], "obstacle_ids": [], "obstacles": []}
     out = dict(body)
@@ -179,7 +194,7 @@ async def project_objects(session_id: UUID, user, pairs: list[tuple[str, UUID]])
         own_ids = character_ids_for_user(inner, user.id)
 
     out: list[dict] = []
-    for object_type, object_id in pairs:
+    for object_type, object_id in _in_session_order(inner, pairs):
         if object_type == "gesture":
             if not is_master and not await manager.is_player(user):
                 continue
@@ -226,7 +241,8 @@ async def _project_one(
 
     if not is_master and object_type in _STRIP_TYPES and access_map is not None:
         if object_type == "player_character" and object_id in own_ids:
-            body = _dump(found)
+            # Свой персонаж открыт целиком, кроме тегов: это пометки мастера.
+            body = {**_dump(found), "tags": []}
         elif object_type == "location":
             body = _dump(manager._strip_tags_for_player(found))
         else:
