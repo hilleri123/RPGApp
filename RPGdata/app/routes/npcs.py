@@ -261,5 +261,5 @@ async def delete_npc(
 
     await db.delete(obj)
     await db.commit()
-    await notify_active_sessions_for_scenario(db, scenario, ["npcs"])
+    await notify_active_sessions_for_scenario(db, scenario, ["npcs"], deleted_id=npc_id)
     return {"ok": True}

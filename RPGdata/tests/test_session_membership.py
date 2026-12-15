@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import uuid
 from types import SimpleNamespace
 
@@ -32,6 +33,9 @@ class _FakeManager:
     def __init__(self, *, master_id=None, player_ids=()) -> None:
         self.master_id = master_id
         self.player_ids = set(player_ids)
+
+    def writing(self):
+        return nullcontext()
 
     async def session_exists(self):
         return True

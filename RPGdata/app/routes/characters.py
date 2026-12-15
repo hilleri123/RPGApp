@@ -259,9 +259,11 @@ async def delete_character(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Персонаж не найден")
 
     from app.services.entity_lineage_service import assert_launched_entity_deletable
+    from app.services.session_live_sync import assert_not_in_play
 
     try:
         assert_launched_entity_deletable(scenario, obj)
+        await assert_not_in_play(db, scenario, character_id=character_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -277,5 +279,5 @@ async def delete_character(
     if not still_linked and application is None:
         await db.delete(obj)
     await db.commit()
-    await notify_active_sessions_for_scenario(db, scenario, ["characters"])
+    await notify_active_sessions_for_scenario(db, scenario, ["characters"], deleted_id=character_id)
     return {"ok": True}

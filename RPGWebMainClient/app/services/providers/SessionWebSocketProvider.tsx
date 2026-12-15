@@ -355,8 +355,9 @@ export const SessionWebSocketProvider = ({
           if (!data || !('msg_type' in data)) return;
 
           if ((data as { msg_type: string }).msg_type === 'action_ack') {
-            const id = (data as unknown as { client_msg_id?: string }).client_msg_id;
-            if (id) inflightRef.current.delete(id);
+            const ack = data as unknown as { client_msg_id?: string; failed?: boolean };
+            if (ack.client_msg_id) inflightRef.current.delete(ack.client_msg_id);
+            if (ack.failed) toast.error('Действие не выполнено. Попробуйте ещё раз');
             return;
           }
 

@@ -11,10 +11,51 @@ from app import models
 from app.logger import logger
 
 
+async def _active_sessions(db: AsyncSession, scenario_id: UUID) -> list[models.GameSession]:
+    return list(
+        (
+            await db.execute(
+                select(models.GameSession).where(
+                    models.GameSession.scenario_id == scenario_id,
+                    models.GameSession.is_active.is_(True),
+                )
+            )
+        ).scalars().all()
+    )
+
+
+async def assert_not_in_play(
+    db: AsyncSession,
+    scenario: models.Scenario,
+    *,
+    location_id: UUID | None = None,
+    character_id: UUID | None = None,
+) -> None:
+    """Не даёт удалить локацию открытой сцены или персонажа, за которого сейчас играют."""
+    if not scenario.is_session_snapshot:
+        return
+    from app.managers.session_manager import session_manager
+
+    for gs in await _active_sessions(db, scenario.id):
+        sm = await session_manager.ensure_manager(str(gs.id))
+        if not await sm.session_exists():
+            continue
+        inner = await sm.get_inner()
+        # Пустую подсцену стол завёл сам вслед за подлокацией: она уйдёт вместе с ней.
+        if location_id and any(
+            s.location_id == location_id and (s.in_top_row or s.character_ids) for s in inner.scenes or []
+        ):
+            raise ValueError("На этой локации открыта сцена. Сначала закройте сцену.")
+        if character_id and any(p.character_id == character_id for p in inner.players or []):
+            raise ValueError("За этого персонажа сейчас играют. Сначала дайте игроку другого.")
+
+
 async def notify_session_snapshot_entity_change(
     db: AsyncSession,
     scenario_id: UUID,
     fields: list[str],
+    *,
+    deleted_id: UUID | None = None,
 ) -> None:
     """Invalidate entity cache and broadcast session_update for active sessions on this snapshot."""
     if not fields:
@@ -24,18 +65,12 @@ async def notify_session_snapshot_entity_change(
     if not scenario or not scenario.is_session_snapshot:
         return
 
-    sessions = (
-        await db.execute(
-            select(models.GameSession).where(
-                models.GameSession.scenario_id == scenario_id,
-                models.GameSession.is_active == True,
-            )
-        )
-    ).scalars().all()
+    sessions = await _active_sessions(db, scenario_id)
     if not sessions:
         return
 
     from app.managers.connection_manager import session_sockets
+    from app.managers.session import JOURNAL_FIELDS
     from app.managers.session_manager import session_manager
 
 
@@ -47,16 +82,18 @@ async def notify_session_snapshot_entity_change(
                 continue
             await sm.invalidate_entity_cache()
             extra: list[str] = []
-            if "locations" in fields and hasattr(sm, "sync_subscenes_from_locations"):
-                if await sm.sync_subscenes_from_locations():
-                    extra.append("scenes")
-            if "notes" in fields and hasattr(sm, "sync_dispatches_after_notes_change"):
-                extra.extend(await sm.sync_dispatches_after_notes_change())
-            # Scenes embed location snapshots — refresh them whenever locations change.
-            merged = list(fields)
-            if "locations" in fields and "scenes" not in fields:
-                merged.append("scenes")
-            merged_fields = list(dict.fromkeys([*merged, *extra]))
-            await sm.push_entity_updates(session_sockets(sid), merged_fields)
+            async with sm.writing():
+                if deleted_id is not None:
+                    await sm.forget_object(deleted_id)
+                if "locations" in fields and hasattr(sm, "sync_subscenes_from_locations"):
+                    if await sm.sync_subscenes_from_locations():
+                        extra.append("scenes")
+                if "notes" in fields and hasattr(sm, "sync_dispatches_after_notes_change"):
+                    extra.extend(await sm.sync_dispatches_after_notes_change())
+            # Сами объекты уходят журналом. Раньше правка одного НПС слала
+            # каждому за столом полные списки НПС и сцен.
+            rest = [name for name in dict.fromkeys([*fields, *extra]) if name not in JOURNAL_FIELDS]
+            if rest:
+                await sm.push_entity_updates(session_sockets(sid), rest)
         except Exception:
             logger.exception("notify_session_snapshot_entity_change failed session=%s", sid)

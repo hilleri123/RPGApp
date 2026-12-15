@@ -20,13 +20,15 @@ async def notify_active_sessions_for_scenario(
     db: AsyncSession,
     scenario: models.Scenario,
     fields: list[str],
+    *,
+    deleted_id: UUID | None = None,
 ) -> None:
     """After REST mutation on a session snapshot, push WS updates to connected clients."""
     if not getattr(scenario, "is_session_snapshot", False):
         return
     from app.services.session_live_sync import notify_session_snapshot_entity_change
 
-    await notify_session_snapshot_entity_change(db, scenario.id, fields)
+    await notify_session_snapshot_entity_change(db, scenario.id, fields, deleted_id=deleted_id)
 
 
 

@@ -317,13 +317,14 @@ async def route_session_music(session_id: UUID, to_jitsi: bool) -> None:
         manager = await session_manager.ensure_manager(str(session_id))
         if not await manager.session_exists():
             return
-        inner = await manager.get_inner()
         target = "jitsi" if to_jitsi else "web"
-        if inner.audio_player.via == target:
-            return
-        inner.audio_player.via = target
-        await manager.set_inner(inner)
-        await manager.push_entity_updates(session_sockets(session_id), ["audio_queue"])
+        async with manager.writing():
+            inner = await manager.get_inner()
+            if inner.audio_player.via == target:
+                return
+            inner.audio_player.via = target
+            await manager.set_inner(inner)
+        await manager.push_entity_updates(session_sockets(session_id), ["audio_player"])
     except Exception:
         return
 

@@ -679,6 +679,10 @@ class SessionNoteManager(SessionUserManager):
             return False, []
 
         uid = user.id
+        recipients = {str(x) for x in (target.recipient_user_ids or [])}
+        allowed = not recipients or str(uid) in recipients or str(target.sender_id) == str(uid)
+        if not allowed and not await self.is_master(user):
+            return False, []
         if uid not in (target.read_by or []):
             target.read_by = list(target.read_by or []) + [uid]
             target.read_at_by = dict(target.read_at_by or {})
@@ -729,6 +733,8 @@ class SessionNoteManager(SessionUserManager):
         inner = await self.get_inner()
         note = next((n for n in (inner.notes or []) if n.id == note_id), None)
         if not note:
+            return False, []
+        if not self._user_can_see_note(user.id, note_id, inner, is_master=await self.is_master(user)):
             return False, []
 
         tags = [str(t) for t in (note.tags or [])]
@@ -791,12 +797,3 @@ class SessionNoteManager(SessionUserManager):
             return False, []
         await self.invalidate_entity_cache()
         return True, ["counters"]
-
-    async def set_note_check(self, user: models.User, note_id: UUID, is_checked: bool) -> Tuple[bool, list[str]]:
-        ok = await with_db(
-            lambda db: notes_service.update_note_checked(db, note_id=note_id, is_checked=is_checked)
-        )
-        if not ok:
-            return False, []
-        await self.invalidate_entity_cache()
-        return True, ["notes"]

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from typing import Any, Literal, Optional
+from pydantic import BaseModel, Field, model_serializer
 
 from app.scheme.audio import AudioTrackOut
 from app.scheme.location import Location, LocationBase, LocationOut  # если у тебя другой импорт — поправь
@@ -20,6 +20,50 @@ from app.scheme.seen import PlayerSeenEntry
 class WsBase(BaseModel):
     msg_type: str
     role: Literal["master", "player"]
+
+
+# Чего игрок не получает ни в каком объекте: текст для мастера и контакты людей за столом.
+_NOT_FOR_PLAYERS = {"description_for_master": "", "email": None, "telegram_id": None}
+
+
+def hide_private_fields(body: Any) -> Any:
+    """Стирает закрытые поля и у самого объекта, и у вложенных: вещей в сумке персонажа или НПС."""
+    if isinstance(body, dict):
+        return {
+            key: _NOT_FOR_PLAYERS[key] if key in _NOT_FOR_PLAYERS else hide_private_fields(value)
+            for key, value in body.items()
+        }
+    if isinstance(body, list):
+        return [hide_private_fields(value) for value in body]
+    return body
+
+
+class PlayerMessage(BaseModel):
+    """Пакет игроку: закрытые поля вырезаются на выходе, откуда бы объект ни взялся."""
+
+    @model_serializer(mode="wrap")
+    def _without_private_fields(self, handler):
+        return hide_private_fields(handler(self))
+
+
+class SessionUpdateBase(WsBase):
+    fields: list[str] = Field(default_factory=list)
+
+    def payload(self) -> dict:
+        """Пакет клиенту: только то, что обновилось.
+
+        Пустые значения остальных полей клиент принимал за новые: плеер
+        останавливался, а показанный мастером объект закрывался от любой правки.
+        """
+        keep = {"msg_type", "role", "fields", *self.fields}
+        if "audio_queue" in keep:
+            keep.add("audio_player")
+        # Эти поля клиент берёт и без упоминания в fields.
+        keep |= {
+            name for name in ("player_seen", "data_revealed_entities", "self_player")
+            if getattr(self, name, None) is not None
+        }
+        return self.model_dump(mode="json", include=keep)
 
 
 # --- MASTER ---
@@ -64,11 +108,9 @@ class MasterSessionInit(WsBase):
     data_revealed_entities: list[PlayerSeenEntry] = Field(default_factory=list)
 
 
-class MasterSessionUpdate(WsBase):
+class MasterSessionUpdate(SessionUpdateBase):
     msg_type: Literal["session_update"] = "session_update"
     role: Literal["master"] = "master"
-
-    fields: list[str] = Field(default_factory=list)
 
     locations: Optional[list[LocationOut]] = None
     story_beats: Optional[list[StoryBeatOut]] = None
@@ -97,7 +139,7 @@ class MasterSessionUpdate(WsBase):
 
 
 # --- PLAYER ---
-class PlayerSessionInit(WsBase):
+class PlayerSessionInit(PlayerMessage, WsBase):
     msg_type: Literal["session_init"] = "session_init"
     role: Literal["player"] = "player"
 
@@ -127,11 +169,9 @@ class PlayerSessionInit(WsBase):
     presented_entity: Optional[PresentedEntityView] = None
 
 
-class PlayerSessionUpdate(WsBase):
+class PlayerSessionUpdate(PlayerMessage, SessionUpdateBase):
     msg_type: Literal["session_update"] = "session_update"
     role: Literal["player"] = "player"
-
-    fields: list[str] = Field(default_factory=list)
 
     locations: Optional[list[LocationOut]] = None
     characters: Optional[list[InnerCharacter]] = None

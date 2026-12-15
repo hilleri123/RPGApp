@@ -124,16 +124,63 @@ class SessionSceneManager(SessionDataManager):
             await self._save_scenes(scenes)
             return True, ["scenes"]
 
-        new_scenes = [s for s in scenes if s.id != scene_id]
+        # Подсцены удалённой сцены: с персонажами — в верхний ряд, иначе герои
+        # остались бы в сцене, которую никто не может открыть. Пустые уходят следом.
+        gone = {scene_id}
+        while orphans := [s for s in scenes if s.parent_scene_id in gone and s.id not in gone]:
+            for child in orphans:
+                if child.in_top_row or child.character_ids:
+                    child.parent_scene_id = None
+                    child.in_top_row = True
+                else:
+                    gone.add(child.id)
+
+        new_scenes = [s for s in scenes if s.id not in gone]
         await self._save_scenes(new_scenes)
 
-        new_actions = [a for a in inner.actions if a.scene_id != scene_id]
+        new_actions = [a for a in inner.actions if a.scene_id not in gone]
         serialized_actions = [
             a.model_dump(mode="json") if hasattr(a, "model_dump") else a
             for a in new_actions
         ]
         await self.set_field("actions", serialized_actions)
         return True, ["scenes", "actions"]
+
+    async def forget_object(self, object_id: UUID) -> bool:
+        """Убирает удалённый объект из всех сцен: из списков, подлокаций и фишек на картах.
+
+        Ссылка, оставшаяся в сцене, держала удалённый объект в зоне мастера,
+        и он висел на экране до перезагрузки.
+        """
+        inner = await self.get_inner()
+        for scene in [s for s in inner.scenes or [] if s.location_id == object_id]:
+            await self.del_scene(scene.id)
+            inner = await self.get_inner()
+        scenes = list(inner.scenes or [])
+        changed = False
+
+        def drop(owner, name: str, same) -> None:
+            nonlocal changed
+            old = list(getattr(owner, name, None) or [])
+            kept = [x for x in old if not same(x)]
+            if len(kept) != len(old):
+                setattr(owner, name, kept)
+                changed = True
+
+        for scene in scenes:
+            for holder in (scene, *(scene.containers or [])):
+                drop(holder, "character_ids", lambda x: x == object_id)
+                for side in (holder.public, holder.private):
+                    if side is None:
+                        continue
+                    for name in ("npc_ids", "item_ids", "obstacle_ids"):
+                        drop(side, name, lambda x: x == object_id)
+                    drop(side, "obstacles", lambda x: x.id == object_id)
+            for canvas in scene.canvases or []:
+                drop(canvas, "tokens", lambda t: t.entity_id == object_id)
+        if changed:
+            await self._save_scenes(scenes)
+        return changed
 
     async def set_scene_location(self, scene_id: UUID, location_id: UUID) -> Tuple[bool, list[str]]:
         inner = await self.get_inner()
@@ -294,7 +341,7 @@ class SessionSceneManager(SessionDataManager):
         """
         Схлопывает прямых детей этой сцены.
         Ребёнок, который виден ещё и в верхнем ряду, только перестаёт быть подсценой.
-        Остальные дети удаляются, их NPC и предметы переносятся родителю.
+        Остальные дети удаляются, их персонажи, NPC и предметы переносятся родителю.
         """
         inner = await self.get_inner()
         scenes = list(inner.scenes or [])
@@ -330,6 +377,10 @@ class SessionSceneManager(SessionDataManager):
         for child in removable:
             child.public  = self._ensure_scene_elements(child.public)
             child.private = self._ensure_scene_elements(child.private)
+
+            for character_id in (child.character_ids or []):
+                if character_id not in parent_scene.character_ids:
+                    parent_scene.character_ids.append(character_id)
 
             # public NPC
             for nid in (child.public.npc_ids or []):
@@ -369,12 +420,12 @@ class SessionSceneManager(SessionDataManager):
                     parent_scene.private.obstacles.append(ob)
                     existing_ob_ids.add(ob_id)
 
-        # убираем дочерние сцены и их actions
+        # убираем дочерние сцены; незаконченные ходы продолжаются в родителе
         new_scenes = [s for s in scenes if s.id not in child_ids]
-        new_actions = [
-            a for a in (inner.actions or [])
-            if a.scene_id not in child_ids
-        ]
+        new_actions = list(inner.actions or [])
+        for action in new_actions:
+            if action.scene_id in child_ids:
+                action.scene_id = scene_id
 
         await self._recompute_available_actions_for_scene(inner, parent_scene)
         await self._save_scenes(new_scenes)

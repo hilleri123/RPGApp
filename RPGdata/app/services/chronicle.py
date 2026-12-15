@@ -242,16 +242,17 @@ async def _bump_live_character_xp(
             sm = await session_manager.ensure_manager(str(gs.id))
             if not await sm.session_exists():
                 continue
-            inner = await sm.get_inner()
-            characters = list(inner.characters or [])
-            for character in characters:
-                if str(character.id) != want:
-                    continue
-                data = dict(getattr(character, "data", None) or {})
-                data["xp"] = int(data.get("xp") or 0) + int(delta)
-                character.data = data
-                await sm.set_field("characters", [item.model_dump(mode="json") for item in characters])
-                return int(data["xp"])
+            async with sm.writing():
+                inner = await sm.get_inner()
+                characters = list(inner.characters or [])
+                for character in characters:
+                    if str(character.id) != want:
+                        continue
+                    data = dict(getattr(character, "data", None) or {})
+                    data["xp"] = int(data.get("xp") or 0) + int(delta)
+                    character.data = data
+                    await sm.set_field("characters", [item.model_dump(mode="json") for item in characters])
+                    return int(data["xp"])
         except Exception:
             continue
     return None

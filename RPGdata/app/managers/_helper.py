@@ -267,33 +267,8 @@ async def build_session_inner(
 
 
 def exposure_to_inner_dict(orm_exposure) -> Dict[str, Any]:
+    """Экспозиция для сессии: ссылки на объекты уже сведены к id."""
     data, _raw_audios = _convert_exposure(orm_exposure)
-
-    raw_items = data.pop("items", []) or []
-    raw_npcs = data.pop("npcs", []) or []
-    obstacles = data.get("obstacles") or []
-
-    item_ids: List[UUID] = []
-    for it in raw_items:
-        it_id = getattr(it, "id", None)
-        if it_id is None and isinstance(it, dict):
-            it_id = it.get("id")
-        if it_id is None:
-            continue
-        item_ids.append(UUID(str(it_id)))
-
-    npc_ids: List[UUID] = []
-    for n in raw_npcs:
-        n_id = getattr(n, "id", None)
-        if n_id is None and isinstance(n, dict):
-            n_id = n.get("id")
-        if n_id is None:
-            continue
-        npc_ids.append(UUID(str(n_id)))
-
-    data["item_ids"] = item_ids
-    data["npc_ids"] = npc_ids
-    data["obstacles"] = obstacles
     return data
 
 

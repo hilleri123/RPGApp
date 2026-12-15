@@ -6,7 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user, get_current_user_ws
 from app.managers import observer_channels, ChannelKey, session_manager, master_connection_manager
 from app.managers.connection_manager import is_websocket_gone, session_sockets, session_tag
-from app.managers.session import expand_dependent_fields
+from app.managers.session import JOURNAL_FIELDS, expand_dependent_fields
+from app.managers.session.locks import SessionLockTimeout
 from app.infrastructure.database import AsyncSessionLocal
 from app import models, scheme
 from app.logger import logger
@@ -128,6 +129,12 @@ async def websocket_endpoint(
                 await connection_manager.send_json(current_user.id, msg.model_dump(mode="json"))
 
         async def broadcast_updates(fields: list[str]):
+            # Собрать и отправить — одной очередью на стол: иначе пакет, собранный
+            # раньше, но ушедший позже, вернул бы клиентам старое состояние.
+            async with session_m.delivery:
+                await _broadcast_updates(fields)
+
+        async def _broadcast_updates(fields: list[str]):
             fields = expand_dependent_fields(_normalize_fields(fields))
 
             master_fields = session_m._filter_fields_for_master(fields)
@@ -145,13 +152,13 @@ async def websocket_endpoint(
             # собираем payload 1 раз на рассылку, не на каждого пользователя
             if master_fields:
                 master_msg = await session_m.build_master_update(master_fields)
-                master_payload = master_msg.model_dump(mode="json")
+                master_payload = master_msg.payload()
 
 
             for member in members:
                 if player_fields:
                     player_msg = await session_m.build_player_update(member.id, player_fields)
-                    player_payload = player_msg.model_dump(mode="json")
+                    player_payload = player_msg.payload()
                 try:
                     if master_msg is not None and await session_m.is_master(member):
                         await connection_manager.send_json(member.id, master_payload)
@@ -208,7 +215,9 @@ async def websocket_endpoint(
 
         # active_claim: claim of the message being processed right now; released if processing fails so
         # that the client's retry after reconnect is not swallowed as a "duplicate".
-        async def ack(client_msg_id: str | None, *, duplicate: bool = False, ok: bool = True) -> None:
+        async def ack(
+            client_msg_id: str | None, *, duplicate: bool = False, ok: bool = True, failed: bool = False,
+        ) -> None:
             if not client_msg_id:
                 return
             await connection_manager.send_json(
@@ -218,47 +227,13 @@ async def websocket_endpoint(
                     "client_msg_id": client_msg_id,
                     "duplicate": duplicate,
                     "ok": ok,
+                    # Сервер сломался на действии, а не отказал по правилам.
+                    "failed": failed,
                 },
             )
 
-        while True:
-            active_claim = None
-            raw_data = await websocket.receive_json()
-
-            logger.debug(
-                "ws action session=%s user=%s master=%s player=%s msg_type=%s",
-                session_id,
-                getattr(current_user, "id", None),
-                is_master,
-                is_player,
-                raw_data.get("msg_type"),
-            )
-            if await rpc.try_handle(raw_data):
-                continue
-
-            if raw_data.get("msg_type") == "request_sync":
-                # Полный снимок больше не шлём: объекты приходят зоной на старте
-                # и дальше только журналом изменений.
-                continue
-
-            if raw_data.get("msg_type") == "reload_entities" and is_master:
-                fields = _normalize_fields(raw_data.get("fields") or [])
-                await session_m.invalidate_entity_cache()
-                await broadcast_updates(fields)
-                continue
-
-            client_msg_id = ws_idempotency.normalize_client_msg_id(raw_data.pop("client_msg_id", None))
-
-            action = scheme.SessionActionBase.parse_action(raw_data)
-            logger.debug("ws parsed msg_type=%s", getattr(action, "msg_type", None))
-
-            if client_msg_id:
-                if not await ws_idempotency.claim(session_id, current_user.id, client_msg_id):
-                    logger.info(f"duplicate ws action dropped: {client_msg_id=} {raw_data.get('msg_type')=}")
-                    await ack(client_msg_id, duplicate=True)
-                    continue
-                active_claim = client_msg_id
-
+        async def perform(action) -> tuple[bool, list[str]]:
+            """Применить действие. Вызывать только внутри `session_m.writing()`."""
             ok = False
             fields: list[str] = []
 
@@ -266,10 +241,6 @@ async def websocket_endpoint(
                 if isinstance(action, scheme.SetLocationCheck):
                     ok, fields = await session_m.change_polygon_visibility(
                         action.location_id, action.polygon_id, action.is_visible
-                    )
-                elif isinstance(action, scheme.SetNoteCheck):
-                    ok, fields = await session_m.set_note_check(
-                        current_user, action.note_id, action.is_checked
                     )
                 elif isinstance(action, scheme.MakeNPCDead):
                     ok, fields = await session_m.make_npc_dead(action.npc_id, action.is_dead)
@@ -589,15 +560,74 @@ async def websocket_endpoint(
                 else:
                     ok = False
 
+            return ok, fields
+
+        while True:
+            active_claim = None
+            raw_data = await websocket.receive_json()
+
+            logger.debug(
+                "ws action session=%s user=%s master=%s player=%s msg_type=%s",
+                session_id,
+                getattr(current_user, "id", None),
+                is_master,
+                is_player,
+                raw_data.get("msg_type"),
+            )
+            if await rpc.try_handle(raw_data):
+                continue
+
+            if raw_data.get("msg_type") == "request_sync":
+                # Полный снимок больше не шлём: объекты приходят зоной на старте
+                # и дальше только журналом изменений.
+                continue
+
+            if raw_data.get("msg_type") == "reload_entities" and is_master:
+                fields = _normalize_fields(raw_data.get("fields") or [])
+                await session_m.invalidate_entity_cache()
+                await broadcast_updates(fields)
+                continue
+
+            client_msg_id = ws_idempotency.normalize_client_msg_id(raw_data.pop("client_msg_id", None))
+
+            try:
+                action = scheme.SessionActionBase.parse_action(raw_data)
+            except ValueError as e:
+                # Разрыв тут не лечит: клиент переподключится и пришлёт то же самое.
+                logger.warning("ws action not understood session=%s: %s", session_id, e)
+                await ack(client_msg_id, ok=False, failed=True)
+                continue
+            logger.debug("ws parsed msg_type=%s", getattr(action, "msg_type", None))
+
+            if client_msg_id:
+                if not await ws_idempotency.claim(session_id, current_user.id, client_msg_id):
+                    logger.info(f"duplicate ws action dropped: {client_msg_id=} {raw_data.get('msg_type')=}")
+                    await ack(client_msg_id, duplicate=True)
+                    continue
+                active_claim = client_msg_id
+
+            failed = False
+            try:
+                async with session_m.writing():
+                    ok, fields = await perform(action)
+            except SessionLockTimeout:
+                logger.warning("ws action refused: session is busy %s", session_id)
+                ok, fields, failed = False, [], True
+            except Exception as e:
+                if is_websocket_gone(e):
+                    raise
+                # Упавшее действие не рвёт связь: иначе клиент повторял его
+                # при каждом переподключении, и вкладка мигала минутами.
+                logger.exception("ws action failed session=%s msg_type=%s", session_id, action.msg_type)
+                ok, fields, failed = False, [], True
+
             if ok:
                 # Подтверждение шага не ждёт рассылку. Тяжёлые списки уходят
                 # шедулером как id. Остальные поля сессии — прежним пакетом.
+                # Действие уже применено: сбой рассылки не должен разрешить повтор.
+                active_claim = None
                 await ack(client_msg_id, ok=ok)
-                versioned = {
-                    "characters", "npcs", "items", "locations", "obstacles",
-                    "notes", "story_beats", "scenes", "actions", "logs", "audio_queue",
-                }
-                leftover = [name for name in fields if name not in versioned]
+                leftover = [name for name in fields if name not in JOURNAL_FIELDS]
                 if leftover:
                     await broadcast_updates(leftover)
                 await broadcast_observer_updates(fields)
@@ -606,7 +636,7 @@ async def websocket_endpoint(
                 await ws_idempotency.release(session_id, current_user.id, client_msg_id)
             active_claim = None
             if not ok:
-                await ack(client_msg_id, ok=ok)
+                await ack(client_msg_id, ok=ok, failed=failed)
 
     except WebSocketException as e:
         # нет токена / политика / и т.п.
@@ -619,6 +649,8 @@ async def websocket_endpoint(
     except RuntimeError as e:
         if not is_websocket_gone(e):
             logger.exception("session websocket error")
+            if active_claim:
+                await ws_idempotency.release(session_id, current_user.id, active_claim)
             try:
                 await websocket.close(code=status.WS_1011_INTERNAL_ERROR)
             except Exception:
@@ -742,11 +774,12 @@ async def finish_session(
     if not await sm.is_master(current_user):
         raise HTTPException(status_code=403, detail="only master can finish session")
 
-    ok, campaign_finish = await sm.finish_session(
-        current_user,
-        forced=payload.forced,
-        close_launched_scenario=payload.close_launched_scenario,
-    )
+    async with sm.writing():
+        ok, campaign_finish = await sm.finish_session(
+            current_user,
+            forced=payload.forced,
+            close_launched_scenario=payload.close_launched_scenario,
+        )
     if not ok:
         raise HTTPException(status_code=400, detail="cannot finish session")
 

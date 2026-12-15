@@ -10,6 +10,7 @@ from sqlalchemy import select
 from app.infrastructure.database import AsyncSessionLocal
 from app.models.inventory import Inventory, InventoryItem, InventoryParticipant
 from app.models.roll_gesture import RollGesture
+from app.scheme.session.ws_messages import hide_private_fields
 from app.services.roll_persist import seed_image_url
 from app.services.visibility_service import character_ids_for_user, load_visible_keys
 
@@ -51,13 +52,6 @@ def _find(inner: Any, field: str, object_id: UUID) -> Any:
         if oid is not None and str(oid) == str(object_id):
             return obj
     return None
-
-
-def _hide_master_fields(body: dict) -> dict:
-    out = dict(body)
-    if "description_for_master" in out:
-        out["description_for_master"] = ""
-    return out
 
 
 def _player_scene(body: dict) -> dict:
@@ -243,7 +237,7 @@ async def _project_one(
     if body is None:
         return None
     if not is_master:
-        body = _hide_master_fields(body)
+        body = hide_private_fields(body)
         if object_type == "scene":
             body = _player_scene(body)
             locations = getattr(inner, "locations", None) or []

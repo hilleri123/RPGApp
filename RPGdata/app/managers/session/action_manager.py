@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from app import models, scheme
 from app.logger import logger
-from .locks import session_write_lock
+from .locks import session_writer
 from .scene_manager import SessionSceneManager
 from app.plugins.registry_singleton import registry
 from app.services.action_events import (
@@ -28,13 +28,13 @@ def _serialized(method):
 
     Список действий читается целиком, меняется в памяти и записывается целиком,
     поэтому параллельные вызовы затирают друг друга. Оборачиваем только
-    публичные методы: `submit_action_step` и соседи вызывают их изнутри, но сами
-    блокировку не берут — иначе получился бы самозахват.
+    публичные методы; внутри действия из сокета очередь уже взята, и вложенный
+    вызов проходит сразу.
     """
 
     @functools.wraps(method)
     async def wrapper(self, *args, **kwargs):
-        async with session_write_lock(self._session_key()):
+        async with session_writer(self._session_key()):
             return await method(self, *args, **kwargs)
 
     return wrapper

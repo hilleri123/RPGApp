@@ -275,35 +275,6 @@ class SessionNPCManager(SessionSceneManager, SessionUserManager, SessionDataMana
 
         return changed
 
-
-
-    async def _remove_npc_id_from_all_scenes(self, npc_id: UUID) -> bool:
-        raw_scenes = await self.get_scenes() or []
-
-        scenes: list[scheme.SceneInner] = []
-        for s in raw_scenes:
-            scenes.append(s if hasattr(s, "model_dump") else scheme.SceneInner.model_validate(s))
-
-        changed = False
-        for s in scenes:
-            # на всякий: public/private могут быть None
-            if s.public is not None and getattr(s.public, "npc_ids", None):
-                before = len(s.public.npc_ids)
-                s.public.npc_ids = [x for x in s.public.npc_ids if x != npc_id]
-                if len(s.public.npc_ids) != before:
-                    changed = True
-
-            if s.private is not None and getattr(s.private, "npc_ids", None):
-                before = len(s.private.npc_ids)
-                s.private.npc_ids = [x for x in s.private.npc_ids if x != npc_id]
-                if len(s.private.npc_ids) != before:
-                    changed = True
-
-        if changed:
-            await self.set_field("scenes", [x.model_dump(mode="json") for x in scenes])
-
-        return changed
-
     async def delete_npc_permanently(
         self,
         current_user: models.User,
@@ -324,7 +295,7 @@ class SessionNPCManager(SessionSceneManager, SessionUserManager, SessionDataMana
 
         await self.invalidate_entity_cache()
 
-        scenes_changed = await self._remove_npc_id_from_all_scenes(npc_uuid)
+        scenes_changed = await self.forget_object(npc_uuid)
 
         fields: List[str] = ["npcs"]
         if scenes_changed:

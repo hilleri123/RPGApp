@@ -1,5 +1,7 @@
 """Блокировка на запись в сессию (BE-16).
 
+Снаружи пользуйтесь `session_writer`: он допускает вложенные вызовы.
+
 Список действий хранится в Redis одним JSON-массивом, а `submit_action`,
 `patch_action` и `cancel_action` работают по схеме read-modify-write: читают
 весь список, меняют элемент в памяти, пишут массив целиком. Два одновременных
@@ -17,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import time
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from uuid import uuid4
 
 from app.infrastructure.redis_service import redis_client
@@ -65,3 +68,38 @@ async def session_write_lock(
             # Блокировка всё равно истечёт по TTL — ронять из-за этого запрос,
             # который уже отработал, смысла нет.
             logger.exception("не удалось снять блокировку %s", lock_key)
+
+
+class _Held:
+    """Захват, который уже держит текущее действие. Гаснет вместе с блокировкой:
+    фоновая задача, запущенная изнутри, наследует контекст, но не саму очередь."""
+
+    def __init__(self, session_key: str) -> None:
+        self.session_key = session_key
+        self.active = True
+
+
+_held: ContextVar[_Held | None] = ContextVar("session_writer_held", default=None)
+
+
+@asynccontextmanager
+async def session_writer(session_key: str):
+    """Одно действие над сессией за раз.
+
+    Сцены, игроки, плеер, отправки — всё это списки, которые читаются и пишутся
+    целиком. Пока очередь стояла только у ходов, громкость, сдвинутая в момент
+    перехода, возвращала персонажа в прежнюю сцену.
+    """
+    current = _held.get()
+    if current is not None and current.active and current.session_key == session_key:
+        yield
+        return
+
+    async with session_write_lock(session_key):
+        held = _Held(session_key)
+        token = _held.set(held)
+        try:
+            yield
+        finally:
+            held.active = False
+            _held.reset(token)

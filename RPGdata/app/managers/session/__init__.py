@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Optional, Tuple
+import asyncio
 import uuid
 from datetime import datetime, timezone
 from uuid import UUID
@@ -53,11 +54,11 @@ from app.services.entity_seen import canonical_seen_id
 
 
 MASTER_ALWAYS_FIELDS = {
-    "locations", "notes", "counters", "items", "characters", "npcs", "scenes", "notifications", "logs", "actions", "observers", "players", "settings", "audio", "audio_queue", "dispatches", "message_replies", "timeline", "presented_entity", "data_revealed_entities", "map_overlays",
+    "locations", "notes", "counters", "items", "characters", "npcs", "scenes", "notifications", "logs", "actions", "observers", "players", "settings", "audio", "audio_queue", "audio_player", "dispatches", "message_replies", "timeline", "presented_entity", "data_revealed_entities", "map_overlays",
 }
 MASTER_INIT_ONLY_FIELDS = {"story_beats", "factories"}
 
-PLAYER_ALWAYS_FIELDS = {"locations", "characters", "scenes", "notifications", "logs", "actions", "settings", "audio_queue", "npcs", "items", "dispatches", "notes", "message_replies", "presented_entity", "self_player", "players", "player_seen", "map_overlays"}
+PLAYER_ALWAYS_FIELDS = {"locations", "characters", "scenes", "notifications", "logs", "actions", "settings", "audio_queue", "audio_player", "npcs", "items", "dispatches", "notes", "message_replies", "presented_entity", "self_player", "players", "player_seen", "map_overlays"}
 
 # Сущности встроены в другие payload'ы: сцены содержат персонажей, NPC и предметы,
 # игрок видит своего персонажа ещё и в self_player. Поэтому правка сущности должна
@@ -68,6 +69,13 @@ DEPENDENT_UPDATE_FIELDS = {
     "items": ("scenes", "characters"),
     "locations": ("scenes",),
 }
+
+
+# Эти объекты доставляет журнал изменений (object_changes): целыми списками их не шлём.
+JOURNAL_FIELDS = frozenset({
+    "characters", "npcs", "items", "locations", "obstacles",
+    "notes", "story_beats", "scenes", "actions", "logs", "audio_queue",
+})
 
 
 def expand_dependent_fields(fields: list[str]) -> list[str]:
@@ -111,6 +119,8 @@ class CurrentSessionManager(
     def __init__(self, session_id: uuid.UUID, launched_scenario_id: str | None = None):
         super().__init__(str(session_id))
         self.launched_scenario_id = launched_scenario_id
+        # Рассылки стола уходят в том же порядке, в каком собраны.
+        self.delivery = asyncio.Lock()
 
 
     def _filter_fields_for_master(self, fields: list[str]) -> list[str]:
@@ -809,7 +819,8 @@ class CurrentSessionManager(
         if "timeline" in fields: msg.timeline = self._build_timeline(inner, master_id)
         if "audio_queue" in fields:
             msg.audio_queue = inner.audio_queue or []
-            msg.audio_player=inner.audio_player
+        if "audio_queue" in fields or "audio_player" in fields:
+            msg.audio_player = inner.audio_player
         if "dispatches" in fields:
             msg.dispatches = list(getattr(inner, "dispatches", None) or [])
         if "message_replies" in fields:
@@ -919,8 +930,9 @@ class CurrentSessionManager(
         if "logs" in fields: msg.logs = inner.logs
         if "settings" in fields: msg.settings = inner.settings
         if "audio_queue" in fields:
-            msg.audio_queue=self._audio_for_player(inner)
-            msg.audio_player=inner.audio_player
+            msg.audio_queue = self._audio_for_player(inner)
+        if "audio_queue" in fields or "audio_player" in fields:
+            msg.audio_player = inner.audio_player
         if "players" in fields:
             msg.players = self._player_payload_players(inner, current_user_id, access_map)
         if "self_player" in fields:
@@ -998,6 +1010,10 @@ class CurrentSessionManager(
 
 
     async def push_entity_updates(self, connection_manager, fields: list[str]) -> None:
+        async with self.delivery:
+            await self._push_entity_updates(connection_manager, fields)
+
+    async def _push_entity_updates(self, connection_manager, fields: list[str]) -> None:
         fields = expand_dependent_fields(list(fields or []))
         if "timeline" in fields:
             await self.refresh_timeline_scenario_start()
@@ -1011,7 +1027,7 @@ class CurrentSessionManager(
         master_payload = None
         if master_fields:
             master_msg = await self.build_master_update(master_fields)
-            master_payload = master_msg.model_dump(mode="json")
+            master_payload = master_msg.payload()
 
         for member in members:
             try:
@@ -1019,7 +1035,7 @@ class CurrentSessionManager(
                     await connection_manager.send_json(member.id, master_payload)
                 elif player_fields:
                     player_msg = await self.build_player_update(member.id, player_fields)
-                    await connection_manager.send_json(member.id, player_msg.model_dump(mode="json"))
+                    await connection_manager.send_json(member.id, player_msg.payload())
             except Exception as e:
                 logger.exception(f"push_entity_updates send failed to user={getattr(member, 'id', None)}: {e}")
 

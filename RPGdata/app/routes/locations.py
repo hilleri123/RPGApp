@@ -523,14 +523,17 @@ async def delete_location(
     obj = await _load_location(db, location_id, scenario.id)
 
     from app.services.entity_lineage_service import assert_launched_entity_deletable
+    from app.services.session_live_sync import assert_not_in_play
 
     try:
         assert_launched_entity_deletable(scenario, obj)
+        await assert_not_in_play(db, scenario, location_id=location_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     await db.delete(obj)
     await db.commit()
+    await notify_active_sessions_for_scenario(db, scenario, ["locations"], deleted_id=location_id)
 
 
 
