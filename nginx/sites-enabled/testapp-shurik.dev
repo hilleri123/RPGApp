@@ -16,6 +16,9 @@ server {
 
     listen 443 ssl;
     listen [::]:443 ssl;
+    # Одно соединение на страницу вместо шести. Когда их много сразу, у части
+    # провайдеров новые соединения с сервером перестают проходить на несколько минут.
+    http2 on;
     ssl_certificate /etc/letsencrypt/live/testapp-shurik.dev/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/testapp-shurik.dev/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
