@@ -172,7 +172,7 @@ async def exposition(t):
     side = t.m.scene(t.forest)["private"]
     names = sorted(t.m.one("npc", i)["name"] for i in side["npc_ids"])
     assert names == ["Староста", "Тролль", "Тролль"]
-    assert [t.m.one("game_item", i)["name"] for i in side["item_ids"]] == ["Сундук"]
+    assert [t.m.one("game_item", i)["name"] for i in side["item_ids"]] == ["Сундук", "Верёвка"]
     assert [o["name"] for o in side["obstacles"]] == ["Бурелом"]
     assert [x["track_name"] for x in t.m.all("audio_queue")] == ["Лесной шум"]
 

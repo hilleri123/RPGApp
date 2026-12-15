@@ -93,6 +93,7 @@ async def add_extras(master: Person, world: Scenario) -> None:
         "scene_exposures": [{
             "name": "Засада", "npc_ids": [world.npcs["Староста"]], "item_ids": [world.items["Сундук"]],
             "template_npc_ids": [{"id": world.templates["npc"], "qty": 2}],
+            "template_item_ids": [{"id": world.templates["item"], "qty": 1}],
             "obstacles": [{"name": "Бурелом", "description_for_players": "Бурелом", "data": {}}],
             "audio_ids": [{"audio_track_id": world.track}],
         }],

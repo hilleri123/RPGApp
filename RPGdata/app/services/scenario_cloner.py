@@ -56,7 +56,7 @@ def _scenario_load_stmt(scenario_id: UUID):
     def _exposure_options(base):
         return [
             base.selectinload(models.SceneExposure.npcs),
-            base.selectinload(models.SceneExposure.items),
+            base.selectinload(models.SceneExposure.items).selectinload(models.GameItem.ownership_link),
             base.selectinload(models.SceneExposure.obstacles),
             # Вложенные связи обязательны: LocationOut / _convert_exposure читают
             # link.template_npc, link.template_item и audio.audio_track, а ленивая
