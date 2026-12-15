@@ -35,6 +35,16 @@ type Session struct {
 	Events   chan Event
 	JID      string
 	muted    atomic.Bool
+	told     atomic.Bool // какой микрофон комната уже видит
+	inside   atomic.Bool // комната подтвердила вход
+}
+
+// Переговорка рвёт соединение, если сообщение пришло частями (RFC 7395), а библиотека
+// делит всё, что больше буфера записи. Ответ на приглашение бывает в 20 КБ.
+var dialer = &websocket.Dialer{
+	Proxy:            http.ProxyFromEnvironment,
+	HandshakeTimeout: 45 * time.Second,
+	WriteBufferSize:  256 << 10,
 }
 
 func Dial(cfg discover.Config, password string) (*Session, error) {
@@ -49,7 +59,7 @@ func Dial(cfg discover.Config, password string) (*Session, error) {
 		endpoint += sep + "token=" + url.QueryEscape(cfg.Token)
 	}
 	log.Printf("переговорка → соединение %s", publicEndpoint(endpoint))
-	conn, _, err := websocket.DefaultDialer.Dial(endpoint, header)
+	conn, _, err := dialer.Dial(endpoint, header)
 	if err != nil {
 		log.Printf("переговорка ← соединение %s: %v", publicEndpoint(endpoint), err)
 		return nil, err
@@ -125,6 +135,11 @@ func (s *Session) read() {
 		case strings.Contains(xml, "http://jitsi.org/protocol/lobby") || strings.Contains(xml, "<lobby"):
 			s.Events <- Event{Kind: "lobby"}
 		case strings.Contains(xml, "code='110'"):
+			// Комната возвращает боту каждое его объявление с тем же кодом 110.
+			// Вход — только первый ответ: иначе бот отвечает сам себе без остановки.
+			if s.inside.Swap(true) {
+				continue
+			}
 			s.Events <- Event{Kind: "joined"}
 			_ = s.conference()
 		case strings.Contains(xml, "<presence") && !strings.Contains(xml, "type='unavailable'"):
@@ -153,29 +168,34 @@ func (s *Session) roomJID() string {
 }
 
 func (s *Session) join() error {
-	return s.presence()
+	muted := s.muted.Load()
+	s.told.Store(muted)
+	return s.send(presenceXML(s.roomJID(), s.nick, muted, true))
 }
 
+// SetMuted tells the room about the microphone, and only when that changed.
 func (s *Session) SetMuted(muted bool) error {
 	s.muted.Store(muted)
-	if s.JID == "" {
+	if !s.inside.Load() || s.told.Load() == muted {
 		return nil
 	}
-	return s.presence()
-}
-
-func (s *Session) presence() error {
-	flag := "false"
-	if s.muted.Load() {
-		flag = "true"
+	if err := s.send(presenceXML(s.roomJID(), s.nick, muted, false)); err != nil {
+		return err
 	}
-	return s.send(presenceXML(s.roomJID(), s.nick, flag))
+	s.told.Store(muted)
+	return nil
 }
 
-func presenceXML(to, nick, audioMuted string) string {
+// presenceXML with entering asks to join. Later updates go without that: a repeated join
+// makes the room send everyone in it all over again.
+func presenceXML(to, nick string, audioMuted, entering bool) string {
+	join := ""
+	if entering {
+		join = `<x xmlns='http://jabber.org/protocol/muc'/>`
+	}
 	return fmt.Sprintf(
-		`<presence xmlns='jabber:client' to='%s'><x xmlns='http://jabber.org/protocol/muc'/><nick xmlns='http://jabber.org/protocol/nick'>%s</nick><audiomuted xmlns='http://jitsi.org/jitmeet'>%s</audiomuted><features xmlns='http://jitsi.org/protocol/features'><feature var='http://jitsi.org/protocol/jigasi'/></features></presence>`,
-		to, xmlEscape(nick), audioMuted,
+		`<presence xmlns='jabber:client' to='%s'>%s<nick xmlns='http://jabber.org/protocol/nick'>%s</nick><audiomuted xmlns='http://jitsi.org/jitmeet'>%t</audiomuted><features xmlns='http://jitsi.org/protocol/features'><feature var='http://jitsi.org/protocol/jigasi'/></features></presence>`,
+		to, join, xmlEscape(nick), audioMuted,
 	)
 }
 

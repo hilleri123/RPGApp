@@ -233,6 +233,9 @@ services:
       HTTP_PROXY: ${PEREGOVORKA_PROXY_URL:-}
       HTTPS_PROXY: ${PEREGOVORKA_PROXY_URL:-}
       NO_PROXY: app,localhost,127.0.0.1,db,rabbitmq,redis
+      # Звук прокси не носит: он идёт по UDP через table-relay на том же сервере.
+      TABLE_RELAY_URL: ${TABLE_RELAY_URL:-}
+      TABLE_RELAY_PASSWORD: ${TABLE_RELAY_PASSWORD:-}
     extra_hosts:
       - "peregovorka-proxy:host-gateway"
     volumes:

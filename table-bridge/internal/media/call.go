@@ -59,13 +59,27 @@ type rtpSource interface {
 
 type ProgressFunc func(jitsiID, name string, nbytes int64, seconds float64, replaced string)
 
-func Answer(ctx context.Context, raw, from string, audio *atomic.Pointer[api.Audio], book *Book, newFile NewFileFunc, onChunk ChunkFunc, onProgress ProgressFunc) (jingle.Answer, uint32, func(), error) {
+// iceServers adds the relay when it is set. Переговорка takes sound only from Russian
+// addresses, and the HTTP proxy does not carry it, so a server abroad needs a relay.
+func iceServers() []webrtc.ICEServer {
+	servers := []webrtc.ICEServer{{URLs: []string{"stun:stun.l.google.com:19302"}}}
+	if relay := os.Getenv("TABLE_RELAY_URL"); relay != "" {
+		servers = append(servers, webrtc.ICEServer{
+			URLs:       []string{relay},
+			Username:   "table",
+			Credential: os.Getenv("TABLE_RELAY_PASSWORD"),
+		})
+	}
+	return servers
+}
+
+func Answer(ctx context.Context, raw, from string, audio *atomic.Pointer[api.Audio], book *Book, newFile NewFileFunc, onChunk ChunkFunc, onProgress ProgressFunc, onLink func(up bool)) (jingle.Answer, uint32, func(), error) {
 	offer, err := jingle.ParseOffer(raw, from)
 	if err != nil {
 		return jingle.Answer{}, 0, nil, err
 	}
 	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{
-		ICEServers: []webrtc.ICEServer{{URLs: []string{"stun:stun.l.google.com:19302"}}},
+		ICEServers: iceServers(),
 	})
 	if err != nil {
 		return jingle.Answer{}, 0, nil, err
@@ -99,6 +113,19 @@ func Answer(ctx context.Context, raw, from string, audio *atomic.Pointer[api.Aud
 		}
 		record(remote, book, newFile, onChunk, onProgress)
 	})
+	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		log.Printf("звук комнаты: %s", state)
+		if onLink == nil || callCtx.Err() != nil {
+			return
+		}
+		switch state {
+		case webrtc.PeerConnectionStateConnected:
+			onLink(true)
+		case webrtc.PeerConnectionStateFailed:
+			onLink(false)
+		}
+	})
+	log.Printf("адреса видеомоста: %s", strings.Join(offer.Candidates, "; "))
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: jingle.OfferSDP(offer)}); err != nil {
 		closeAll()
 		return jingle.Answer{}, 0, nil, err
