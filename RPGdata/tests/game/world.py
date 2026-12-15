@@ -137,7 +137,8 @@ class Table:
             await add_extras(self.gm, self.prep)
         return self
 
-    async def start(self, *, launched_id: str | None = None, tags: list[str] | None = None) -> "Table":
+    async def start(self, *, launched_id: str | None = None, tags: list[str] | None = None,
+                    room: str | None = None) -> "Table":
         lobby = await self.gm.post("/lobby", {"name": "Вечер", "max_players": 4})
         self.lobby_id = lobby["id"]
         gm = await self.gm.lobby(self.lobby_id, "master")
@@ -171,6 +172,13 @@ class Table:
                 await eventually(lambda: me().get("character_id"), what="персонаж выбран")
             await seat.send("player_ready", is_ready=True)
             await eventually(lambda: me().get("is_ready"), what="игрок готов")
+        if room:
+            done = await self.gm.http.post(f"/lobbies/{self.lobby_id}/table/music", json={"enabled": True})
+            assert done.status_code == 200, done.text
+            done = await self.gm.http.put(f"/lobbies/{self.lobby_id}/table", json={"room_url": room})
+            assert done.status_code == 200, done.text
+            done = await self.gm.http.post(f"/lobbies/{self.lobby_id}/table/auto", json={"enabled": True})
+            assert done.status_code == 200, done.text
         await gm.send("start_session")
         await eventually(lambda: gm.session_id or gm.errors, timeout=20, what="старт сессии")
         assert gm.session_id, gm.errors

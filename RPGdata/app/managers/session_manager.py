@@ -31,13 +31,18 @@ class SessionManager:
     async def ensure_manager(self, session_id: str) -> CurrentSessionManager:
         if session_id not in self.managers:
             launched_id: str | None = None
+            known = False
             async for db in get_db():
                 gs = await db.get(models.GameSession, UUID(session_id))
+                known = gs is not None
                 if gs and gs.launched_scenario_id:
                     launched_id = str(gs.launched_scenario_id)
-            self.managers[session_id] = CurrentSessionManager(
-                UUID(session_id), launched_scenario_id=launched_id
-            )
+            manager = CurrentSessionManager(UUID(session_id), launched_scenario_id=launched_id)
+            if not known:
+                # Сессии в базе ещё нет (запуск не дописан) или уже нет. Запомнить такой
+                # менеджер нельзя: он смотрит не в тот ключ, и живая игра «не найдётся».
+                return manager
+            self.managers[session_id] = manager
         return self.managers[session_id]
 
     def __getitem__(self, session_id: str) -> CurrentSessionManager:
@@ -120,6 +125,10 @@ class SessionManager:
             if gs.status == models.GameSessionStatus.active:
                 gs.status = models.GameSessionStatus.finished_forced
             gs.finished_at = gs.finished_at or datetime.now(timezone.utc)
+            from app.services.table_session import settle_tables
+
+            # Бот не должен остаться в комнате от игры, которой больше нет. Запись не стираем.
+            await settle_tables(db, gs.id, discard=False)
             await db.commit()
             logger.info("deactivated stale approach session %s", session_id)
 

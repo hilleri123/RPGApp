@@ -232,8 +232,11 @@ async def discard_lobby_preview(db: AsyncSession, lobby_id: UUID) -> None:
         await db.delete(row)
 
 
-async def carry_lobby_table(db: AsyncSession, lobby, game_session_id: UUID) -> None:
+async def carry_lobby_table(db: AsyncSession, lobby, game_session_id: UUID) -> bool:
     """Настройки комнаты из лобби становятся настоящим столом. Проверочная запись стирается.
+
+    Возвращает, играть ли музыку в комнату. Переключать её (route_session_music) можно только
+    после commit: до него сессии в базе ещё не видно.
 
     Заодно подход запоминает группу Telegram, где создано лобби: лобби к концу игры может исчезнуть.
     """
@@ -249,7 +252,7 @@ async def carry_lobby_table(db: AsyncSession, lobby, game_session_id: UUID) -> N
         await discard_lobby_preview(db, lobby_id)
     room_url = (getattr(lobby, "jitsi_room_url", "") or "").strip()
     if not room_url:
-        return
+        return False
     try:
         table = await open_table(
             db,
@@ -258,7 +261,7 @@ async def carry_lobby_table(db: AsyncSession, lobby, game_session_id: UUID) -> N
             getattr(lobby, "jitsi_password", "") or None,
         )
     except ValueError:
-        return
+        return False
     auto = bool(getattr(lobby, "jitsi_auto", False))
     table.music_enabled = bool(getattr(lobby, "jitsi_music", False))
     table.auto_connect = auto
@@ -266,7 +269,7 @@ async def carry_lobby_table(db: AsyncSession, lobby, game_session_id: UUID) -> N
     if not auto:
         table.status = "idle"
         table.status_detail = None
-    await route_session_music(game_session_id, auto and table.music_enabled)
+    return auto and table.music_enabled
 
 
 async def open_table(

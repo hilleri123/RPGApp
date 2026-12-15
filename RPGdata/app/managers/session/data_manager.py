@@ -185,8 +185,17 @@ class SessionDataManager:
         })
 
     async def set_inner(self, inner: scheme.GameSessionInner) -> None:
-        """Persist only runtime fields to Redis."""
-        runtime = SessionRuntimeState.model_validate(inner.model_dump(mode="json"))
+        """Persist only runtime fields to Redis.
+
+        Полей, которых в inner нет (подход, запущенный сценарий, партия), не теряем: без
+        привязки к подходу список игр закрывает живую сессию как потерянную.
+        """
+        data = inner.model_dump(mode="json")
+        missing = SessionRuntimeState.model_fields.keys() - data.keys()
+        if missing and await self.session_exists():
+            current = await self.get_runtime()
+            data.update(current.model_dump(mode="json", include=set(missing)))
+        runtime = SessionRuntimeState.model_validate(data)
         await self.set_runtime(runtime)
 
     async def get_scenario_id(self):
