@@ -3,6 +3,12 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Location } from "@/app/services/types2";
+import { isKindTag } from "@/app/lib/locationKinds";
+import {
+  EntityTagFilterChips,
+  collectTagKeysFromItems,
+  entityHasAllTags,
+} from "@/app/components/scenarios/dialogs/common/EntityTagFilterChips";
 import { EyeOff, Eye, ChevronRight, ChevronDown, ClipboardList, X, Check, Search } from "lucide-react";
 import React, { useState, useRef, useEffect, useMemo } from "react";
 
@@ -46,11 +52,18 @@ function HighlightText({ text, query }: { text: string; query: string }) {
 
 function nodeMatchesSearch(
   node: Location & { children?: any[] },
-  query: string
+  query: string,
+  tags: string[],
 ): boolean {
-  if (!query.trim()) return true;
-  if (node.name.toLowerCase().includes(query.toLowerCase())) return true;
-  return (node.children ?? []).some((child) => nodeMatchesSearch(child, query));
+  if (node.name.toLowerCase().includes(query.trim().toLowerCase()) && entityHasAllTags(node.tags, tags)) return true;
+  // Родитель подходящей локации остаётся, иначе до неё не добраться.
+  return (node.children ?? []).some((child) => nodeMatchesSearch(child, query, tags));
+}
+
+const NO_TAGS: string[] = [];
+
+function flatten(nodes: (Location & { children?: any[] })[]): Location[] {
+  return nodes.flatMap((node) => [node, ...flatten(node.children ?? [])]);
 }
 
 // ─── Inline TODO popup ───────────────────────────────────────────────────────
@@ -127,6 +140,7 @@ interface LocationTreeNodeProps {
   showDescription?: boolean;
   showHidden?: boolean;
   searchQuery?: string;
+  activeTags?: string[];
   depth?: number;
 }
 
@@ -140,9 +154,12 @@ function LocationTreeNode({
   showDescription,
   showHidden,
   searchQuery,
+  activeTags = NO_TAGS,
   depth = 0,
 }: LocationTreeNodeProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [opened, setExpanded] = useState(false);
+  // Пока список отфильтрован, ветки раскрыты: иначе найденное осталось бы внутри свёрнутой.
+  const expanded = opened || Boolean(searchQuery?.trim()) || activeTags.length > 0;
   const [todoOpen, setTodoOpen] = useState(false);
   const todoRef = useRef<HTMLDivElement>(null);
 
@@ -166,10 +183,10 @@ function LocationTreeNode({
     () =>
       (node.children ?? []).filter((child) => {
         const hiddenOk = showHidden || isMaster || !child.tags?.includes("hidden");
-        const matchOk = !searchQuery?.trim() || nodeMatchesSearch(child, searchQuery);
+        const matchOk = nodeMatchesSearch(child, searchQuery ?? "", activeTags);
         return hiddenOk && matchOk;
       }),
-    [node.children, showHidden, isMaster, searchQuery]
+    [node.children, showHidden, isMaster, searchQuery, activeTags]
   );
 
   if (isHidden && !showHidden && !isMaster) return null;
@@ -303,6 +320,8 @@ function LocationTreeNode({
               isMaster={isMaster}
               showDescription={showDescription}
               showHidden={showHidden}
+              searchQuery={searchQuery}
+              activeTags={activeTags}
               depth={depth + 1}
             />
           ))}
@@ -338,6 +357,11 @@ export function LocationTree({
   showHidden = false,
 }: LocationTreeProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeTags, setActiveTags] = useState<string[]>([]);
+  const tagOptions = useMemo(
+    () => (isMaster ? collectTagKeysFromItems(flatten(nodes)).filter((t) => !isKindTag(t) && t !== "hidden") : []),
+    [nodes, isMaster],
+  );
   // console.info(`[showHidden] ${showHidden}`)
   const visibleNodes = useMemo(
     () =>
@@ -345,10 +369,10 @@ export function LocationTree({
         // игрок никогда не видит скрытые
         // мастер видит скрытые только если showHidden = true
         if (node.tags?.includes("hidden") && !showHidden) return false;
-        const matchOk = nodeMatchesSearch(node, searchQuery);
+        const matchOk = nodeMatchesSearch(node, searchQuery, activeTags);
         return matchOk;
       }),
-    [nodes, showHidden, searchQuery]
+    [nodes, showHidden, searchQuery, activeTags]
   );
 
   const content = (
@@ -372,6 +396,12 @@ export function LocationTree({
         )}
       </div>
 
+      {tagOptions.length > 0 ? (
+        <div className="mb-2">
+          <EntityTagFilterChips options={tagOptions} value={activeTags} onChange={setActiveTags} />
+        </div>
+      ) : null}
+
       <ul className="pl-1 space-y-1">
         {visibleNodes.map((node) => (
           <LocationTreeNode
@@ -385,6 +415,7 @@ export function LocationTree({
             showDescription={showDescription}
             showHidden={showHidden}
             searchQuery={searchQuery}
+            activeTags={activeTags}
           />
         ))}
       </ul>

@@ -12,6 +12,7 @@ import { SessionObserversPanel } from '@/app/components/session/masterView/Sessi
 import { SessionPlayersPanel } from '@/app/components/session/masterView/control/SessionPlayersPanel';
 import { Input } from '@/components/ui/input';
 import { CloseSessionDialog } from '@/app/components/session/masterView/control/CloseSessionDialog';
+import { GameTagPicker } from '@/app/components/common/GameTagPicker';
 import { TableBotPanel } from '@/app/components/session/masterView/control/TableBotPanel';
 
 type CheckedState = boolean | 'indeterminate';
@@ -24,6 +25,7 @@ const DEFAULT_SETTINGS: SessionSettings = {
   edit_scenario: false,
   allow_character_swap: false,
   master_filter_tags: [],
+  session_tags: [],
 };
 
 export function SessionSettingsDialog({
@@ -174,6 +176,20 @@ export function SessionSettingsDialog({
                   </div>
                 </div>
               </label>
+
+              {scenarioId ? (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium text-white">Тег игры</div>
+                  <p className="text-xs text-gray-400">
+                    Его само получит всё, что создадут за столом. Уже созданное не меняется.
+                  </p>
+                  <GameTagPicker
+                    scenarioId={scenarioId}
+                    value={local.session_tags ?? []}
+                    onChange={(session_tags) => setLocal((s) => ({ ...s, session_tags }))}
+                  />
+                </div>
+              ) : null}
 
               <div className="space-y-2">
                 <div className="text-sm font-medium text-white">Фильтр мастера (ep: / party:)</div>

@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import type { StoryBeatOut } from "@/app/services/types2";
 import type { Scene } from "@/app/services/types/session";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useTagOrder } from "@/app/services/hooks/useTagOrder";
 import {
   EntityTagFilterChips,
   collectTagKeysFromItems,
@@ -49,7 +50,7 @@ export function StoryBeatPicker({
     [storyBeats],
   );
 
-  const sorted = useMemo(() => {
+  const matched = useMemo(() => {
     const filtered = storyBeats.filter((b) => {
       if (!entityHasAllTags(b.tags, requiredTags)) return false;
       if (!entityHasAllTags(b.tags, activeTags)) return false;
@@ -63,6 +64,7 @@ export function StoryBeatPicker({
       return (a.order_num ?? 0) - (b.order_num ?? 0);
     });
   }, [storyBeats, scene, search, activeTags, requiredTags]);
+  const { rows: sorted, byTag, setByTag } = useTagOrder(matched, (b) => b.tags);
 
   const groups: Record<number, { label: string; beats: StoryBeatOut[] }> = {
     0: { label: "По локации сцены", beats: [] },
@@ -85,7 +87,13 @@ export function StoryBeatPicker({
           onChange={(e) => setSearch(e.target.value)}
         />
         {tagOptions.length > 0 ? (
-          <EntityTagFilterChips options={tagOptions} value={activeTags} onChange={setActiveTags} />
+          <EntityTagFilterChips
+            options={tagOptions}
+            value={activeTags}
+            onChange={setActiveTags}
+            byTag={byTag}
+            onByTagChange={setByTag}
+          />
         ) : null}
       </div>
 

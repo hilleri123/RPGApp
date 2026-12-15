@@ -230,7 +230,9 @@ async def place_item(
 
 
 def _clone_item(item: models.GameItem) -> models.GameItem:
-    return models.GameItem(
+    from app.services.session_tags import skip_session_tags
+
+    half = models.GameItem(
         id=uuid.uuid4(),
         name=item.name,
         description_for_master=item.description_for_master,
@@ -244,6 +246,9 @@ def _clone_item(item: models.GameItem) -> models.GameItem:
         copied_from=item.copied_from,
         source_entity_id=item.source_entity_id,
     )
+    # Та же вещь, только отделённая от стопки: с другими тегами она бы не слилась обратно.
+    skip_session_tags(half)
+    return half
 
 
 async def move_item(

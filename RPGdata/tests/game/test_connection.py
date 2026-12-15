@@ -84,3 +84,14 @@ async def test_second_tab_gets_the_same(table):
     await tab.close()
     await table.m.act("move_character_to_scene", scene_id=village, character_id=table.hero("Бран"))
     await eventually(lambda: table.a.one("scene", village), what="первая вкладка живёт после закрытия второй")
+
+
+async def test_scene_tabs_keep_their_order(table):
+    """Вкладки сцен у мастера не переставляются после перезагрузки страницы."""
+    for place in ("Пещера", "Деревня", "Лес", "Деревня", "Лес"):
+        await table.open_scene(place)
+    order = [scene["id"] for scene in table.m.all("scene")]
+    for _ in range(3):
+        await table.m.close()
+        table.m = table.seats[0] = await table.gm.sit(table.session_id, "master")
+        assert [scene["id"] for scene in table.m.all("scene")] == order

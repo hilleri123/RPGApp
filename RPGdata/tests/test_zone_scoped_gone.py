@@ -105,7 +105,7 @@ async def test_settings_change_rebuilds_zones(monkeypatch):
     manager = CurrentSessionManager(str(session_id))
 
     async def get_inner():
-        return SimpleNamespace()
+        return SimpleNamespace(settings=scheme.Settings())
 
     async def is_master(_user):
         return True

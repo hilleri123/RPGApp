@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ScenarioScopedApiService, type ScenarioSearchHit } from '@/app/services/api/scenario_scoped';
 import { useScenarioFocusStore } from '@/app/services/stores/scenarioFocus';
+import { useScenarioTagsStore } from '@/app/services/stores/scenarioTags';
+import { EntityTagFilterChips } from '@/app/components/scenarios/dialogs/common/EntityTagFilterChips';
 import { kindOfTags } from '@/app/lib/locationKinds';
 
 export type SearchTargetTab =
@@ -43,6 +45,10 @@ export function ScenarioSearch({
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [types, setTypes] = useState<ScenarioSearchHit['type'][]>([]);
+  const [tags, setTags] = useState<string[]>([]);
+  const pool = useScenarioTagsStore((s) => s.pool);
+  const tagOptions = useMemo(() => pool.map((t) => ({ key: t.key, label: t.label })), [pool]);
+  const asked = Boolean(q.trim()) || tags.length > 0;
   const [hits, setHits] = useState<ScenarioSearchHit[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +72,7 @@ export function ScenarioSearch({
     if (!open) {
       setQ('');
       setTypes([]);
+      setTags([]);
       setHits([]);
       setError(null);
     }
@@ -73,7 +80,7 @@ export function ScenarioSearch({
 
   useEffect(() => {
     if (!open) return;
-    if (!q.trim()) {
+    if (!asked) {
       setHits([]);
       return;
     }
@@ -82,7 +89,7 @@ export function ScenarioSearch({
       setLoading(true);
       setError(null);
       try {
-        const rows = await api.searchEntities({ q, types, limit: 60 });
+        const rows = await api.searchEntities({ q, types, tags, limit: tags.length ? 200 : 60 });
         if (id === seq.current) setHits(rows);
       } catch (e: any) {
         if (id === seq.current) {
@@ -94,7 +101,7 @@ export function ScenarioSearch({
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [open, q, types, api]);
+  }, [open, q, types, tags, asked, api]);
 
   const pick = useCallback(
     (hit: ScenarioSearchHit) => {
@@ -156,6 +163,8 @@ export function ScenarioSearch({
             })}
           </div>
 
+          <EntityTagFilterChips options={tagOptions} value={tags} onChange={setTags} size="sm" />
+
           {error ? <div className="text-sm text-red-400">{error}</div> : null}
 
           <div className="max-h-96 space-y-1 overflow-y-auto rounded-md border border-gray-700 p-1">
@@ -163,8 +172,8 @@ export function ScenarioSearch({
               <div className="flex items-center gap-2 p-3 text-sm text-gray-400">
                 <Loader2 className="h-4 w-4 animate-spin" /> Поиск…
               </div>
-            ) : !q.trim() ? (
-              <div className="p-3 text-sm text-gray-500">Начните вводить запрос</div>
+            ) : !asked ? (
+              <div className="p-3 text-sm text-gray-500">Начните вводить запрос или выберите тег</div>
             ) : hits.length === 0 ? (
               <div className="p-3 text-sm text-gray-400">Ничего не найдено</div>
             ) : (

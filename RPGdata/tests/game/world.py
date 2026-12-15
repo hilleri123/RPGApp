@@ -136,7 +136,7 @@ class Table:
             await add_extras(self.gm, self.prep)
         return self
 
-    async def start(self, *, launched_id: str | None = None) -> "Table":
+    async def start(self, *, launched_id: str | None = None, tags: list[str] | None = None) -> "Table":
         lobby = await self.gm.post("/lobby", {"name": "Вечер", "max_players": 4})
         self.lobby_id = lobby["id"]
         gm = await self.gm.lobby(self.lobby_id, "master")
@@ -147,6 +147,11 @@ class Table:
         else:
             await gm.send("select_scenario", scenario_id=self.prep.id)
         await eventually(lambda: gm.state.get("scenario"), what="сценарий выбран")
+        self.suggested_tags = list(gm.state["session_tags"])
+        if tags is not None:
+            await gm.send("select_tags", tags=tags)
+            wanted = [t for t in tags if t != "чужой"]
+            await eventually(lambda: gm.state["session_tags"] == wanted, what="тег игры выбран")
 
         sockets: list[LobbySocket] = [gm]
         for person, hero in ((self.p1, "Бран"), (self.p2, "Искра")):

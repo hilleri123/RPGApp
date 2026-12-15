@@ -112,6 +112,7 @@ def _convert_character(ch: models.PlayerCharacter) -> dict:
         "name": ch.name,
         "short_desc": ch.short_desc,
         "story": ch.story,
+        "tags": ch.tags or [],
         "data": ch.data or {},
         "icon_url": ch.icon_url,
         "img_url": ch.img_url,

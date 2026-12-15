@@ -8,6 +8,7 @@ import { ConfirmAlertDialog } from '@/app/components/common/ConfirmAlertDialog';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { useScenarioFocusStore } from '@/app/services/stores/scenarioFocus';
+import { useTagOrder } from '@/app/services/hooks/useTagOrder';
 import {
   EntityTagFilterChips,
   collectTagKeysFromItems,
@@ -164,7 +165,7 @@ export function ScenarioEntityListShell<T extends { id: string }>(props: Scenari
     }
   }, [deleteTarget, onDelete, refetch]);
 
-  const filteredItems = useMemo(() => {
+  const matchedItems = useMemo(() => {
     const q = nameFilter.trim().toLowerCase();
     return items.filter((it) => {
       if (!entityHasAllTags(resolveTags(it), activeTags)) return false;
@@ -172,13 +173,14 @@ export function ScenarioEntityListShell<T extends { id: string }>(props: Scenari
       return ((it as any)?.name ?? '').toLowerCase().includes(q);
     });
   }, [items, nameFilter, activeTags, resolveTags]);
+  const { rows: filteredItems, byTag, setByTag } = useTagOrder(matchedItems, resolveTags);
 
   const grid = useMemo(() => {
     let previousGroup: string | null = null;
     return (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredItems.map((it) => {
-          const group = itemGroup?.(it) ?? null;
+          const group = byTag ? null : (itemGroup?.(it) ?? null);
           const showGroup = Boolean(group) && group !== previousGroup;
           if (group) previousGroup = group;
           return (
@@ -197,7 +199,7 @@ export function ScenarioEntityListShell<T extends { id: string }>(props: Scenari
         })}
       </div>
     );
-  }, [filteredItems, renderCard, onDelete, canDelete, openDialog, readOnly, itemGroup]);
+  }, [filteredItems, renderCard, onDelete, canDelete, openDialog, readOnly, itemGroup, byTag]);
 
   if (loading) return <div className="text-center py-8"><Loader2 className="animate-spin" /></div>;
 
@@ -270,7 +272,7 @@ export function ScenarioEntityListShell<T extends { id: string }>(props: Scenari
       </div>
 
       {tagOptions.length > 0 ? (
-        <EntityTagFilterChips options={tagOptions} value={activeTags} onChange={setActiveTags} size="sm" />
+        <EntityTagFilterChips options={tagOptions} value={activeTags} onChange={setActiveTags} size="sm" byTag={byTag} onByTagChange={setByTag} />
       ) : null}
 
       {error ? <div className="text-red-500 text-sm">{error}</div> : null}

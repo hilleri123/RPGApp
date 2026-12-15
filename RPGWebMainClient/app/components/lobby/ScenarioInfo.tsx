@@ -23,6 +23,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useLobbyWebSocket } from '@/app/services/hooks/useLobbyWebSocket';
 import { PLAY_TERMS } from '@/app/services/types/playTerms';
+import { GameTagPicker } from '@/app/components/common/GameTagPicker';
 import { toast } from 'sonner';
 
 
@@ -38,6 +39,7 @@ export const ScenarioInfo = ({ lobbyId }: ScenarioInfoProps) => {
     masterSelectLaunchedScenario,
     masterSelectCampaign,
     masterSelectParty,
+    masterSelectTags,
   } = useLobbyWebSocket(lobbyId);
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [launchedScenarios, setLaunchedScenarios] = useState<LaunchedScenario[]>([]);
@@ -154,6 +156,21 @@ export const ScenarioInfo = ({ lobbyId }: ScenarioInfoProps) => {
                     {p.name}
                   </Button>
                 ))}
+              </div>
+            ) : null}
+            {isMaster ? (
+              <div className="rounded-md border border-gray-700 bg-gray-900/40 p-3 space-y-2">
+                <div>
+                  <div className="text-sm font-medium text-white">Тег игры</div>
+                  <p className="text-xs text-gray-400">
+                    Его само получит всё, что создадут за игру: потом это легко найти.
+                  </p>
+                </div>
+                <GameTagPicker
+                  scenarioId={String(lobby.scenario.id)}
+                  value={lobby.session_tags ?? []}
+                  onChange={masterSelectTags}
+                />
               </div>
             ) : null}
             {selectedHasActiveApproach && selectedLaunched?.active_approach_session_id ? (

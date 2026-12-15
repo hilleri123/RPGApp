@@ -12,6 +12,7 @@ import {
   canEditScenarioMeta,
 } from '@/app/lib/scenarioPermissions';
 import type { RoleAccess } from '@/app/services/types/access_groups';
+import { useLoadScenarioTags } from '@/app/services/stores/scenarioTags';
 import { preloadScenarioPluginSchemas } from '@/app/services/preloadScenarioPluginSchemas';
 
 export type TabKey =
@@ -65,6 +66,8 @@ export function ScenarioProvider({
     notes: 0, counters: 0, template_npcs: 0, template_characters: 0,
     template_items: 0, todos: 0, settings: 0, fronts: 0, wiki: 0,
   });
+
+  useLoadScenarioTags(scenarioId);
 
   // Один экземпляр scoped-клиента на весь провайдер
   const scopedApi = useMemo(

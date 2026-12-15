@@ -34,6 +34,8 @@ export interface LobbyBase {
   scenario?: Scenario;
   launched_scenario_id?: string | null;
   party_id?: string | null;
+  /** Теги, которые получит всё созданное за игру. */
+  session_tags?: string[];
   campaign_id?: string | null;
   characters?: PlayerCharacter[];
   /** Лобби создаётся закрытым: мастер открывает его всем или приглашает поимённо. */
@@ -106,6 +108,11 @@ export interface MasterSelectLaunchedScenarioAction extends MasterActionBase {
 export interface MasterSelectPartyAction extends MasterActionBase {
   msg_type: 'select_party';
   party_id: string;
+}
+
+export interface MasterSelectTagsAction extends MasterActionBase {
+  msg_type: 'select_tags';
+  tags: string[];
 }
 
 export interface MasterKickPlayer extends MasterActionBase {
@@ -206,6 +213,7 @@ export type LobbyAction =
   | MasterSelectScenarioAction
   | MasterSelectLaunchedScenarioAction
   | MasterSelectPartyAction
+  | MasterSelectTagsAction
   | MasterSelectCampaignAction
   | MasterKickPlayer
   | MasterDeselectPlayerCharacter

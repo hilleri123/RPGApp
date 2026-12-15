@@ -599,7 +599,7 @@ class CurrentSessionManager(
         access_map: dict[tuple[str, UUID], SeenDataAccess],
     ) -> Any:
         if full_data:
-            return ch.model_dump(mode="json") if hasattr(ch, "model_dump") else ch
+            return {**ch.model_dump(mode="json"), "tags": []} if hasattr(ch, "model_dump") else ch
         return self._strip_entity_data_for_player(ch, "player_character", access_map)
 
     def _enrich_player_record(

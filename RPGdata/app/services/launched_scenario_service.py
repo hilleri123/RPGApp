@@ -314,6 +314,7 @@ async def _init_launched_redis(
         launched_scenario_id=launched.id,
         approach_session_id=approach.id,
         party_id=approach.party_id,
+        settings=scheme.Settings(session_tags=approach.default_tags or []),
     )
     await redis_client.json().set(key, Path.root_path(), runtime.model_dump(mode="json"))
 
@@ -336,6 +337,7 @@ async def _resume_launched_redis(
     runtime.approach_session_id = approach.id
     runtime.party_id = approach.party_id
     runtime.name = approach.name
+    runtime.settings.session_tags = approach.default_tags or []
     runtime.created_at = approach.created_at
     runtime.master = scheme.User.model_validate(approach.master)
     runtime.players = [
@@ -389,6 +391,7 @@ async def start_approach(
         campaign_id=campaign_id,
         campaign_step_index=campaign_step_index,
         prior_session_id=prior_session_id,
+        default_tags=list(getattr(lobby, "session_tags", None) or []),
     )
     db.add(gs)
     await db.flush()
@@ -503,6 +506,7 @@ async def launch_and_start_approach(
         campaign_id=campaign_id,
         campaign_step_index=campaign_step_index,
         prior_session_id=prior_session_id,
+        default_tags=list(getattr(lobby, "session_tags", None) or []),
     )
     db.add(gs)
     await db.flush()

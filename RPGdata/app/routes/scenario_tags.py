@@ -15,6 +15,7 @@ from app.infrastructure.database import get_async_session as get_db
 from app.routes._helpers import get_scenario_edit, get_scenario_or_404, notify_active_sessions_for_scenario
 from app.services import front_service as svc
 from app.services.character_membership import scope_clause
+from app.services.session_tags import replace_tag_key
 
 router = APIRouter(prefix="/scenarios/{scenario_id}/tags", tags=["scenario-tags"])
 
@@ -143,6 +144,7 @@ async def update_tag(
                 raise HTTPException(status_code=400, detail="Tag key already exists")
             old_key = tag.key
             tag.key = new_key
+            await replace_tag_key(db, scenario.id, old_key, new_key)
             # rewrite entity tags referencing old key
             for model in (models.NPC, models.GameItem, models.PlayerCharacter, models.Location, models.StoryBeat, models.Note, models.Counter, models.Obstacle):
                 rows = (
@@ -179,6 +181,7 @@ async def delete_tag(
 
     key = tag.key
     await db.delete(tag)
+    await replace_tag_key(db, scenario.id, key, None)
     # strip from entities
     for model in (models.NPC, models.GameItem, models.PlayerCharacter, models.Location, models.StoryBeat, models.Note, models.Counter, models.Obstacle):
         rows = (
