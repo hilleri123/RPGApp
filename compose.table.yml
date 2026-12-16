@@ -9,14 +9,15 @@ services:
     cpus: 1
     # Боты выходят из комнат и дописывают запись.
     stop_grace_period: 30s
+    # Сеть хозяина: ядро приходит сюда туннелем на 127.0.0.1, из своей сети контейнер его не увидит.
+    # Наружу порт не смотрит: к нему ведёт тот же туннель, а после переезда на поддомен — здешний nginx.
+    network_mode: host
     environment:
-      CORE_URL: ${SITE_URL:?адрес сайта, например https://testapp-shurik.dev}/api
-      SITE_URL: ${SITE_URL}
+      TABLE_ADDR: 127.0.0.1:8092
+      CORE_URL: ${CORE_URL:-http://127.0.0.1:8093}
+      SITE_URL: ${SITE_URL:?адрес сайта, например https://testapp-shurik.dev}
       TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:?тот же, что в .env прода}
       TZ: Europe/Moscow
-    # Наружу порт не смотрит: к нему приходит туннель с прода, а после переезда на поддомен — здешний nginx.
-    ports:
-      - "127.0.0.1:8092:8092"
     volumes:
       - data:/data
     healthcheck:
