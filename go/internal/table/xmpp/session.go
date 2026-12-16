@@ -15,8 +15,8 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"table-bridge/internal/discover"
-	"table-bridge/internal/jingle"
+	"rpg/internal/table/discover"
+	"rpg/internal/table/jingle"
 )
 
 type Event struct {

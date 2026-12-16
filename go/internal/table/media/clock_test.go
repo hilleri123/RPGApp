@@ -11,7 +11,7 @@ import (
 
 	"github.com/pion/webrtc/v4/pkg/media"
 
-	"table-bridge/internal/api"
+	"rpg/internal/table/api"
 )
 
 type tapeRecorder struct {

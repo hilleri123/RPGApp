@@ -258,7 +258,8 @@ services:
     mem_limit: 256m
     cpus: 0.5
     build:
-      context: ./table-bridge
+      context: ./go
+      target: table
     image: rpgzona/table-bridge:latest
     restart: unless-stopped
     environment:

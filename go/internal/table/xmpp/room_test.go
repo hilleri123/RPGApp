@@ -10,7 +10,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"table-bridge/internal/discover"
+	"rpg/internal/table/discover"
 )
 
 // fakeRoom answers every presence the way Prosody does: the bot's own presence comes back

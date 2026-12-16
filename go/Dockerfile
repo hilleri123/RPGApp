@@ -15,3 +15,14 @@ COPY --from=build /out/auth /auth
 # Пустая папка с нужным владельцем: том для ключа наследует его при первом запуске.
 COPY --from=build --chown=65532:65532 /keys /keys
 ENTRYPOINT ["/auth"]
+
+# Ретранслятор звука для российского сервера.
+FROM gcr.io/distroless/static-debian12:nonroot AS relay
+COPY --from=build /out/table-relay /table-relay
+ENTRYPOINT ["/table-relay"]
+
+# Стол в Переговорке. ffmpeg превращает музыку сессии в звук комнаты.
+FROM debian:bookworm-slim AS table
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/table /usr/local/bin/table
+ENTRYPOINT ["table"]

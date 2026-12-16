@@ -3,7 +3,7 @@ package media
 import (
 	"time"
 
-	"table-bridge/internal/api"
+	"rpg/internal/table/api"
 )
 
 // OpenCue is the song the room is hearing right now.

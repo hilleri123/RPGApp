@@ -217,7 +217,8 @@ services:
     mem_limit: 256m
     cpus: 0.5
     build:
-      context: ./table-bridge
+      context: ./go
+      target: table
     restart: unless-stopped
     environment:
       TABLE_API_URL: http://app:8000

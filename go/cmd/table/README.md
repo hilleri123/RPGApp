@@ -1,4 +1,4 @@
-# table-bridge
+# table
 
 Бот «Стол»: входит в комнату Переговорки, пишет речь и играет музыку сессии.
 
@@ -14,7 +14,7 @@
 Ретранслятор слушает только 127.0.0.1 и пускает только на публичные адреса:
 
 ```bash
-docker build --target relay -t table-relay .
+docker build --target relay -t table-relay go
 docker run -d --name table-relay --restart unless-stopped --network host --memory 64m \
   -e TABLE_RELAY_IP=<адрес этого сервера> -e TABLE_RELAY_PASSWORD=<пароль> table-relay
 ```

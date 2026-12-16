@@ -68,7 +68,8 @@ func New(dir string, send Sender) (*Spool, error) {
 
 // NewFile returns a path to record a chunk into. It is not sent until Enqueue.
 func (s *Spool) NewFile() (string, error) {
-	file, err := os.CreateTemp(s.Dir, time.Now().UTC().Format("20060102T150405")+"-*"+partSuffix)
+	// Chunks are sent in name order, so the name must tell apart two made in the same second.
+	file, err := os.CreateTemp(s.Dir, time.Now().UTC().Format("20060102T150405.000000000")+"-*"+partSuffix)
 	if err != nil {
 		return "", err
 	}

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"table-bridge/internal/api"
+	"rpg/internal/table/api"
 )
 
 func TestCueRemembersThePlayedSlice(t *testing.T) {

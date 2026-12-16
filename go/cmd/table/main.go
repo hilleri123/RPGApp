@@ -12,12 +12,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"table-bridge/internal/api"
-	"table-bridge/internal/discover"
-	"table-bridge/internal/jingle"
-	"table-bridge/internal/media"
-	"table-bridge/internal/spool"
-	"table-bridge/internal/xmpp"
+	"rpg/internal/table/api"
+	"rpg/internal/table/discover"
+	"rpg/internal/table/jingle"
+	"rpg/internal/table/media"
+	"rpg/internal/table/spool"
+	"rpg/internal/table/xmpp"
 )
 
 type seat struct {

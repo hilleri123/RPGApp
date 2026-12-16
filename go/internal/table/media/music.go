@@ -15,7 +15,7 @@ import (
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 
-	"table-bridge/internal/api"
+	"rpg/internal/table/api"
 )
 
 // frame is the length of one Opus packet; ffmpeg is told to make them all this long.

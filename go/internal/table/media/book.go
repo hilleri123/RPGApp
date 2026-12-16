@@ -3,7 +3,7 @@ package media
 import (
 	"sync"
 
-	"table-bridge/internal/jingle"
+	"rpg/internal/table/jingle"
 )
 
 // Book remembers which SSRC belongs to which person. Jitsi sends that later, in source-add.

@@ -19,8 +19,8 @@ import (
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media/oggwriter"
 
-	"table-bridge/internal/api"
-	"table-bridge/internal/jingle"
+	"rpg/internal/table/api"
+	"rpg/internal/table/jingle"
 )
 
 var silence = []byte{0xf8, 0xff, 0xfe}
