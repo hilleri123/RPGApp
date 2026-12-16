@@ -155,7 +155,8 @@ async def release_segment(db: AsyncSession, segment_id: UUID) -> None:
 
 async def _settle_table(db: AsyncSession, segment: models.TableSegment) -> None:
     table = await db.get(models.TableSession, segment.table_session_id)
-    if table is None or table.left_at is None:
+    # Пока запись едет, заход закрывает только сервис стола: распознанного сейчас может быть ещё не всё.
+    if table is None or table.status != "transcribing":
         return
     await db.flush()
     pending = (await db.execute(

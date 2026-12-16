@@ -34,7 +34,7 @@ async def state_of(bridge, label: str, *, music: bool = False, url: str = ROOM) 
 
 def run_of(table, *people: dict, status: str = "live", waiting: int = 0, **more) -> dict:
     return {"label": f"session:{table.session_id}", "room_url": ROOM, "status": status, "created_at": START,
-            "joined_at": START, "segments_waiting": waiting, "participants": list(people), **more}
+            "joined_at": START, "left_at": END if status == "ready" else None, "segments_waiting": waiting, "participants": list(people), **more}
 
 
 def person(name: str, bind: str = "") -> dict:
@@ -165,6 +165,7 @@ async def test_finished_game_waits_for_the_tail_of_the_recording(bridge, table):
     from test_ai_worker import database
 
     from app import models
+    from app.services.ai_jobs import store_phrases
     from app.services.game_report import speech_pending
 
     async def pending() -> bool:
@@ -177,15 +178,24 @@ async def test_finished_game_waits_for_the_tail_of_the_recording(bridge, table):
     assert await pending(), "бот ещё не сдал запись"
     await put_run(bridge, run_id, run_of(table, master, status="ready", waiting=1))
     assert await pending()
+
+    async def recognise() -> None:
+        async with database() as db:
+            for row in (await db.execute(select(models.TableSegment).where(
+                    models.TableSegment.table_session_id == uuid.UUID(run_id)))).scalars().all():
+                if row.status == "pending":
+                    row.status = "transcribing"
+                    await db.commit()
+                    await store_phrases(db, row.id, [], "тест")
+
     await put_segment(bridge, run_id, master["id"], b"OggS1")
+    await put_run(bridge, run_id, run_of(table, master, status="ready", waiting=1))
+    await recognise()
+    assert await pending(), "распознано всё, что приехало, но хвост ещё в пути"
+    await put_segment(bridge, run_id, master["id"], b"OggS2")
     await put_run(bridge, run_id, run_of(table, master, status="ready"))
     assert await pending(), "речь ещё не распознана"
-    async with database() as db:
-        for row in (await db.execute(select(models.TableSegment).where(
-                models.TableSegment.table_session_id == uuid.UUID(run_id)))).scalars():
-            row.status = "ready"
-        await db.commit()
-    await put_run(bridge, run_id, run_of(table, master, status="ready"))
+    await recognise()
     assert not await pending()
 
 
