@@ -35,6 +35,7 @@ from .fronts import router as fronts_router
 from .flaticon import router as flaticon_router
 from .containers import router as containers_router
 from .wallets import router as wallets_router
+from .api_tokens import router as api_tokens_router
 
 
 routers = [
@@ -70,6 +71,7 @@ routers = [
     scenario_tags_router,
     fronts_router,
     flaticon_router,
+    api_tokens_router,
 ] + scenarios_routers + access_groups_routers + image_routers + template_routers
 
 # Комментарии тестировщика — только на деве, на проде ручки нет.

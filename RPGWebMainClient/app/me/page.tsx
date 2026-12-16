@@ -17,6 +17,7 @@ import { CampaignProfile } from '@/app/services/types/sessionDispatch';
 import { LaunchedScenario } from '@/app/services/types/launchedScenario';
 import { SessionHistoryList } from '@/app/components/profile/SessionHistoryList';
 import { MasterPendingBadge } from '@/app/components/applications/MasterPendingBadge';
+import { ApiTokensPanel } from '@/app/components/profile/ApiTokensPanel';
 import Link from 'next/link';
 import { RequireAuth } from '@/app/components/auth/RequireAuth';
 
@@ -245,6 +246,8 @@ function MePageContent() {
             </Link>
           </div>
         )}
+
+        {(user.can_be_master || user.is_admin) && <ApiTokensPanel />}
 
         <div className="mb-8">
           <h3 className="font-bold mb-2">Запущенные сценарии</h3>

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ScenarioScopedApiService, type ScenarioSearchHit } from '@/app/services/api/scenario_scoped';
-import { useScenarioFocusStore } from '@/app/services/stores/scenarioFocus';
+import { focusScenarioEntity } from '@/app/services/stores/scenarioFocus';
 import { useScenarioTagsStore } from '@/app/services/stores/scenarioTags';
 import { EntityTagFilterChips } from '@/app/components/scenarios/dialogs/common/EntityTagFilterChips';
 import { kindOfTags } from '@/app/lib/locationKinds';
@@ -53,7 +53,6 @@ export function ScenarioSearch({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
-  const setFocusTarget = useScenarioFocusStore((s) => s.setTarget);
 
   const api = useMemo(() => new ScenarioScopedApiService(scenarioId), [scenarioId]);
 
@@ -105,16 +104,11 @@ export function ScenarioSearch({
 
   const pick = useCallback(
     (hit: ScenarioSearchHit) => {
-      const meta = TYPE_META[hit.type];
       setOpen(false);
-      setFocusTarget({ id: hit.id });
-      onNavigate(meta.tab);
-      // Цель, которую никто не подхватил (элемент удалён), не должна всплыть позже.
-      window.setTimeout(() => {
-        if (useScenarioFocusStore.getState().target?.id === hit.id) setFocusTarget(null);
-      }, 4000);
+      focusScenarioEntity(hit.id);
+      onNavigate(TYPE_META[hit.type].tab);
     },
-    [onNavigate, setFocusTarget],
+    [onNavigate],
   );
 
   const toggleType = (t: ScenarioSearchHit['type']) =>

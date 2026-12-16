@@ -553,6 +553,12 @@ export class ScenarioScopedApiService extends BaseApiClient {
     return this.patch<ScenarioTodo>(this.p(`/todos/${id}`), data);
   }
 
+  async attachTodoScreenshot(id: string, picture: Blob): Promise<ScenarioTodo> {
+    const form = new FormData();
+    form.append('file', picture, 'screenshot.png');
+    return this.postMultipart<ScenarioTodo>(this.p(`/todos/${id}/screenshot`), form);
+  }
+
   async toggleTodoDone(id: string): Promise<ScenarioTodo> {
     return this.post<ScenarioTodo>(this.p(`/todos/${id}/done`), {});
   }

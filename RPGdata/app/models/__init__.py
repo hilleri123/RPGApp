@@ -20,6 +20,7 @@ from .visibility import VisibilityMember
 from .session_object import SessionActionRow, SessionAudioQueueRow, SessionLogRow, SessionSceneRow
 from .prepared_seed import PreparedRollSeed
 from .flaticon_credit import FlaticonCredit
+from .api_token import ApiChange, ApiToken
 
 from .entity_pack import *
 from .name_pack import *

@@ -14,3 +14,12 @@ export const useScenarioFocusStore = create<{
   target: null,
   setTarget: (target) => set({ target }),
 }));
+
+/** Цель, которую никто не подхватил (элемент удалён), не должна всплыть позже. */
+export function focusScenarioEntity(id: string) {
+  const { setTarget } = useScenarioFocusStore.getState();
+  setTarget({ id });
+  window.setTimeout(() => {
+    if (useScenarioFocusStore.getState().target?.id === id) setTarget(null);
+  }, 4000);
+}

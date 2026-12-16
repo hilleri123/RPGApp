@@ -37,6 +37,8 @@ const nextConfig = {
   async rewrites() {
     return [
       { source: '/api/:path*', destination: 'http://app:8000/api/:path*' },
+      // Инструменты для ИИ: сервис go/cmd/mcp.
+      { source: '/mcp', destination: 'http://mcp:8090/mcp' },
     ]
   },
 

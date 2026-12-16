@@ -38,6 +38,7 @@ class SessionTODOManager(SessionDataManager):
                 note=note,
                 priority=TodoPriority(priority),
                 is_done=False,
+                author_id=user.id,
             )
             db.add(db_obj)
             await db.commit()
@@ -65,6 +66,7 @@ class SessionTODOManager(SessionDataManager):
                 return False, []
             obj.is_done = done
             obj.done_at = done_at
+            obj.done_by = user.full_name if done else None
             await db.commit()
 
         await self.invalidate_entity_cache()
@@ -91,8 +93,10 @@ class SessionTODOManager(SessionDataManager):
             db_update = dict(update)
             if db_update.get("is_done") is True and not obj.is_done:
                 db_update["done_at"] = datetime.now(timezone.utc)
+                db_update["done_by"] = user.full_name
             elif db_update.get("is_done") is False:
                 db_update["done_at"] = None
+                db_update["done_by"] = None
             for k, v in db_update.items():
                 setattr(obj, k, v)
             await db.commit()

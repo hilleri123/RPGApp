@@ -184,7 +184,7 @@ export default function ScenarioPage() {
 
             <TabsTrigger value="todos" className="relative">
               <ListTodo className="w-4 h-4 mr-1" />
-              Todo
+              Комментарии
               {tabCounts.todos > 0 && (
                 <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-yellow-500/20 text-yellow-400 text-[10px] font-medium px-1.5 min-w-[18px]">
                   {tabCounts.todos}
@@ -260,7 +260,7 @@ export default function ScenarioPage() {
           </TabsContent>
 
           <TabsContent value="todos">
-            <TodoTab />
+            <TodoTab onNavigate={setActiveTab} />
           </TabsContent>
 
           <TabsContent value="settings">

@@ -92,7 +92,7 @@ function TodoPopoverInner({
   const trigger = (
     <button
       className="relative flex items-center justify-center w-7 h-7 rounded-md hover:bg-white/5 transition-colors group"
-      title="Задачи"
+      title="Комментарии"
     >
       <ListTodo className={`w-4 h-4 transition-colors ${
         topPriority ? PRIORITY_COLOR[topPriority] : 'text-gray-600 group-hover:text-gray-400'
@@ -124,7 +124,7 @@ function TodoPopoverInner({
         {/* Шапка */}
         <div className="flex items-center justify-between px-3 py-2 border-b border-white/10">
           <span className="text-xs font-semibold text-gray-300">
-            Задачи
+            Комментарии
             {openTodos.length > 0 && (
               <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full bg-white/10 text-gray-400">
                 {openTodos.length} открыто
@@ -152,7 +152,7 @@ function TodoPopoverInner({
           )}
 
           {entityTodos.length === 0 && (
-            <div className="px-3 py-4 text-center text-xs text-gray-600">Нет задач</div>
+            <div className="px-3 py-4 text-center text-xs text-gray-600">Комментариев нет</div>
           )}
         </div>
 
@@ -162,7 +162,7 @@ function TodoPopoverInner({
             value={newText}
             onChange={(e) => setNewText(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void handleCreate(); }}
-            placeholder="Новая задача..."
+            placeholder="Что здесь сделать…"
             className="w-full text-xs bg-white/5 border border-white/10 rounded-md px-2 py-1.5 text-gray-200 placeholder-gray-600 outline-none focus:border-white/20"
           />
           <div className="flex gap-1.5">
@@ -224,6 +224,7 @@ function TodoRow({
         todo.is_done ? 'line-through text-gray-600' : 'text-gray-300'
       }`}>
         {todo.text}
+        {todo.answer && <span className="block text-emerald-400/80">{todo.answer}</span>}
       </span>
 
       {/* Удалить */}

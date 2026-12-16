@@ -174,6 +174,21 @@ services:
       app:
         condition: service_started
 
+  mcp:
+    # Инструменты для ИИ: адрес /mcp на сайте, вход по токену мастера.
+    mem_limit: 64m
+    cpus: 0.5
+    build:
+      context: ./go
+      target: mcp
+    restart: unless-stopped
+    environment:
+      MASTER_API_URL: http://app:8000/api/v1
+      TZ: Europe/Moscow
+    depends_on:
+      app:
+        condition: service_started
+
   game-report:
     # PDF с итогами игры: XeLaTeX, по одному отчёту за раз.
     mem_limit: 512m

@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { useScenario } from '@/app/components/scenarios/ScenarioContext';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { CheckSquare, Square, Trash2, Plus, ChevronDown } from 'lucide-react';
-import type { ScenarioTodo, TodoCreate, TodoElementType, TodoPriority } from '@/app/services/types2';
+import { CheckSquare, Square, Trash2, Plus, ChevronDown, Undo2 } from 'lucide-react';
+import type { ScenarioTodo, TodoCreate, TodoElementType, TodoLink, TodoPriority } from '@/app/services/types2';
+import { focusScenarioEntity } from '@/app/services/stores/scenarioFocus';
 
 const PRIORITY_LABEL: Record<TodoPriority, string> = {
   high:   '🔴 Высокий',
@@ -29,7 +30,74 @@ const ELEMENT_TYPE_LABEL: Record<TodoElementType, string> = {
   other:          'Другое',
 };
 
-function TodoItem({ todo, readOnly }: { todo: ScenarioTodo; readOnly: boolean }) {
+type LinkTab = Exclude<TodoLink['kind'], 'expositions'>;
+type Navigate = (tab: LinkTab) => void;
+
+/** Готовое по комментарию: ответ исполнителя и кнопки, открывающие объекты. */
+function TodoResult({ todo, onNavigate }: { todo: ScenarioTodo; onNavigate: Navigate }) {
+  if (!todo.answer && !todo.links.length) return null;
+  const openLink = (link: TodoLink) => {
+    // Заготовка сцены правится в карточке своей локации.
+    focusScenarioEntity(link.kind === 'expositions' ? link.location_id ?? link.id : link.id);
+    onNavigate(link.kind === 'expositions' ? 'locations' : link.kind);
+  };
+  return (
+    <div className="mt-1.5 border-l-2 border-emerald-600/60 pl-2 text-sm text-gray-200">
+      {todo.answer && <div className="whitespace-pre-wrap">{todo.answer}</div>}
+      {todo.links.length > 0 && (
+        <div className="mt-1 flex flex-wrap gap-1.5">
+          {todo.links.map((link) => (
+            <button
+              key={`${link.kind}:${link.id}`}
+              type="button"
+              onClick={() => openLink(link)}
+              className="rounded border border-emerald-700/60 px-1.5 py-0.5 text-xs text-emerald-300 hover:bg-emerald-900/40"
+            >
+              {link.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Вернуть в работу: можно сразу написать, что не так. */
+function ReturnToWork({ todo }: { todo: ScenarioTodo }) {
+  const { patchTodo } = useScenario();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async () => {
+    try {
+      await patchTodo(todo.id, { is_done: false, ...(note.trim() ? { note: note.trim() } : {}) });
+    } catch (e: any) {
+      setError(e?.message ?? 'Не получилось');
+    }
+  };
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-1.5 flex items-center gap-1 text-xs text-amber-400 hover:text-amber-300">
+        <Undo2 className="w-3 h-3" /> Вернуть в работу
+      </button>
+    );
+  }
+  return (
+    <div className="mt-1.5 space-y-1.5">
+      <Textarea autoFocus rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Что поправить (необязательно)"
+        className="text-sm bg-transparent border-white/20 resize-none min-h-0" />
+      {error && <div className="text-xs text-red-400">{error}</div>}
+      <div className="flex gap-2">
+        <Button size="sm" className="h-7 text-xs" onClick={() => void send()}>Вернуть</Button>
+        <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setOpen(false)}>Отмена</Button>
+      </div>
+    </div>
+  );
+}
+
+function TodoItem({ todo, readOnly, onNavigate }: { todo: ScenarioTodo; readOnly: boolean; onNavigate: Navigate }) {
   const { toggleTodoDone, deleteTodo, patchTodo } = useScenario();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(todo.text);
@@ -42,7 +110,7 @@ function TodoItem({ todo, readOnly }: { todo: ScenarioTodo; readOnly: boolean })
   return (
     <div className={`flex items-start gap-2 p-2 rounded-lg border transition-colors ${
       todo.is_done
-        ? 'border-white/5 bg-white/2 opacity-50'
+        ? 'border-white/5 bg-white/2'
         : 'border-white/10 bg-white/5'
     }`}>
       <button
@@ -85,10 +153,16 @@ function TodoItem({ todo, readOnly }: { todo: ScenarioTodo; readOnly: boolean })
           <span className="text-[10px] text-gray-600">
             {PRIORITY_LABEL[todo.priority]}
           </span>
-          {todo.note && (
-            <span className="text-[10px] text-gray-500 italic truncate max-w-[200px]">{todo.note}</span>
+          {todo.is_done && todo.done_by && <span className="text-[10px] text-gray-500">Закрыто: {todo.done_by}</span>}
+          {todo.screenshot_url && (
+            <a href={todo.screenshot_url} target="_blank" rel="noreferrer" className="text-[10px] text-sky-400 hover:underline">
+              Снимок экрана
+            </a>
           )}
         </div>
+        {todo.note && <div className="mt-1 whitespace-pre-wrap text-xs text-gray-400 italic">{todo.note}</div>}
+        <TodoResult todo={todo} onNavigate={onNavigate} />
+        {todo.is_done && !readOnly && <ReturnToWork todo={todo} />}
       </div>
 
       {!readOnly ? (
@@ -179,8 +253,8 @@ function AddTodoForm({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function TodoTab() {
-  const { todos, todosLoading, canEditEntities } = useScenario();
+export function TodoTab({ onNavigate }: { onNavigate: Navigate }) {
+  const { todos, todosLoading, reloadTodos, canEditEntities } = useScenario();
   const readOnly = !canEditEntities;
   const [addOpen, setAddOpen] = useState(false);
   const [showDone, setShowDone] = useState(false);
@@ -188,7 +262,15 @@ export function TodoTab() {
   const pending = useMemo(() => todos.filter((t) => !t.is_done), [todos]);
   const done    = useMemo(() => todos.filter((t) => t.is_done), [todos]);
 
-  if (todosLoading) {
+  // Комментарии закрывает и ИИ по токену, страница об этом не узнаёт сама.
+  useEffect(() => {
+    void reloadTodos();
+    const onFocus = () => void reloadTodos();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [reloadTodos]);
+
+  if (todosLoading && !todos.length) {
     return <div className="text-gray-500 text-sm p-4">Загрузка...</div>;
   }
 
@@ -196,7 +278,7 @@ export function TodoTab() {
     <div className="space-y-3 max-w-2xl">
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold text-white">
-          Todo
+          Комментарии
           {pending.length > 0 && (
             <span className="ml-2 text-xs px-1.5 py-0.5 rounded-full bg-white/10 text-gray-400">
               {pending.length}
@@ -220,12 +302,12 @@ export function TodoTab() {
 
       {pending.length === 0 && !addOpen && (
         <div className="text-gray-600 text-sm py-6 text-center">
-          Нет активных задач 🎉
+          Открытых комментариев нет
         </div>
       )}
 
       <div className="space-y-1.5">
-        {pending.map((t) => <TodoItem key={t.id} todo={t} readOnly={readOnly} />)}
+        {pending.map((t) => <TodoItem key={t.id} todo={t} readOnly={readOnly} onNavigate={onNavigate} />)}
       </div>
 
       {done.length > 0 && (
@@ -240,7 +322,7 @@ export function TodoTab() {
 
           {showDone && (
             <div className="space-y-1.5 mt-1.5">
-              {done.map((t) => <TodoItem key={t.id} todo={t} readOnly={readOnly} />)}
+              {done.map((t) => <TodoItem key={t.id} todo={t} readOnly={readOnly} onNavigate={onNavigate} />)}
             </div>
           )}
         </div>

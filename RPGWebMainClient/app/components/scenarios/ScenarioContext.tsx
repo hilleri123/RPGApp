@@ -44,6 +44,7 @@ type ScenarioCtx = {
   reloadTodos: () => Promise<void>;
   createTodo: (data: TodoCreate) => Promise<ScenarioTodo>;
   patchTodo: (id: string, data: TodoPatch) => Promise<ScenarioTodo>;
+  attachTodoScreenshot: (id: string, dataUrl: string) => Promise<ScenarioTodo>;
   toggleTodoDone: (id: string) => Promise<ScenarioTodo>;
   deleteTodo: (id: string) => Promise<void>;
 };
@@ -118,7 +119,10 @@ export function ScenarioProvider({
   }, [scopedApi]);
 
   const createTodo = useCallback(async (data: TodoCreate) => {
-    const created = await scopedApi.createTodo(data);
+    const created = await scopedApi.createTodo({
+      page_url: window.location.pathname + window.location.search,
+      ...data,
+    });
     setTodos((p) => [created, ...p]);
     setTabCounts((p) => ({ ...p, todos: p.todos + 1 }));
     return created;
@@ -126,6 +130,14 @@ export function ScenarioProvider({
 
   const patchTodo = useCallback(async (id: string, data: TodoPatch) => {
     const updated = await scopedApi.patchTodo(id, data);
+    setTodos((p) => p.map((t) => (t.id === id ? updated : t)));
+    if (data.is_done !== undefined) void reloadTodos();
+    return updated;
+  }, [scopedApi, reloadTodos]);
+
+  const attachTodoScreenshot = useCallback(async (id: string, dataUrl: string) => {
+    const picture = await (await fetch(dataUrl)).blob();
+    const updated = await scopedApi.attachTodoScreenshot(id, picture);
     setTodos((p) => p.map((t) => (t.id === id ? updated : t)));
     return updated;
   }, [scopedApi]);
@@ -180,14 +192,14 @@ export function ScenarioProvider({
     incTabCount: (tab, delta = 1) => setTabCounts((p) => ({ ...p, [tab]: (p[tab] ?? 0) + delta })),
     syncTabCountsFromScenario,
     todos, todosLoading, reloadTodos,
-    createTodo, patchTodo, toggleTodoDone, deleteTodo,
+    createTodo, patchTodo, attachTodoScreenshot, toggleTodoDone, deleteTodo,
   }), [
     scenarioId, pluginId, pluginUI,
     scenario, permission, canEdit, canMeta, canDel, canDup,
     loading, error, reloadScenario,
     tabCounts, syncTabCountsFromScenario,
     todos, todosLoading, reloadTodos,
-    createTodo, patchTodo, toggleTodoDone, deleteTodo,
+    createTodo, patchTodo, attachTodoScreenshot, toggleTodoDone, deleteTodo,
   ]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

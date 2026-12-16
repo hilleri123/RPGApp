@@ -14,7 +14,7 @@ from typing import Any, Iterable
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import DateTime, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -41,6 +41,9 @@ SCENARIO_EXCLUDE = frozenset(
         "source_scenario_id",
     }
 )
+
+# Автор и снимок живут на том сервере, где комментарий написан.
+TODO_EXCLUDE = frozenset({"author_id", "page_url", "screenshot_url"})
 
 URL_FIELDS = frozenset({"icon_url", "img_url", "map_url", "url"})
 PATH_FIELDS = frozenset({"icon_path", "img_path", "image_map_path", "sh3d_map_path"})
@@ -272,19 +275,14 @@ def _prepare_entity(raw: dict[str, Any], *, exclude: frozenset[str] = frozenset(
 
 def _filter_columns(model_cls: type, data: dict[str, Any]) -> dict[str, Any]:
     cols = {c.name for c in model_cls.__table__.columns} - {"id"}
+    moments = {c.name for c in model_cls.__table__.columns if isinstance(c.type, DateTime)}
     out: dict[str, Any] = {}
     for k, v in data.items():
         if k not in cols:
             continue
         if k.endswith("_id"):
             out[k] = _parse_uuid(v) if v is not None else None
-        elif k in {
-            "created",
-            "done_at",
-            "created_at",
-            "updated_at",
-            "scenario_starts_at",
-        }:
+        elif k in moments:
             out[k] = _parse_dt(v) if isinstance(v, str) else v
         else:
             out[k] = v
@@ -437,7 +435,7 @@ async def build_archive_payload(
     obstacles = [_row_to_dict(o, models.Obstacle) for o in (src.obstacles or [])]
     notes = [_row_to_dict(n, models.Note) for n in (src.notes or [])]
     counters = [_row_to_dict(c, models.Counter) for c in (src.counters or [])]
-    todos = [_row_to_dict(t, models.ScenarioTodo) for t in (src.todos or [])]
+    todos = [_row_to_dict(t, models.ScenarioTodo, exclude=TODO_EXCLUDE) for t in (src.todos or [])]
 
     pack_links = list(src.entity_pack_links or [])
     packs_out: list[dict[str, Any]] = []
@@ -1180,7 +1178,8 @@ async def import_scenario_archive(
                 )
             await db.flush()
 
-        await ingest_list("todos.json", models.ScenarioTodo, "todos", force={"scenario_id": root_id})
+        await ingest_list(
+            "todos.json", models.ScenarioTodo, "todos", force={"scenario_id": root_id}, exclude=TODO_EXCLUDE)
 
         for info in zf.infolist():
             name = info.filename

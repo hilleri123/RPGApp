@@ -323,8 +323,10 @@ export class BaseApiClient {
     }
 
     const disposition = response.headers.get('content-disposition') || '';
-    const match = disposition.match(/filename="([^"]+)"/i);
-    const filename = match?.[1] || 'download';
+    const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    const filename = encoded
+      ? decodeURIComponent(encoded)
+      : disposition.match(/filename="([^"]+)"/i)?.[1] || 'download';
 
     const blob = await response.blob();
     return { blob, filename };

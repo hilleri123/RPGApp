@@ -7,6 +7,15 @@ export type TodoElementType =
 
 export type TodoPriority = 'low' | 'medium' | 'high';
 
+/** Объект, сделанный по комментарию. */
+export interface TodoLink {
+  kind: 'locations' | 'npcs' | 'items' | 'characters' | 'notes' | 'expositions';
+  id: string;
+  name: string;
+  /** Есть только у заготовки сцены: она открывается внутри локации. */
+  location_id: string | null;
+}
+
 export interface ScenarioTodo {
   id: string;
   scenario_id: string;
@@ -18,6 +27,12 @@ export interface ScenarioTodo {
   priority: TodoPriority;
   is_done: boolean;
   done_at: string | null;
+  done_by: string | null;
+  page_url: string | null;
+  screenshot_url: string | null;
+  /** Ответ исполнителя, обычно ИИ. */
+  answer: string | null;
+  links: TodoLink[];
   created_at: string;
   updated_at: string;
 }
@@ -29,6 +44,7 @@ export interface TodoCreate {
   text: string;
   note?: string | null;
   priority?: TodoPriority;
+  page_url?: string | null;
 }
 
 export interface TodoPatch {

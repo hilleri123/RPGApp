@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +12,8 @@ from app.infrastructure.database import get_async_session as get_db
 from app.auth import require_master
 from app import models
 from app import scheme
+from app.services import todo_links
+from app.services.pictures import save_picture
 from ._helpers import get_scenario_or_404, get_scenario_edit
 
 
@@ -65,6 +67,15 @@ async def _get_todo_or_404(db: AsyncSession, todo_id: UUID, scenario_id: UUID) -
     return obj
 
 
+async def _out(db: AsyncSession, rows: list[models.ScenarioTodo]) -> list[scheme.ScenarioTodoOut]:
+    links = await todo_links.links_of(db, [row.id for row in rows])
+    return [
+        scheme.ScenarioTodoOut.model_validate(row).model_copy(
+            update={"links": [scheme.ScenarioTodoLinkOut(**link) for link in links.get(row.id, [])]})
+        for row in rows
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Эндпоинты
 # ---------------------------------------------------------------------------
@@ -84,7 +95,7 @@ async def list_todos(
     rows = (await db.execute(
         _stmt_todo_list(scenario.id, element_type, element_id, is_done, priority, skip, limit)
     )).scalars().all()
-    return rows
+    return await _out(db, list(rows))
 
 
 @router.post("", response_model=scheme.ScenarioTodoOut, status_code=status.HTTP_201_CREATED)
@@ -98,11 +109,12 @@ async def create_todo(
         **payload.model_dump(),
         scenario_id=scenario.id,
         is_done=False,
+        author_id=current_user.id,
     )
     db.add(obj)
     await db.commit()
     await db.refresh(obj)
-    return obj
+    return (await _out(db, [obj]))[0]
 
 
 @router.get("/{todo_id}", response_model=scheme.ScenarioTodoOut)
@@ -112,7 +124,7 @@ async def get_todo(
     current_user: models.User     = Depends(require_master),
     db:           AsyncSession    = Depends(get_db),
 ):
-    return await _get_todo_or_404(db, todo_id, scenario.id)
+    return (await _out(db, [await _get_todo_or_404(db, todo_id, scenario.id)]))[0]
 
 
 @router.patch("/{todo_id}", response_model=scheme.ScenarioTodoOut)
@@ -130,16 +142,18 @@ async def patch_todo(
     # Если переключаем в done — фиксируем время
     if update.get("is_done") is True and not obj.is_done:
         update["done_at"] = datetime.now(timezone.utc)
+        update["done_by"] = current_user.full_name
     # Если снимаем отметку — сбрасываем время
     elif update.get("is_done") is False:
         update["done_at"] = None
+        update["done_by"] = None
 
     for k, v in update.items():
         setattr(obj, k, v)
 
     await db.commit()
     await db.refresh(obj)
-    return obj
+    return (await _out(db, [obj]))[0]
 
 
 @router.post("/{todo_id}/done", response_model=scheme.ScenarioTodoOut)
@@ -153,9 +167,25 @@ async def mark_done(
     obj = await _get_todo_or_404(db, todo_id, scenario.id)
     obj.is_done = not obj.is_done
     obj.done_at = datetime.now(timezone.utc) if obj.is_done else None
+    obj.done_by = current_user.full_name if obj.is_done else None
     await db.commit()
     await db.refresh(obj)
-    return obj
+    return (await _out(db, [obj]))[0]
+
+
+@router.post("/{todo_id}/screenshot", response_model=scheme.ScenarioTodoOut)
+async def attach_screenshot(
+    todo_id:      UUID,
+    file:         UploadFile      = File(...),
+    scenario:     models.Scenario = Depends(get_scenario_edit),
+    current_user: models.User     = Depends(require_master),
+    db:           AsyncSession    = Depends(get_db),
+):
+    obj = await _get_todo_or_404(db, todo_id, scenario.id)
+    obj.screenshot_url = await save_picture(file, "todo/screenshot", str(obj.id))
+    await db.commit()
+    await db.refresh(obj)
+    return (await _out(db, [obj]))[0]
 
 
 @router.delete("/{todo_id}", status_code=status.HTTP_204_NO_CONTENT)

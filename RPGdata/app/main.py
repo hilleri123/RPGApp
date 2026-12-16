@@ -60,6 +60,12 @@ for router in routers:
     app.include_router(router)
 
 
+# Внешний API мастера живёт отдельным приложением: у него свой вход и свой OpenAPI.
+from app.api_v1.app import api as master_api
+
+app.mount("/v1", master_api)
+
+
 @app.get("/health", include_in_schema=False)
 async def health():
     """Liveness для healthcheck в compose. Намеренно не трогает БД и Redis:

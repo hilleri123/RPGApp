@@ -1,4 +1,5 @@
 # app/routes/scenarios/export.py
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -68,7 +69,9 @@ async def export_scenario_archive_endpoint(
     return StreamingResponse(
         zip_io,
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        # Заголовок — только латиница, русское имя идёт отдельным полем.
+        headers={"Content-Disposition": (
+            f'attachment; filename="scenario_{scenario_id}.zip"; filename*=UTF-8\'\'{quote(filename)}')},
     )
 
 

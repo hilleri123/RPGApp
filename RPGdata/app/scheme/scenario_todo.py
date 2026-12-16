@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Optional
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.scenario.todo import TodoElementType, TodoPriority
 
@@ -16,6 +16,7 @@ class ScenarioTodoCreate(BaseModel):
     text:         str
     note:         Optional[str]    = None
     priority:     TodoPriority     = TodoPriority.medium
+    page_url:     Optional[str]    = Field(None, max_length=2000)
 
 
 class ScenarioTodoPatch(BaseModel):
@@ -26,6 +27,13 @@ class ScenarioTodoPatch(BaseModel):
     note:         Optional[str]             = None
     priority:     Optional[TodoPriority]    = None
     is_done:      Optional[bool]            = None
+
+
+class ScenarioTodoLinkOut(BaseModel):
+    kind: str
+    id:   UUID
+    name: str
+    location_id: Optional[UUID] = None  # только у заготовки сцены
 
 
 class ScenarioTodoOut(BaseModel):
@@ -41,5 +49,10 @@ class ScenarioTodoOut(BaseModel):
     done_at:      Optional[datetime]
     created_at:   datetime
     updated_at:   datetime
+    page_url:       Optional[str] = None
+    screenshot_url: Optional[str] = None
+    answer:         Optional[str] = None
+    done_by:        Optional[str] = None
+    links:          list[ScenarioTodoLinkOut] = []
 
     model_config = {"from_attributes": True}

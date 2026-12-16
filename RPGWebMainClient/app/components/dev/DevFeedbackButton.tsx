@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { MessageSquarePlus, X } from 'lucide-react';
+import { captureViewport } from '@/app/lib/captureViewport';
 import { useAuth } from '@/app/services/hooks/useAuth';
 import { installDevConsoleBuffer } from './devConsoleBuffer';
 import { collectDevFeedbackMeta, DEV_FEEDBACK_ENABLED, type DevFeedbackDraft } from './devFeedbackDraft';
@@ -10,21 +11,6 @@ import { DevFeedbackForm } from './DevFeedbackForm';
 const ROOT_ID = 'dev-feedback-root';
 
 if (DEV_FEEDBACK_ENABLED) installDevConsoleBuffer();
-
-async function captureViewport(): Promise<string | null> {
-  try {
-    const { domToPng } = await import('modern-screenshot');
-    return await domToPng(document.documentElement, {
-      width: window.innerWidth,
-      height: window.innerHeight,
-      scale: Math.min(window.devicePixelRatio || 1, 2),
-      filter: (node) => !(node instanceof HTMLElement && node.id === ROOT_ID),
-    });
-  } catch (err) {
-    console.warn('dev-feedback: снимок не получился', err);
-    return null;
-  }
-}
 
 /**
  * Кнопка «Оставить комментарий» поверх всего — только на дев-стенде
@@ -49,7 +35,7 @@ export function DevFeedbackButton() {
     if (busy) return;
     setBusy(true);
     try {
-      const screenshot = await captureViewport();
+      const screenshot = await captureViewport([ROOT_ID]);
       const draft: DevFeedbackDraft = { url: window.location.href, screenshot, meta: collectDevFeedbackMeta(user ?? null) };
       window.__devFeedbackDraft = draft;
       const popup = window.open('/dev-feedback', 'dev-feedback', 'width=560,height=720');

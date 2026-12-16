@@ -38,6 +38,7 @@ export function middleware(request: NextRequest) {
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/api') ||
+    pathname === '/mcp' || // вход по токену проверяет сам сервис
     pathname === '/favicon.ico' ||
     PUBLIC_FILE.test(pathname)
   ) {
