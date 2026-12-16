@@ -15,6 +15,7 @@ from app.infrastructure.database import get_async_session as get_db
 from app.plugins.contracts import EntityPayload
 from app.scheme.common import UpsertResult, dump_entity_fields
 from app.scheme.npc import NPCUpsertPayload, NPCUpsertResult
+from app.services.card_version import check_version, stamped, version_now
 from ._helpers import get_scenario_or_404, get_scenario_edit, validate_entity_data, apply_item_ownership, notify_active_sessions_for_scenario
 
 
@@ -105,7 +106,7 @@ async def get_by_id(
     current_user: models.User = Depends(require_master),
     db: AsyncSession = Depends(get_db),
 ):
-    return await _get_npc_or_404(db, npc_id, scenario.id)
+    return stamped(scheme.NPCOut, await _get_npc_or_404(db, npc_id, scenario.id))
 
 
 @router.post("", response_model=NPCUpsertResult)
@@ -188,6 +189,8 @@ async def update_npc(
         raise HTTPException(status_code=404, detail="NPC не найден")
 
     payload = NPCUpsertPayload.model_validate_json(data)
+    await check_version(
+        payload.card_version, scheme.NPCOut, lambda fresh: _get_npc_or_404(fresh, npc_id, scenario.id))
 
     result = await validate_entity_data(
         db=db,
@@ -230,7 +233,8 @@ async def update_npc(
 
     npc = await _get_npc_or_404(db, obj.id, scenario.id)
     await notify_active_sessions_for_scenario(db, scenario, ["npcs"])
-    return NPCUpsertResult(**result.model_dump(), npc=npc)
+    version = await version_now(scheme.NPCOut, lambda fresh: _get_npc_or_404(fresh, npc_id, scenario.id))
+    return NPCUpsertResult(**result.model_dump(), npc=npc, card_version=version)
 
 
 @router.delete("/{npc_id}", response_model=dict)

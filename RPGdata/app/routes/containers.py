@@ -149,10 +149,10 @@ async def update_container(
             entity="container",
             payload=EntityPayload(data=payload.data, tags=[]),
         )
-        if not res.ok and any("Unknown route" in (i.message or "") for i in (res.issues or [])):
+        if not res.ok and any("Unknown route" in (i.get("message") or "") for i in res.issues):
             container.data = dict(payload.data)  # плагин без поддержки контейнеров
         elif not res.ok:
-            raise HTTPException(status_code=422, detail=[i.model_dump() for i in res.issues or []])
+            raise HTTPException(status_code=422, detail=res.issues)
         else:
             container.data = dict(res.result.data or {})
     await db.commit()

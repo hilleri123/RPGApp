@@ -15,7 +15,7 @@ import (
 	"rpg/internal/masterapi"
 )
 
-const instructions = `Инструменты мастера настольной ролевой игры: читать и заполнять заготовку сценария и разбирать комментарии мастера.
+const instructions = `Инструменты мастера настольной ролевой игры: читать и заполнять сценарии и разбирать комментарии мастера.
 
 Порядок работы:
 1. list_scenarios, затем get_scenario: какие есть теги и сколько объектов.
@@ -24,6 +24,8 @@ const instructions = `Инструменты мастера настольной
 4. Перед созданием поищите похожее через list_objects, чтобы не плодить двойников.
 5. update_object меняет только переданные поля. Передавайте version из последнего чтения; при отказе 409 перечитайте объект.
 6. Сделав задание, закройте его finish_comment: коротко что сделано и ссылки на объекты. Если задание непонятно, спросите через answer_comment и не закрывайте.
+
+Сценарий с launched: true — запущенная игра, она видна не всякому токену. Правка в ней сразу появляется за столом и не меняет заготовку (draft_id). Если мастер не сказал, что речь об игре, работайте с заготовкой.
 
 Виды объектов (kind): locations, npcs, items, characters, notes, expositions (заготовка сцены: кто и что в локации).
 Тайны пишите только в description_for_master: description_for_players могут увидеть игроки.
@@ -134,7 +136,7 @@ func newServer(api *masterapi.Client) *mcp.Server {
 	writes := &mcp.ToolAnnotations{DestructiveHint: &no, OpenWorldHint: &no}
 
 	mcp.AddTool(server, &mcp.Tool{Name: "list_scenarios", Annotations: reads,
-		Description: "Сценарии-заготовки, доступные этому токену"},
+		Description: "Сценарии, доступные этому токену: заготовки и, если разрешено, запущенные игры (launched)"},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			return text(api.JSON(ctx, http.MethodGet, "/scenarios", nil, nil))
 		})

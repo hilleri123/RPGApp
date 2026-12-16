@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api-tokens", tags=["api-tokens"])
 
 class TokenIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
-    scopes: list[Literal["read", "write", "comments"]] = Field(min_length=1)
+    scopes: list[Literal["read", "write", "comments", "launched"]] = Field(min_length=1)
     scenario_ids: Optional[list[UUID]] = None  # None — все доступные мастеру
     days: Optional[int] = Field(90, ge=1, le=3650)  # None — бессрочно
 

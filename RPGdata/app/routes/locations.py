@@ -14,14 +14,15 @@ from app.auth import require_master
 from app import models, scheme
 from app.plugins.contracts import EntityPayload
 from app.scheme.common import dump_entity_fields
-from app.scheme.location import LocationUpsertPayload, LocationUpsertResult
+from app.scheme.location import LocationCard, LocationUpsertPayload, LocationUpsertResult
+from app.services.card_version import check_version, stamped, version_now
 from app.constants.location_kinds import (
     allowed_child_kinds,
     canonical_kind,
     kind_of,
     with_kind,
 )
-from ._helpers import get_scenario_or_404, get_scenario_edit, validate_entity_data, sync_scene_exposures, notify_active_sessions_for_scenario
+from ._helpers import get_scenario_or_404, get_scenario_edit, unwrapped, validate_entity_data, sync_scene_exposures, notify_active_sessions_for_scenario
 
 
 router = APIRouter(prefix="/scenarios/{scenario_id}/locations", tags=["locations"])
@@ -131,6 +132,20 @@ async def _get_location_or_404(
     if not obj:
         raise HTTPException(status_code=404, detail="Локация не найдена")
     return scheme.LocationOut.model_validate(obj)
+
+
+async def _card(db: AsyncSession, location_id: UUID, scenario_id: UUID) -> LocationCard:
+    """Локация со всем, что перезапишет сохранение карточки, в том числе полями правил и вложенными местами."""
+    out = await _get_location_or_404(db, location_id, scenario_id)
+    data = (await db.execute(select(models.Location.data).where(models.Location.id == location_id))).scalar_one()
+    inner = (await db.execute(
+        select(models.Location.id, models.Location.name, models.Location.tags)
+        .where(models.Location.parent_location_id == location_id, models.Location.scenario_id == scenario_id)
+        .order_by(models.Location.name, models.Location.id)
+    )).all()
+    return LocationCard(
+        **out.model_dump(), data=unwrapped(data),
+        sublocations=[scheme.SubLocationRef(id=i, name=name, kind=kind_of(tags)) for i, name, tags in inner])
 
 
 async def _load_location(
@@ -357,14 +372,14 @@ async def get_locations(
     return rows
 
 
-@router.get("/{location_id}", response_model=scheme.LocationOut)
+@router.get("/{location_id}", response_model=LocationCard)
 async def get_location(
     location_id: UUID,
     scenario: models.Scenario = Depends(get_scenario_or_404),
     current_user: models.User = Depends(require_master),
     db: AsyncSession = Depends(get_db),
 ):
-    return await _get_location_or_404(db, location_id, scenario.id)
+    return stamped(LocationCard, await _card(db, location_id, scenario.id))
 
 
 @router.post("", response_model=LocationUpsertResult)
@@ -454,6 +469,8 @@ async def update_location(
     obj = await _load_location(db, location_id, scenario.id)
 
     payload = LocationUpsertPayload.model_validate_json(data)
+    await check_version(
+        payload.card_version, LocationCard, lambda fresh: _card(fresh, location_id, scenario.id))
 
     result = await validate_entity_data(
         db=db,
@@ -479,10 +496,10 @@ async def update_location(
     )
     update_fields["data"] = result.result.data
     update_fields["tags"] = result.result.tags
-    if payload.map_grid is not None:
-        data = dict(update_fields.get("data") or {})
-        data["map_grid"] = payload.map_grid
-        update_fields["data"] = data
+    # Сетка карты — не поле правил, проверка её выбрасывает. Не прислали — остаётся прежняя.
+    grid = payload.map_grid if payload.map_grid is not None else (obj.data or {}).get("map_grid")
+    if grid is not None:
+        update_fields["data"] = {**(update_fields["data"] or {}), "map_grid": grid}
 
     for k, v in update_fields.items():
         setattr(obj, k, v)
@@ -510,7 +527,8 @@ async def update_location(
 
     location = await _get_location_or_404(db, obj.id, scenario.id)
     await notify_active_sessions_for_scenario(db, scenario, ["locations", "scenes"])
-    return LocationUpsertResult(**result.model_dump(), location=location)
+    version = await version_now(LocationCard, lambda fresh: _card(fresh, location_id, scenario.id))
+    return LocationUpsertResult(**result.model_dump(), location=location, card_version=version)
 
 
 @router.delete("/{location_id}", status_code=status.HTTP_204_NO_CONTENT)

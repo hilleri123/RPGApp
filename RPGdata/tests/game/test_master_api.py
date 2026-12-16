@@ -12,7 +12,7 @@ import pytest
 import pytest_asyncio
 import world
 from PIL import Image
-from stand import TEST_DB, Person, pg_dsn
+from stand import TEST_DB, Person, eventually, pg_dsn
 
 pytestmark = pytest.mark.asyncio
 
@@ -161,6 +161,35 @@ async def test_launched_scenario_is_closed(server):
         assert desk.table.launched_id not in [s["id"] for s in await desk.ai.ok("GET", "/scenarios")]
     finally:
         await desk.close()
+
+
+async def test_launched_scenario_opens_by_its_own_permission(server):
+    """С галочкой токен правит живую игру, и правка доходит до стола; заготовка не трогается."""
+    desk = Desk(server)
+    before = server.tracebacks()
+    try:
+        await desk.ready()
+        table = desk.table
+        await table.start()
+        # Токен на заготовку открывает и её запущенную копию.
+        ai = await desk.helper([*ALL, "launched"], scenario_ids=[desk.prep.id])
+        shown = {s["id"]: s for s in await ai.ok("GET", "/scenarios")}
+        assert shown[table.launched_id]["launched"] and shown[table.launched_id]["draft_id"] == str(desk.prep.id)
+        assert not shown[str(desk.prep.id)]["launched"]
+
+        launched, wolf = f"/scenarios/{table.launched_id}", table.npc("Волк")
+        await ai.ok("PATCH", f"{launched}/npcs/{wolf}", json={"name": "Вожак"})
+        await eventually(lambda: table.m.one("npc", wolf)["name"] == "Вожак", what="новое имя у мастера")
+        orc = await ai.ok("POST", f"{launched}/npcs", json=ORC)
+        await eventually(lambda: table.m.one("npc", orc["id"]), what="новый НПС у мастера")
+        assert (await ai.ok("GET", f"{desk.base}/npcs?q=Вожак"))["total"] == 0
+
+        read_only = await desk.helper(["read", "launched"])
+        await read_only.ok("GET", f"{launched}/npcs")
+        await read_only.fails(403, "PATCH", f"{launched}/npcs/{wolf}", json={"name": "Нет"})
+    finally:
+        await desk.close()
+    assert server.tracebacks() == before, server.log_tail()
 
 
 # ── объекты ───────────────────────────────────────────────────────────────────

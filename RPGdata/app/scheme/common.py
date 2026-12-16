@@ -15,6 +15,7 @@ class Issue(BaseModel):
 
 class UpsertPayload(BaseModel):
     force: bool = False
+    card_version: Optional[str] = None  # версия прочитанной карточки; None — не сверять
     data: Dict[str, Any] = {}
 
 
@@ -26,7 +27,7 @@ def dump_entity_fields(
     exclude_none: bool = False,
 ) -> Dict[str, Any]:
     """Плоские поля сущности из upsert-payload (без force/data и служебных ключей)."""
-    meta = {"force", "data"} | set(exclude)
+    meta = {"force", "data", "card_version"} | set(exclude)
     fields = payload.model_dump(
         mode="json",
         exclude=meta,
@@ -38,7 +39,7 @@ def dump_entity_fields(
 
 
 class UpsertResult(ValidateResult):
-    pass
+    card_version: Optional[str] = None  # версия карточки после записи
 
 
 class ORMWithTagsModel(BaseModel):

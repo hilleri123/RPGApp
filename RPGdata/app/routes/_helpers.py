@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 from app.plugins.contracts import EntityPayload, ValidationResult
 from app.plugins.resolver import get_factory_by_rule_id_str, get_factory_from_db
 from app.services.entity_data_rule import stamp_entity_payload
+from app.services.live_queue import live_queue, scenarios_of_character
 from app.infrastructure.database import get_async_session as get_db
 from app.logger import logger
 from app import models, scheme
@@ -67,19 +68,41 @@ async def get_scenario_or_404(
 
 
 def require_scenario(min_permission: str):
+    """Право на правку. Если по сценарию сейчас играют, запрос ждёт своей очереди за столом."""
     async def _dep(
         scenario_id: UUID,
         db: AsyncSession = Depends(get_db),
         current_user: models.User = Depends(require_master),
-    ) -> models.Scenario:
+    ):
         scenario = await _load_scenario(scenario_id, db)
         await require_scenario_access(db, current_user, scenario, min_permission)
-        return scenario
+        async with live_queue(db, [scenario.id] if scenario.is_session_snapshot else []):
+            if scenario.is_session_snapshot:
+                await db.refresh(scenario)  # пока ждали, его могли изменить
+            yield scenario
 
     return _dep
 
 
 get_scenario_edit = require_scenario(PERM_EDIT_PARTIAL)
+
+
+async def character_queue(character_id: UUID, db: AsyncSession = Depends(get_db)):
+    """Для ручек, которые меняют персонажа не через сценарий: если им играют, ждём очереди за столом."""
+    async with live_queue(db, await scenarios_of_character(db, character_id)):
+        yield
+
+
+async def application_queue(application_id: UUID, db: AsyncSession = Depends(get_db)):
+    """То же для персонажа, на которого ссылается заявка."""
+    character_id = (await db.execute(
+        select(models.CharacterApplication.player_character_id)
+        .where(models.CharacterApplication.id == application_id)
+    )).scalar_one_or_none()
+    async with live_queue(db, await scenarios_of_character(db, character_id)):
+        yield
+
+
 get_scenario_meta_edit = require_scenario(PERM_EDIT_FULL)
 
 
@@ -97,6 +120,19 @@ async def require_scenario_by_id(
 
 
 # ----------------- VALIDATE -----------------
+
+
+def unwrapped(data: Any) -> Dict[str, Any]:
+    """Поля правил локации без обёртки.
+
+    Dungeon World возвращает локацию завёрнутой — {"data": …, "tags": …}, и обёртка
+    росла бы с каждым сохранением. В базе есть и такие, завёрнутые по нескольку раз.
+    """
+    data = dict(data or {})
+    while isinstance(data.get("data"), dict) and set(data) <= {"data", "tags", "rule_id_str"}:
+        rule = {"rule_id_str": data["rule_id_str"]} if "rule_id_str" in data else {}
+        data = {**data["data"], **rule}
+    return data
 
 
 async def validate_entity_data(
@@ -129,6 +165,9 @@ async def validate_entity_data(
     # keep the payload the client sent.
     if res.result is None:
         res.result = payload
+
+    if entity == "location":
+        res.result = res.result.model_copy(update={"data": unwrapped(res.result.data)})
 
     rule_id_str = getattr(factory, "system_id", None)
     if res.result and rule_id_str:

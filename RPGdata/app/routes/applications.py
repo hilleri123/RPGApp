@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.plugins.contracts import EntityPayload
-from app.routes._helpers import validate_entity_data
+from app.routes._helpers import application_queue, character_queue, validate_entity_data
 
 from app.auth import get_current_user
 from app import models
@@ -145,7 +145,7 @@ async def create_application(
     return await _own_or_404(db, obj.id, current_user.id)
 
 
-@router.put("/{application_id}", response_model=scheme.ApplicationOut)
+@router.put("/{application_id}", response_model=scheme.ApplicationOut, dependencies=[Depends(application_queue)])
 async def update_application(
     application_id: UUID,
     data: str = Form(...),
@@ -225,7 +225,7 @@ async def _stored_photos(
     )
 
 
-@router.put("/by-character/{character_id}/photos")
+@router.put("/by-character/{character_id}/photos", dependencies=[Depends(character_queue)])
 async def update_photos_by_character(
     character_id: UUID,
     data: str = Form("{}"),
@@ -281,7 +281,7 @@ async def update_photos_by_character(
     return {"icon_url": icon_url, "img_url": img_url}
 
 
-@router.put("/{application_id}/photos", response_model=scheme.ApplicationOut)
+@router.put("/{application_id}/photos", response_model=scheme.ApplicationOut, dependencies=[Depends(application_queue)])
 async def update_application_photos(
     application_id: UUID,
     data: str = Form("{}"),

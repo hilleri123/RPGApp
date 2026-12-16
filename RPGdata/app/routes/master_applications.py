@@ -19,7 +19,7 @@ from app.services.application_entity_service import (
     sync_application_character_from_application,
 )
 from app.plugins.contracts import EntityPayload
-from app.routes._helpers import validate_entity_data
+from app.routes._helpers import application_queue, validate_entity_data
 from app.services.application_reviewer import application_visible_to_master
 
 
@@ -166,7 +166,7 @@ async def master_review(
 # ── редактирование персонажа мастером ─────────────────────────────────────────
 
 
-@router.put("/{application_id}", response_model=scheme.ApplicationOut)
+@router.put("/{application_id}", response_model=scheme.ApplicationOut, dependencies=[Depends(application_queue)])
 async def master_update_application(
     application_id: UUID,
     data: str = Form(...),
@@ -254,6 +254,7 @@ async def decide_item_request(
     "/{application_id}/grant-item",
     response_model=scheme.GrantedItemOut,
     status_code=201,
+    dependencies=[Depends(application_queue)],
 )
 async def grant_item(
     application_id: UUID,
@@ -304,7 +305,7 @@ async def revoke_item(
 # ── approve-and-create: финальное одобрение → создать персонажа ───────────────
 
 
-@router.post("/{application_id}/approve-and-create", response_model=scheme.ApplicationOut)
+@router.post("/{application_id}/approve-and-create", response_model=scheme.ApplicationOut, dependencies=[Depends(application_queue)])
 async def approve_and_create(
     application_id: UUID,
     current_user: models.User = Depends(require_master),

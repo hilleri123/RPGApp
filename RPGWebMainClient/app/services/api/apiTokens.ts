@@ -1,6 +1,6 @@
 import { BaseApiClient } from './base';
 
-export type ApiScope = 'read' | 'write' | 'comments';
+export type ApiScope = 'read' | 'write' | 'comments' | 'launched';
 
 export type ApiToken = {
   id: string;

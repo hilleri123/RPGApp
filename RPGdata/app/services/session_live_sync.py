@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextvars import Context
+from typing import Coroutine
 from uuid import UUID
 
 from sqlalchemy import select
@@ -9,6 +12,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
 from app.logger import logger
+
+
+_sending: set[asyncio.Task] = set()
+
+
+def _send_later(sending: Coroutine) -> None:
+    """Рассылка не держит очередь: иначе медленный телефон одного игрока остановил бы весь стол."""
+    async def run() -> None:
+        try:
+            await sending
+        except Exception:
+            logger.exception("рассылка после правки по HTTP не удалась")
+
+    # Чистый контекст: задача не должна считать себя внутри чужой очереди.
+    task = asyncio.create_task(run(), context=Context())
+    _sending.add(task)
+    task.add_done_callback(_sending.discard)
 
 
 async def _active_sessions(db: AsyncSession, scenario_id: UUID) -> list[models.GameSession]:
@@ -94,6 +114,6 @@ async def notify_session_snapshot_entity_change(
             # каждому за столом полные списки НПС и сцен.
             rest = [name for name in dict.fromkeys([*fields, *extra]) if name not in JOURNAL_FIELDS]
             if rest:
-                await sm.push_entity_updates(session_sockets(sid), rest)
+                _send_later(sm.push_entity_updates(session_sockets(sid), rest))
         except Exception:
             logger.exception("notify_session_snapshot_entity_change failed session=%s", sid)

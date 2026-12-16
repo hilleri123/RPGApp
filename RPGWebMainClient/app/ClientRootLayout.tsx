@@ -4,6 +4,7 @@ import { AuthProvider } from '@/app/services/providers/AuthProvider';
 import { TooltipProvider } from "@radix-ui/react-tooltip";
 import { Toaster } from 'sonner';
 import { MinimizedDialogDock } from '@/app/components/common/MinimizedDialogDock';
+import { CardConflictDialog } from '@/app/components/common/CardConflictDialog';
 import { DevFeedbackButton } from '@/app/components/dev/DevFeedbackButton';
 // и прочее
 import { useEffect } from "react";
@@ -36,6 +37,7 @@ export default function ClientRootLayout({
       </TooltipProvider>
       <Toaster richColors position="top-right" />
       <MinimizedDialogDock />
+      <CardConflictDialog />
       <DevFeedbackButton />
     </AuthProvider>
   )

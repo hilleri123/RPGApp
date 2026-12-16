@@ -80,6 +80,7 @@ class LocationBase(BaseModel):
 
 # RES GET_BY_ID
 class LocationOut(LocationBase, ORMWithTagsModel):
+    card_version: Optional[str] = None  # есть только у открытой карточки, см. services/card_version.py
     id: UUID
     source_entity_id: Optional[UUID] = None
     parent_location_name: Optional[str] = None
@@ -140,6 +141,14 @@ class SubLocationRef(BaseModel):
     # id вида местности (см. constants/location_kinds.py). Не передан — вид не трогаем,
     # null — вид снимается.
     kind: Optional[str] = None
+
+
+# RES GET_BY_ID, карточка в редакторе: то, что её сохранение запишет обратно
+class LocationCard(LocationOut):
+    data: Dict[str, Any] = Field(default_factory=dict)
+    sublocations: list[SubLocationRef] = Field(default_factory=list)
+
+
 # IN POST/PUT
 class LocationUpsertPayload(LocationBase, UpsertPayload):
     map_objects: List[MapObjectPolygonCreate] = Field(default_factory=list)

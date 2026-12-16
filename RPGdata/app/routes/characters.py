@@ -15,6 +15,7 @@ from app.infrastructure import s3_service
 from app.plugins.contracts import EntityPayload
 from app.scheme.common import dump_entity_fields
 from app.scheme.character import CharacterUpsertPayload, CharacterUpsertResult
+from app.services.card_version import check_version, stamped, version_now
 from app.services.character_membership import (
     ORIGIN_NATIVE,
     has_any_link,
@@ -111,7 +112,7 @@ async def get_by_id(
     current_user: models.User = Depends(require_master),
     db: AsyncSession = Depends(get_db),
 ):
-    return await _get_character_or_404(db, character_id, scenario.id)
+    return stamped(scheme.PlayerCharacterOut, await _get_character_or_404(db, character_id, scenario.id))
 
 
 @router.post("", response_model=CharacterUpsertResult)
@@ -195,6 +196,8 @@ async def update_character(
         raise HTTPException(status_code=404, detail="Персонаж не найден")
 
     payload = scheme.CharacterUpsertPayload.model_validate_json(data)
+    await check_version(
+        payload.card_version, scheme.PlayerCharacterOut, lambda fresh: _get_character_or_404(fresh, character_id, scenario.id))
 
     result = await validate_entity_data(
         db=db,
@@ -236,7 +239,8 @@ async def update_character(
 
     character = await _get_character_or_404(db, obj.id, scenario.id)
     await notify_active_sessions_for_scenario(db, scenario, ["characters"])
-    return CharacterUpsertResult(**result.model_dump(), character=character)
+    version = await version_now(scheme.PlayerCharacterOut, lambda fresh: _get_character_or_404(fresh, character_id, scenario.id))
+    return CharacterUpsertResult(**result.model_dump(), character=character, card_version=version)
 
 
 @router.delete("/{character_id}", response_model=dict)

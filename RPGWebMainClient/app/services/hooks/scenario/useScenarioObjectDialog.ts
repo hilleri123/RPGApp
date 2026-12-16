@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScenarioScopedApiService } from '@/app/services/api/scenario_scoped';
+import { saveCard, type CardBase } from '@/app/services/saveCard';
 import { loadPluginEditorConfigs } from '@/app/services/loadPluginEditorConfigs';
 import {
   getNameGeneratorEntries,
@@ -122,6 +123,9 @@ export function useScenarioObjectDialog<
   const [packNameEntries, setPackNameEntries] = useState<NameGeneratorEntry[]>([]);
   const [issues, setIssues] = useState<Issue[]>([]);
 
+  /** Карточка, как её открыли или сохранили в последний раз: от неё считаются правки мастера. */
+  const baseRef = useRef<CardBase | null>(null);
+
   const rulesRef = useRef(rules);
   rulesRef.current = rules;
 
@@ -171,6 +175,13 @@ export function useScenarioObjectDialog<
           : null;
       setFull(f);
 
+      const asCard = (card: TOut | null): CardBase => {
+        const { form: cardForm, assets: cardAssets } = init(card, lk);
+        return { payload: buildPayload(cardForm, false, cardAssets), version: (card as any)?.card_version };
+      };
+      // Копия: редактор правил может менять вложенные поля на месте.
+      baseRef.current = objectId && f ? structuredClone(asCard(f)) : null;
+
       const initRes = init(f, lk);
       setForm(initRes.form);
       setAssets(initRes.assets);
@@ -182,7 +193,7 @@ export function useScenarioObjectDialog<
       setLoading(false);
       setInitialLoading(false);
     }
-  }, [open, api, objectId, loadLookups, loadFull, loadSeed, init]);
+  }, [open, api, objectId, loadLookups, loadFull, loadSeed, init, buildPayload]);
 
   const reloadLookups = useCallback(async () => {
     if (!open) return;
@@ -367,7 +378,26 @@ export function useScenarioObjectDialog<
       try {
         const payload = buildPayload(form, !!force, assets);
 
-        const res = objectId ? await update(api, objectId, payload, assets) : await create(api, payload, assets);
+        const base = baseRef.current;
+        const mine = structuredClone(payload);
+        const reread = async (): Promise<CardBase> => {
+          const fresh = await loadFull(api, objectId!);
+          const card = init(fresh, lookups);
+          return { payload: buildPayload(card.form, !!force, card.assets), version: (fresh as any)?.card_version };
+        };
+        let saved = base;
+        let res: any;
+        if (!objectId) {
+          res = await create(api, payload, assets);
+        } else if (base?.version) {
+          const done = await saveCard(
+            { ...base, payload: { ...(base.payload as object), force: !!force } }, mine as object, reread,
+            (body) => update(api, objectId, body as TPayload, assets));
+          res = done.result;
+          saved = done.base;
+        } else {
+          res = await update(api, objectId, payload, assets);
+        }
 
         const id =
           res?.id ??
@@ -385,6 +415,8 @@ export function useScenarioObjectDialog<
         }
 
         const savedId = id != null && id !== '' ? String(id) : null;
+        if (savedId) baseRef.current = saved;
+        else if (base) baseRef.current = { ...base, answers: saved?.answers };
         const issuesLen = Array.isArray(res?.issues) ? res.issues.length : 0;
         if (onSaved && savedId && (force || issuesLen === 0 || Boolean(res?.id))) {
           await onSaved(savedId);
@@ -398,7 +430,7 @@ export function useScenarioObjectDialog<
         setLoading(false);
       }
     },
-    [api, assets, form, objectId, buildPayload, create, update, onSaved]
+    [api, assets, form, lookups, objectId, buildPayload, create, init, loadFull, update, onSaved]
   );
 
   return {

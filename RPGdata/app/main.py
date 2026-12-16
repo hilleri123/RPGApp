@@ -1,5 +1,6 @@
 import os
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
@@ -11,6 +12,8 @@ from app.infrastructure.database import create_tables, AsyncSessionLocal
 from app.infrastructure.settings import settings
 from app.routes import routers
 from app.infrastructure.redis_service import redis_listener
+from app.managers.session.locks import SessionLockTimeout
+from app.services.card_version import StaleCard
 from app.logger import LOG_CONFIG
 
 
@@ -39,6 +42,19 @@ app = FastAPI(
     lifespan=lifespan,
     root_path=os.environ.get("ROOT_PATH", '/api')
 )
+
+
+@app.exception_handler(SessionLockTimeout)
+async def _table_is_busy(_request, _exc):
+    """Очередь стола не дошла за отведённое время: ничего не записано, можно повторить."""
+    return JSONResponse({"detail": "За столом сейчас много действий. Повторите через пару секунд."}, status_code=503)
+
+
+@app.exception_handler(StaleCard)
+async def _card_is_stale(_request, _exc):
+    return JSONResponse(
+        {"detail": "Объект изменился, пока вы его правили. Сохраните ещё раз.", "code": "stale_card"}, status_code=409)
+
 
 # Configure CORS
 # Со allow_credentials=True звёздочка запрещена спецификацией: браузер отбросит

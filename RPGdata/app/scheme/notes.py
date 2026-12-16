@@ -24,7 +24,12 @@ class NoteCreate(NoteBase):
     pass
 
 
+class NoteUpdate(NoteCreate):
+    card_version: Optional[str] = None  # версия прочитанной карточки; None — не сверять
+
+
 class Note(NoteBase):
+    card_version: Optional[str] = None  # есть только у открытой карточки, см. services/card_version.py
     id: UUID
     character_shown: Optional[list[UUID]] = None
     source_entity_id: Optional[UUID] = None
@@ -45,7 +50,13 @@ class CounterBase(BaseModel):
 class CounterCreate(CounterBase):
     pass
 
+
+class CounterUpdate(CounterCreate):
+    card_version: Optional[str] = None  # версия прочитанной карточки; None — не сверять
+
+
 class Counter(CounterBase):
+    card_version: Optional[str] = None  # есть только у открытой карточки, см. services/card_version.py
     id: UUID
     scenario_id: UUID
     source_entity_id: Optional[UUID] = None

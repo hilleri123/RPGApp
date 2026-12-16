@@ -1,6 +1,11 @@
-"""Блокировка на запись в сессию (BE-16).
+"""Очередь записи в игру (BE-16).
 
 Снаружи пользуйтесь `session_writer`: он допускает вложенные вызовы.
+
+Порядок держит очередь в памяти процесса: кто раньше пришёл, тот раньше и пишет.
+Через неё идут и сокет, и правки по HTTP (`app.services.live_queue`). Блокировка
+в Redis остаётся страховкой на случай второго процесса: сама по себе она порядка
+не даёт, ждущие опрашивают её, и первым проходит тот, кому повезло.
 
 Список действий хранится в Redis одним JSON-массивом, а `submit_action`,
 `patch_action` и `cancel_action` работают по схеме read-modify-write: читают
@@ -21,6 +26,7 @@ import time
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 from app.infrastructure.redis_service import redis_client
 from app.logger import logger
@@ -28,7 +34,9 @@ from app.logger import logger
 # TTL с запасом на обработку хода плагином: она идёт в процессе, без сетевых
 # вызовов, и укладывается в единицы миллисекунд.
 LOCK_TTL_MS = 10_000
-LOCK_WAIT_SECONDS = 5.0
+# Дольше срока блокировки: захват упавшего процесса успеет истечь сам.
+LOCK_WAIT_SECONDS = LOCK_TTL_MS / 1000 + 2
+QUEUE_WAIT_SECONDS = 30.0
 _POLL_INTERVAL = 0.02
 
 _RELEASE_IF_MINE = """
@@ -70,6 +78,27 @@ async def session_write_lock(
             logger.exception("не удалось снять блокировку %s", lock_key)
 
 
+# Очередь живёт, пока её кто-то держит или ждёт.
+_queues: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+@asynccontextmanager
+async def _turn(session_key: str):
+    """Дождаться своей очереди. asyncio.Lock будит ждущих строго по порядку прихода."""
+    queue = _queues.get(session_key)
+    if queue is None:
+        queue = _queues[session_key] = asyncio.Lock()
+    try:
+        async with asyncio.timeout(QUEUE_WAIT_SECONDS):
+            await queue.acquire()
+    except TimeoutError:
+        raise SessionLockTimeout(f"session queue is stuck: {session_key}") from None
+    try:
+        yield
+    finally:
+        queue.release()
+
+
 class _Held:
     """Захват, который уже держит текущее действие. Гаснет вместе с блокировкой:
     фоновая задача, запущенная изнутри, наследует контекст, но не саму очередь."""
@@ -79,25 +108,25 @@ class _Held:
         self.active = True
 
 
-_held: ContextVar[_Held | None] = ContextVar("session_writer_held", default=None)
+_held: ContextVar[tuple[_Held, ...]] = ContextVar("session_writer_held", default=())
 
 
 @asynccontextmanager
 async def session_writer(session_key: str):
-    """Одно действие над сессией за раз.
+    """Одно действие над сессией за раз, в порядке прихода.
 
     Сцены, игроки, плеер, отправки — всё это списки, которые читаются и пишутся
     целиком. Пока очередь стояла только у ходов, громкость, сдвинутая в момент
     перехода, возвращала персонажа в прежнюю сцену.
     """
-    current = _held.get()
-    if current is not None and current.active and current.session_key == session_key:
+    mine = _held.get()
+    if any(held.active and held.session_key == session_key for held in mine):
         yield
         return
 
-    async with session_write_lock(session_key):
+    async with _turn(session_key), session_write_lock(session_key):
         held = _Held(session_key)
-        token = _held.set(held)
+        token = _held.set((*mine, held))
         try:
             yield
         finally:

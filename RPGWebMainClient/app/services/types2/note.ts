@@ -32,4 +32,7 @@ export interface Note extends NoteBase, WithLineage {
   sort_order?: number;
 }
 
-export interface NoteUpdate extends Note {}
+/** Не переданное сервер не трогает. */
+export interface NoteUpdate extends NoteBase {
+  card_version?: string | null;
+}

@@ -43,6 +43,6 @@ def test_all_upsert_payloads_map_to_model_columns():
         (StoryBeatUpsertPayload, models.StoryBeat, {"scene_exposures", "location_ids", "npc_ids"}),
     ]
     for payload_cls, model, excluded in cases:
-        fields = set(payload_cls.model_fields) - {"force", "data", "tags"} - excluded
+        fields = set(payload_cls.model_fields) - {"force", "data", "tags", "card_version"} - excluded
         columns = set(model.__table__.columns.keys())
         assert fields <= columns, (payload_cls.__name__, sorted(fields - columns))

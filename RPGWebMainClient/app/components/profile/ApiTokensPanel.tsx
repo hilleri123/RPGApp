@@ -11,6 +11,7 @@ const SCOPES: { id: ApiScope; label: string }[] = [
   { id: 'read', label: 'Читать сценарии' },
   { id: 'write', label: 'Создавать и менять объекты' },
   { id: 'comments', label: 'Отвечать на комментарии и закрывать их' },
+  { id: 'launched', label: 'Запущенные игры: правки сразу видны за столом' },
 ];
 
 const LIFETIMES: { days: number | null; label: string }[] = [
@@ -149,8 +150,8 @@ export function ApiTokensPanel() {
         )}
       </div>
       <p className="mb-3 text-sm text-gray-400">
-        По токену ИИ читает и заполняет ваши сценарии и разбирает комментарии. Удалять объекты и видеть запущенные игры
-        он не может.
+        По токену ИИ читает и заполняет ваши сценарии и разбирает комментарии. Удалять объекты он не
+        может, а запущенные игры видит, только если это отмечено у токена.
       </p>
 
       {error && <div className="mb-3 text-sm text-red-400">{error}</div>}
@@ -199,7 +200,7 @@ export function ApiTokensPanel() {
             </select>
           </label>
           <div className="flex gap-2">
-            <Button size="sm" disabled={busy || !name.trim() || !scopes.length} onClick={() => void create()}>
+            <Button size="sm" disabled={busy || !name.trim() || !scopes.some((s) => s !== 'launched')} onClick={() => void create()}>
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Создать
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setAdding(false)}>Отмена</Button>
@@ -215,6 +216,7 @@ export function ApiTokensPanel() {
               <div className="min-w-0">
                 <span className="font-medium">{t.name}</span> <code className="text-xs text-gray-500">{t.hint}…</code>
                 <div className="text-xs text-gray-400">
+                  {t.scopes.includes('launched') ? 'С запущенными играми · ' : ''}
                   {t.scenario_ids ? t.scenario_ids.map((id) => names.get(id) ?? 'удалённый сценарий').join(', ') : 'Все сценарии'}
                   {' · '}{t.expires_at ? `до ${day(t.expires_at)}` : 'бессрочно'}
                   {' · '}{t.last_used_at ? `был в деле ${moment(t.last_used_at)}` : 'ещё не использовался'}

@@ -170,12 +170,10 @@ export function MasterNotesPanel({
 
       if (selectedId && selected) {
         await client.updateNote(selectedId, {
-          ...selected,
+          // Только своё: место в дереве и доступ могли поменять, пока шла правка.
           name: name.trim(),
           text: text || null,
           tags: [MASTER_NOTE_TAG],
-          parent_note_id: selected.parent_note_id ?? null,
-          sort_order: selected.sort_order ?? 0,
         });
       } else {
         const siblings = masterNotes.filter(
@@ -243,7 +241,7 @@ export function MasterNotesPanel({
       if (!note) return;
       const client = new ScenarioScopedApiService(scenarioId);
       await client.updateNote(noteId, {
-        ...note,
+        name: note.name,
         parent_note_id: parentNoteId,
         sort_order: sortOrder,
         tags: note.tags?.includes(MASTER_NOTE_TAG)

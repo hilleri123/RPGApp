@@ -32,6 +32,7 @@ class PlayerCharacterBase(CharacterProfileFields):
 
 # RES GET_BY_ID
 class PlayerCharacterOut(PlayerCharacterBase, ORMWithTagsModel):
+    card_version: Optional[str] = None  # есть только у открытой карточки, см. services/card_version.py
     id: UUID
     # Только для вывода: у таблицы player_character такой колонки нет (она у заявки),
     # поэтому в Upsert-payload поле быть не должно — иначе оно уходит в конструктор модели.

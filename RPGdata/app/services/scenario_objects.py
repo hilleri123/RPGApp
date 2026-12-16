@@ -8,8 +8,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -21,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import models
 from app.plugins.contracts import EntityPayload
 from app.services import inventory_service
+from app.services.card_version import fingerprint
 from app.services.character_membership import ORIGIN_NATIVE, link_character, scope_clause
 from app.services.safe_html import safe_html
 
@@ -66,11 +65,6 @@ def kind_of(kind: str) -> Kind:
     if kind not in KINDS:
         raise HTTPException(404, f"Нет такого вида объектов: {kind}. Есть: {', '.join(KINDS)}")
     return KINDS[kind]
-
-
-def version_of(body: dict[str, Any]) -> str:
-    raw = json.dumps(body, sort_keys=True, ensure_ascii=False, default=str)
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
 # ── чтение ────────────────────────────────────────────────────────────────────
@@ -127,7 +121,7 @@ async def bodies(db: AsyncSession, kind: str, rows: list[Any]) -> list[dict[str,
         for slot in spec.images:
             value = getattr(row, f"{slot}_url")
             body[f"{slot}_url"] = str(value) if value else None
-        out.append({**body, "version": version_of(body)})
+        out.append({**body, "version": fingerprint(body)})
     return out
 
 
@@ -205,10 +199,6 @@ async def _checked(
         if issues or not known:
             raise HTTPException(422, {"message": "Правила игры не приняли data", "issues": issues})
     out = dict(result.result.data)
-    # Локации Dungeon World возвращаются завёрнутыми: {"data": …, "tags": …}. Без разворота
-    # обёртка росла бы с каждой правкой.
-    if isinstance(out.get("data"), dict) and set(out) <= {"data", "tags", "rule_id_str"}:
-        out = {**out["data"], **({"rule_id_str": out["rule_id_str"]} if "rule_id_str" in out else {})}
     if "map_grid" in data:  # сетка карты — не поле правил, правила её выбрасывают
         out["map_grid"] = data["map_grid"]
     return out, list(result.result.tags or [])

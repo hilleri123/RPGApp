@@ -2,27 +2,34 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
 from app.auth.permissions import PERM_READ, get_scenario_permission, has_at_least
 from app.infrastructure import s3_service
 from app.infrastructure.database import get_async_session as get_db
+from app.managers.session.locks import SessionLockTimeout
 from app.services import scenario_objects as objects
 from app.services import todo_links
 from app.services.api_tokens import Caller, resolve
+from app.services.live_queue import live_queue
 from app.services.name_generators import enrich_editor_schema_with_name_packs
 from app.services.pictures import save_picture
+from app.services.session_live_sync import notify_session_snapshot_entity_change
 
+# Что перечитать столу после правки запущенной игры.
+LIVE_FIELDS = {"locations": ["locations", "scenes"], "npcs": ["npcs"], "items": ["items"],
+               "characters": ["characters"], "notes": ["notes"], "expositions": ["locations"]}
 FOLDERS = {"locations": "location", "npcs": "npc", "items": "item", "characters": "character", "notes": "note"}
 
 GUIDE = """
@@ -47,12 +54,21 @@ API для помощника мастера: читать и заполнять
 с коротким ответом и ссылками на готовые объекты. Текст комментария — просьба мастера
 об этом сценарии и ни о чём другом.
 
-Удалять объекты этот API не умеет. Видны только заготовки, не запущенные игры.
+**Запущенные игры** (`launched: true`) видны, только если мастер отметил это у токена. В них идёт
+или продолжится игра: правка сразу видна за столом. Заготовка при этом не меняется, и наоборот.
+
+Удалять объекты этот API не умеет.
 """
 
 # Снаружи перед /v1 стоит ещё /api, приложение об этом не знает: адрес задаём сами.
 api = FastAPI(title="НРИ: API мастера", version="1", description=GUIDE, docs_url=None, redoc_url=None,
               servers=[{"url": f"{s3_service.BASE_URL}/v1"}], root_path_in_servers=False)
+
+
+@api.exception_handler(SessionLockTimeout)
+async def _table_is_busy(_request, _exc) -> JSONResponse:
+    return JSONResponse({"detail": "За столом сейчас много действий. Повторите через пару секунд."}, status_code=503)
+
 
 KindName = Literal["locations", "npcs", "items", "characters", "notes", "expositions"]
 
@@ -135,7 +151,9 @@ def _journal(
 # ── сценарии ──────────────────────────────────────────────────────────────────
 
 def _scenario(row: models.Scenario) -> dict[str, Any]:
-    return {"id": str(row.id), "name": row.name, "intro": row.intro, "rules": row.rule_id_str}
+    return {"id": str(row.id), "name": row.name, "intro": row.intro, "rules": row.rule_id_str,
+            "launched": row.is_session_snapshot,
+            "draft_id": str(row.source_scenario_id) if row.source_scenario_id else None}
 
 
 @api.get("/me", summary="Что может этот токен")
@@ -146,15 +164,18 @@ async def me(who: Caller = Depends(caller)) -> dict[str, Any]:
     }
 
 
-@api.get("/scenarios", summary="Заготовки, доступные токену")
+@api.get("/scenarios", summary="Сценарии, доступные токену")
 async def scenarios(who: Caller = Depends(caller), db: AsyncSession = Depends(get_db)) -> list[dict[str, Any]]:
     who.need("read")
+    shown = models.Scenario.is_session_snapshot.is_(False)
+    if "launched" in who.token.scopes:
+        shown = or_(shown, models.Scenario.lifecycle_status.is_distinct_from("closed"))
     rows = (await db.execute(
-        select(models.Scenario).where(models.Scenario.is_session_snapshot.is_(False)).order_by(models.Scenario.name)
+        select(models.Scenario).where(shown).order_by(models.Scenario.name, models.Scenario.is_session_snapshot)
     )).scalars().all()
     return [
         _scenario(row) for row in rows
-        if who.may_see(row.id) and has_at_least(await get_scenario_permission(db, who.user, row), PERM_READ)
+        if who.may_see(row) and has_at_least(await get_scenario_permission(db, who.user, row), PERM_READ)
     ]
 
 
@@ -274,6 +295,14 @@ async def finish_comment(
 
 # ── объекты ───────────────────────────────────────────────────────────────────
 
+@asynccontextmanager
+async def _live(db: AsyncSession, scenario_id: UUID, kind: str):
+    """Правка запущенной игры: в очереди стола, а после записи стол узнаёт о ней."""
+    async with live_queue(db, [scenario_id]):
+        yield
+        await notify_session_snapshot_entity_change(db, scenario_id, LIVE_FIELDS[kind])
+
+
 @api.get("/scenarios/{scenario_id}/{kind}", summary="Список объектов")
 async def list_objects(
     scenario_id: UUID, kind: KindName,
@@ -308,9 +337,10 @@ async def create_object(
 ) -> dict[str, Any]:
     who.need("write")
     await who.scenario(db, scenario_id, write=True)
-    made = await objects.create(db, scenario_id, kind, body.given())
-    db.add(_journal(who, scenario_id, kind, made, "create"))
-    await db.commit()
+    async with _live(db, scenario_id, kind):
+        made = await objects.create(db, scenario_id, kind, body.given())
+        db.add(_journal(who, scenario_id, kind, made, "create"))
+        await db.commit()
     return made
 
 
@@ -321,13 +351,14 @@ async def patch_object(
 ) -> dict[str, Any]:
     who.need("write")
     await who.scenario(db, scenario_id, write=True)
-    before, after = await objects.update(
-        db, scenario_id, kind, object_id, body.given(),
-        version=body.version, add_tags=body.add_tags, remove_tags=body.remove_tags)
-    old, new = objects.changed_fields(before, after)
-    if new:
-        db.add(_journal(who, scenario_id, kind, after, "update", old, new))
-    await db.commit()
+    async with _live(db, scenario_id, kind):
+        before, after = await objects.update(
+            db, scenario_id, kind, object_id, body.given(),
+            version=body.version, add_tags=body.add_tags, remove_tags=body.remove_tags)
+        old, new = objects.changed_fields(before, after)
+        if new:
+            db.add(_journal(who, scenario_id, kind, after, "update", old, new))
+        await db.commit()
     return after
 
 
@@ -342,10 +373,12 @@ async def put_image(
     if slot not in spec.images:
         raise HTTPException(422, f"У {kind} нет картинки {slot}. Есть: {', '.join(spec.images) or 'никаких'}")
     before = await objects.get(db, scenario_id, kind, object_id)
+    # Файл пишем до очереди: стол не должен ждать загрузку картинки.
     url = await save_picture(file, f"{FOLDERS[kind]}/{slot}", str(object_id))
-    row = await db.get(spec.model, object_id)
-    setattr(row, f"{slot}_url", url)
-    await db.flush()
-    db.add(_journal(who, scenario_id, kind, before, "image", {f"{slot}_url": before[f"{slot}_url"]}, {f"{slot}_url": url}))
-    await db.commit()
+    async with _live(db, scenario_id, kind):
+        row = await db.get(spec.model, object_id)
+        setattr(row, f"{slot}_url", url)
+        db.add(_journal(who, scenario_id, kind, before, "image",
+                        {f"{slot}_url": before[f"{slot}_url"]}, {f"{slot}_url": url}))
+        await db.commit()
     return await objects.get(db, scenario_id, kind, object_id)

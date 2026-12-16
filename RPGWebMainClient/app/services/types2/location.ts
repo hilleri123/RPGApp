@@ -41,6 +41,8 @@ export interface LocationOut extends LocationBase, WithLineage {
 
   map_objects: MapObjectPolygon[];
   scene_exposures: SceneExposureOut[];
+  /** Есть у открытой карточки. */
+  sublocations?: SubLocationRef[];
 }
 
 // соответствует Location (бэк) = Out + data

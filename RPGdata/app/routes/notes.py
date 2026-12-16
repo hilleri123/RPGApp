@@ -7,6 +7,7 @@ from app.infrastructure.database import get_async_session as get_db
 from app import models, scheme
 from app.auth import require_master
 from app.routes._helpers import get_scenario_or_404, get_scenario_edit, notify_active_sessions_for_scenario
+from app.services.card_version import check_version, stamped, version_now
 
 router = APIRouter(prefix="/scenarios/{scenario_id}/notes", tags=["notes"])
 
@@ -58,6 +59,15 @@ async def _assert_valid_parent(
         ).scalars().first()
 
 
+async def _note(db: AsyncSession, scenario_id: UUID, note_id: UUID) -> models.Note:
+    note = (await db.execute(
+        select(models.Note).where(models.Note.scenario_id == scenario_id, models.Note.id == note_id)
+    )).scalars().first()
+    if not note:
+        raise HTTPException(status_code=404, detail="Заметка не найдена")
+    return note
+
+
 @router.get("", response_model=list[scheme.Note])
 async def list_notes(
     scenario: models.Scenario = Depends(get_scenario_or_404),
@@ -76,15 +86,7 @@ async def get_by_id(
     current_user: models.User = Depends(require_master),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(models.Note)
-        .where(models.Note.scenario_id == scenario.id)
-        .where(models.Note.id == note_id)
-    )
-    note = result.scalars().first()
-    if not note:
-        raise HTTPException(status_code=404, detail="Заметка не найдена")
-    return note
+    return stamped(scheme.Note, await _note(db, scenario.id, note_id))
 
 @router.post("", response_model=scheme.Note)
 async def create_note(
@@ -119,7 +121,7 @@ async def create_note(
 @router.put("/{note_id}", response_model=scheme.Note)
 async def update_note(
     note_id: UUID,
-    note_in: scheme.NoteCreate,
+    note_in: scheme.NoteUpdate,
     scenario: models.Scenario = Depends(get_scenario_edit),
     current_user: models.User = Depends(require_master),
     db: AsyncSession = Depends(get_db),
@@ -137,7 +139,8 @@ async def update_note(
     if not db_note:
         raise HTTPException(status_code=404, detail="Заметка не найдена")
 
-    data = note_in.model_dump(exclude_unset=True, mode="json")
+    await check_version(note_in.card_version, scheme.Note, lambda fresh: _note(fresh, scenario.id, note_id))
+    data = note_in.model_dump(exclude_unset=True, mode="json", exclude={"card_version"})
     parent_id = data.get("parent_note_id", db_note.parent_note_id)
     if "parent_note_id" in data or parent_id is not None:
         await _assert_valid_parent(
@@ -154,7 +157,9 @@ async def update_note(
     await db.commit()
     await db.refresh(db_note)
     await notify_active_sessions_for_scenario(db, scenario, ["notes"])
-    return db_note
+    out = scheme.Note.model_validate(db_note)
+    out.card_version = await version_now(scheme.Note, lambda fresh: _note(fresh, scenario.id, note_id))
+    return out
 
 @router.delete("/{note_id}", status_code=204)
 async def delete_note(

@@ -31,6 +31,7 @@ class GameItemBase(BaseModel):
 
 # RES GET_BY_ID
 class GameItemOut(GameItemBase, ORMWithTagsModel):
+    card_version: Optional[str] = None  # есть только у открытой карточки, см. services/card_version.py
     id: UUID
     source_entity_id: Optional[UUID] = None
     copied_from: Optional[UUID] = None

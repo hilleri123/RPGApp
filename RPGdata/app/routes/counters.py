@@ -9,6 +9,7 @@ from app.services.character_membership import in_scenario
 from app.auth import require_master
 from app.routes._helpers import get_scenario_or_404, get_scenario_edit, notify_active_sessions_for_scenario
 from app.services.scenario_entities import counters as counters_service
+from app.services.card_version import check_version, stamped, version_now
 
 router = APIRouter(prefix="/scenarios/{scenario_id}/counters", tags=["counters"])
 
@@ -49,7 +50,7 @@ async def get_by_id(
     current_user: models.User = Depends(require_master),
     db: AsyncSession = Depends(get_db),
 ):
-    return await _get_counter_or_404(db, scenario_id=scenario.id, counter_id=counter_id)
+    return stamped(scheme.Counter, await _get_counter_or_404(db, scenario_id=scenario.id, counter_id=counter_id))
 
 
 @router.post("", response_model=scheme.Counter)
@@ -89,7 +90,7 @@ async def create_counter(
 @router.put("/{counter_id}", response_model=scheme.Counter)
 async def update_counter(
     counter_id: UUID,
-    counter_in: scheme.CounterCreate,
+    counter_in: scheme.CounterUpdate,
     scenario: models.Scenario = Depends(get_scenario_edit),
     current_user: models.User = Depends(require_master),
     db: AsyncSession = Depends(get_db),
@@ -100,7 +101,9 @@ async def update_counter(
     db_counter = await _get_counter_or_404(db, scenario_id=scenario.id, counter_id=counter_id)
 
     # если меняется character_id, можно тоже проверить принадлежность
-    data = counter_in.model_dump(exclude_unset=True)
+    await check_version(counter_in.card_version, scheme.Counter, lambda fresh: _get_counter_or_404(
+        fresh, scenario_id=scenario.id, counter_id=counter_id))
+    data = counter_in.model_dump(exclude_unset=True, exclude={"card_version"})
     if "character_id" in data and data["character_id"] is not None:
         res = await db.execute(
             select(models.PlayerCharacter).where(
@@ -132,7 +135,11 @@ async def update_counter(
     await db.commit()
     await db.refresh(db_counter)
     await notify_active_sessions_for_scenario(db, scenario, ["counters"])
-    return db_counter
+    out = scheme.Counter.model_validate(db_counter)
+    out.card_version = await version_now(
+        scheme.Counter, lambda fresh: _get_counter_or_404(
+            fresh, scenario_id=scenario.id, counter_id=counter_id))
+    return out
 
 
 @router.post("/{counter_id}/adjust", response_model=scheme.Counter)

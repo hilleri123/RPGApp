@@ -111,7 +111,7 @@ async def test_update_counter_checks_character_inside_scenario():
     # первая выборка — сам счётчик, вторая — персонаж (чужой -> не найден)
     db = _SequenceDB(counter, None)
 
-    payload = scheme.CounterCreate.model_validate(
+    payload = scheme.CounterUpdate.model_validate(
         {"name": "x", "value": 1, "character_id": str(uuid.uuid4())}
     )
 

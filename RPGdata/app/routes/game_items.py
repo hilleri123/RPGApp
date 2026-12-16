@@ -15,6 +15,7 @@ from app.infrastructure.database import get_async_session as get_db
 from app.plugins.contracts import EntityPayload
 from app.scheme.common import UpsertResult, dump_entity_fields
 from app.scheme.game_item import ItemUpsertPayload, ItemUpsertResult
+from app.services.card_version import check_version, stamped, version_now
 from ._helpers import get_scenario_or_404, get_scenario_edit, validate_entity_data, apply_item_ownership, notify_active_sessions_for_scenario
 
 
@@ -113,7 +114,7 @@ async def get_by_id(
     current_user: models.User = Depends(require_master),
     db: AsyncSession = Depends(get_db),
 ):
-    return await _get_item_or_404(db, item_id, scenario.id)
+    return stamped(scheme.GameItemOut, await _get_item_or_404(db, item_id, scenario.id))
 
 
 @router.post("", response_model=ItemUpsertResult)
@@ -196,6 +197,8 @@ async def update_item(
         raise HTTPException(status_code=404, detail="Предмет не найден")
 
     payload = ItemUpsertPayload.model_validate_json(data)
+    await check_version(
+        payload.card_version, scheme.GameItemOut, lambda fresh: _get_item_or_404(fresh, item_id, scenario.id))
 
     result = await validate_entity_data(
         db=db,
@@ -238,7 +241,8 @@ async def update_item(
 
     item = await _get_item_or_404(db, obj.id, scenario.id)
     await notify_active_sessions_for_scenario(db, scenario, ["items"])
-    return ItemUpsertResult(**result.model_dump(), item=item)
+    version = await version_now(scheme.GameItemOut, lambda fresh: _get_item_or_404(fresh, item_id, scenario.id))
+    return ItemUpsertResult(**result.model_dump(), item=item, card_version=version)
 
 
 @router.delete("/{item_id}", response_model=dict)

@@ -24,7 +24,7 @@ class ApiToken(Base):
     name = Column(String, nullable=False)
     token_hash = Column(String(64), nullable=False, unique=True)
     hint = Column(String, nullable=False)
-    scopes = Column(JSON, nullable=False, default=list)  # read | write | comments
+    scopes = Column(JSON, nullable=False, default=list)  # read | write | comments | launched
     scenario_ids = Column(JSON, nullable=True)  # None — все сценарии владельца
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
     expires_at = Column(DateTime(timezone=True), nullable=True)

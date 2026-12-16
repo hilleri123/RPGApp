@@ -11,6 +11,7 @@ from app.auth import get_current_user
 from app.auth.permissions import PERM_EDIT_PARTIAL, PERM_READ
 from app.routes.scenarios.access import require_scenario_access
 from app.infrastructure.database import get_async_session as get_db
+from app.services.live_queue import live_queue
 from app.services.launched_scenario_service import (
     ConcurrentApproachError,
     LaunchedScenarioClosedError,
@@ -176,17 +177,18 @@ async def assign_player(
         raise HTTPException(status_code=404, detail="user not found")
     from app.services.launched_player_service import assign_launched_player, list_launched_players
 
-    try:
-        await assign_launched_player(
-            db,
-            launched=launched,
-            user_id=user_id,
-            character_id=payload.character_id,
-            color=payload.color,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    await db.commit()
+    async with live_queue(db, [launched.id]):
+        try:
+            await assign_launched_player(
+                db,
+                launched=launched,
+                user_id=user_id,
+                character_id=payload.character_id,
+                color=payload.color,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await db.commit()
     listed = await list_launched_players(db, launched_scenario_id)
     for item in listed["players"]:
         if item["user_id"] == user_id:

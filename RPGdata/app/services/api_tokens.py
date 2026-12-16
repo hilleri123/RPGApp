@@ -17,7 +17,7 @@ from app.auth.permissions import PERM_EDIT_PARTIAL, PERM_READ
 from app.routes.scenarios.access import require_scenario_access
 
 PREFIX = "rpg_"
-SCOPES = ("read", "write", "comments")
+SCOPES = ("read", "write", "comments", "launched")
 # Чаще не пишем: на каждый запрос ИИ обновлять строку незачем.
 SEEN_STEP = timedelta(minutes=1)
 
@@ -66,17 +66,23 @@ class Caller:
         if scope not in (self.token.scopes or []):
             raise HTTPException(403, f"У токена нет права «{scope}»")
 
-    def may_see(self, scenario_id: UUID) -> bool:
+    def may_see(self, scenario: models.Scenario) -> bool:
+        """Токен на заготовку открывает и её запущенные копии, если отмечены запущенные игры."""
         allowed = self.token.scenario_ids
-        return allowed is None or str(scenario_id) in allowed
+        return allowed is None or str(scenario.id) in allowed or str(scenario.source_scenario_id) in allowed
 
     async def scenario(self, db: AsyncSession, scenario_id: UUID, *, write: bool = False) -> models.Scenario:
         scenario = await db.get(models.Scenario, scenario_id)
-        if scenario is None or not self.may_see(scenario_id):
+        if scenario is None or not self.may_see(scenario):
             raise HTTPException(404, "Сценарий не найден")
         if scenario.is_session_snapshot:
-            raise HTTPException(403, "Запущенный сценарий по токену недоступен: только заготовка")
-        await require_scenario_access(db, self.user, scenario, PERM_EDIT_PARTIAL if write else PERM_READ)
+            if "launched" not in (self.token.scopes or []):
+                raise HTTPException(403, "Запущенные игры этому токену не открыты: только заготовка")
+            if write and scenario.lifecycle_status == "closed":
+                raise HTTPException(403, "Эта игра закрыта, менять её нельзя")
+        # Место игрока за чужим столом прав не даёт: API показывает тайны мастера.
+        await require_scenario_access(
+            db, self.user, scenario, PERM_EDIT_PARTIAL if write else PERM_READ, players=False)
         return scenario
 
 
