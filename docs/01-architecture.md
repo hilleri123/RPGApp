@@ -12,6 +12,7 @@
 | Общий вход `auth` | [go/cmd/auth/](../go/cmd/auth) | Go, схема `auth` в PostgreSQL | — |
 | Переговорка `table` | [go/cmd/table/](../go/cmd/table) | Go, SQLite и файлы рядом, на российском сервере | — |
 | Итоги игры `transcript` | [go/cmd/transcript/](../go/cmd/transcript) | Go, схема `transcript` в PostgreSQL, записи и PDF в своём томе | 6605 |
+| Правила игр `rules` | [go/cmd/rules/](../go/cmd/rules) | Go, без базы: считает ход и возвращает операции | — |
 | RabbitMQ | — | уведомления бота, сборка итогов | 6607 / 6608 |
 
 `RPGdata` и `RPGWebMainClient` подключены как git-сабмодули (см. [.gitmodules](../.gitmodules)), поэтому у них своя история коммитов и свои ветки.
@@ -99,9 +100,11 @@ flowchart TD
 
 ## Система плагинов правил
 
+Правила постепенно переезжают в сервис `rules`, как он устроен — в [AGENTS.md](../AGENTS.md). Ниже — то, что ещё считают плагины.
+
 Каждая ролевая система — отдельный плагин. Сценарий указывает систему в `Scenario.rule_id_str`, и по нему подбирается фабрика.
 
-**Бэкенд:** `DirPluginRegistry` ([registry_singleton.py](../RPGdata/app/plugins/registry_singleton.py)) сканирует `plugins/**/backend/plugin.py` и вызывает `create_plugin()`. Зарегистрировано 9 плагинов: `pbta_base`, `dungeon_world`, `gumshoe` (+ 3 варианта), `blades_in_the_dark`, `everyone_is_john`, `im_bitter_and_i_keep_records`.
+**Бэкенд:** `DirPluginRegistry` ([registry_singleton.py](../RPGdata/app/plugins/registry_singleton.py)) сканирует `plugins/**/backend/plugin.py` и вызывает `create_plugin()`. Зарегистрировано 8 плагинов: `pbta_base`, `dungeon_world`, `gumshoe` (+ 3 варианта), `blades_in_the_dark`, `everyone_is_john`.
 
 **Фронтенд:** зеркальная структура в `RPGWebMainClient/plugins/**`; `getPluginUI(rule_id_str)` ([uiRegistry.tsx](../RPGWebMainClient/app/plugins/uiRegistry.tsx)) лениво импортирует редакторы, вьюхи и `ActionHandler`. Если экспорта нет — подставляется заглушка из [mock.tsx](../RPGWebMainClient/app/plugins/mock.tsx).
 

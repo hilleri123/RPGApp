@@ -13,7 +13,6 @@ export const UI_LOADERS: Record<string, () => Promise<any>> = {
 
   blades_in_the_dark: () => import('@/plugins/blades_in_the_dark/base/ui'),
 
-  im_bitter_and_i_keep_records: () => import('@/plugins/im_bitter_and_i_keep_records/base/ui'),
   pbta: () => import('@/plugins/pbta/base/ui'),
   dungeon_world: () => import('@/plugins/pbta/dungeon_world/base/ui'),
   // dnd5e: () => import('@/plugins/dnd5e/ui'),

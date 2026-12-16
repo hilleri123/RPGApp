@@ -97,7 +97,7 @@ pull_master() {
 
 build_and_deploy() {
   log "Building images"
-  "${COMPOSE[@]}" build app auth web-client telegram-bot mcp transcript
+  "${COMPOSE[@]}" build app auth rules web-client telegram-bot mcp transcript
 
   log "Running Alembic migrations (migrate service)"
   # migrate uses the app image just built. --no-build keeps compose from compiling it again.
@@ -107,7 +107,7 @@ build_and_deploy() {
   verify_migrate
 
   log "Starting / recreating application services"
-  "${COMPOSE[@]}" up -d --no-build --force-recreate --remove-orphans auth app web-client telegram-bot mcp transcript
+  "${COMPOSE[@]}" up -d --no-build --force-recreate --remove-orphans auth rules app web-client telegram-bot mcp transcript
 
   log "Ensuring infrastructure services are up"
   "${COMPOSE[@]}" up -d --no-build db redis rabbitmq pg-backup

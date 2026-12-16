@@ -31,8 +31,8 @@ from weakref import WeakValueDictionary
 from app.infrastructure.redis_service import redis_client
 from app.logger import logger
 
-# TTL с запасом на обработку хода плагином: она идёт в процессе, без сетевых
-# вызовов, и укладывается в единицы миллисекунд.
+# TTL с запасом на обработку хода: сервису правил на него отведено 2 секунды
+# (TURN_SECONDS в app/rules/client.py).
 LOCK_TTL_MS = 10_000
 # Дольше срока блокировки: захват упавшего процесса успеет истечь сам.
 LOCK_WAIT_SECONDS = LOCK_TTL_MS / 1000 + 2

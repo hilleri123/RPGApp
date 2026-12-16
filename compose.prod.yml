@@ -50,6 +50,7 @@ services:
       YANDEX_API_KEY: ${YANDEX_API_KEY:-}
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
       TRANSCRIPT_URL: http://transcript:8094
+      RULES_URL: http://rules:8095
       TABLE_PUBLIC_URL: ${TABLE_PUBLIC_URL:-/table}
       TZ: Europe/Moscow
     # Ровно один воркер, и это ограничение архитектуры, а не экономия: реестр
@@ -270,6 +271,23 @@ services:
     depends_on:
       app:
         condition: service_started
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  rules:
+    # Правила игр: ядро присылает сцену и шаг хода, в ответ — что изменить. Базы нет.
+    mem_limit: 64m
+    cpus: 0.5
+    build:
+      context: ./go
+      target: rules
+    image: rpgzona/rules:latest
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Moscow
     logging:
       driver: "json-file"
       options:

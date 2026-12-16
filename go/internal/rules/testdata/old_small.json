@@ -1,0 +1,6422 @@
+[
+ {
+  "name": "игрок: начало",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": null,
+   "input": null,
+   "system": "dungeon_world",
+   "kind": "start"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: черновик",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "declaration": "Прыгаю",
+    "expression": "2d6"
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: плохая формула",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "expression": "2d6+1"
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "expression",
+     "message": "Неверный формат: используйте NdM (например 1d6, 3d8)",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: 0 кубов",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "expression": "0d6"
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "expression",
+     "message": "Число кубов должно быть от 1 до 100",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: одна грань",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "expression": "1d1"
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "expression",
+     "message": "Число граней должно быть от 2 до 1000",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: чужой правит",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "declaration": "чужое"
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Only initiator can edit",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: чужой отправляет",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Only initiator can submit",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: заявка",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: без заявки",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "expression": " 3D8 "
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "3D8",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "3D8",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: черновик на броске",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "declaration": "x"
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Patch not supported on this stage",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: чужой бросает",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "roll_seed": "s"
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Only initiator can roll",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: бросок",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "roll_seed": "seed-1"
+   },
+   "system": "dungeon_world",
+   "kind": "submit",
+   "rolls": {
+    "roll": {
+     "expression": "2d6",
+     "dice": [
+      4,
+      4
+     ],
+     "dice_sides": [
+      6,
+      6
+     ],
+     "total": 8,
+     "seed_hash": "0eb026731d9ea3f8"
+    }
+   }
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [
+    {
+     "type": "dice.roll",
+     "rolls": [
+      4,
+      4
+     ],
+     "total": 8,
+     "roll_seed": "seed-1",
+     "action": "2d6",
+     "character_name": "Бран"
+    }
+   ],
+   "logEvents": [
+    {
+     "log_type": "roll",
+     "title": "Прыгаю",
+     "dice": [
+      4,
+      4
+     ],
+     "roll_kind": "common.free_dice_roll",
+     "total": 8,
+     "seed": "seed-1",
+     "meta": {
+      "expression": "2d6",
+      "declaration": "Прыгаю",
+      "seed_hash": "0eb026731d9ea3f8",
+      "character_id": "00000000-0000-0000-0000-0000000000c1",
+      "character_name": "Бран"
+     }
+    },
+    {
+     "log_type": "action_text",
+     "text": "Заявка: Прыгаю",
+     "tags": [
+      "free_dice_roll"
+     ]
+    }
+   ],
+   "participantIds": [],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: бросок без заявки",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "3D8",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "3D8",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "roll_seed": "seed-2"
+   },
+   "system": "dungeon_world",
+   "kind": "submit",
+   "rolls": {
+    "roll": {
+     "expression": "3D8",
+     "dice": [
+      7,
+      1,
+      1
+     ],
+     "dice_sides": [
+      8,
+      8,
+      8
+     ],
+     "total": 9,
+     "seed_hash": "532b20b0105c9883"
+    }
+   }
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "3D8",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "",
+     "expression": "3D8",
+     "roll": {
+      "roll_seed": "seed-2",
+      "dice": [
+       7,
+       1,
+       1
+      ],
+      "total": 9,
+      "expression": "3D8"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [
+    {
+     "type": "dice.roll",
+     "rolls": [
+      7,
+      1,
+      1
+     ],
+     "total": 9,
+     "roll_seed": "seed-2",
+     "action": "3D8",
+     "character_name": "Бран"
+    }
+   ],
+   "logEvents": [
+    {
+     "log_type": "roll",
+     "title": "Свободный бросок (3D8)",
+     "dice": [
+      7,
+      1,
+      1
+     ],
+     "roll_kind": "common.free_dice_roll",
+     "total": 9,
+     "seed": "seed-2",
+     "meta": {
+      "expression": "3D8",
+      "declaration": "",
+      "seed_hash": "532b20b0105c9883",
+      "character_id": "00000000-0000-0000-0000-0000000000c1",
+      "character_name": "Бран"
+     }
+    }
+   ],
+   "participantIds": [],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: посторонний закрывает",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Only initiator or GM can close the result",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: мастер закрывает",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "completed",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "completed",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "игрок: сам закрывает",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "completed",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000001",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "completed",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000001"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: начало",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": null,
+   "input": null,
+   "system": "dungeon_world",
+   "kind": "start"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: черновик",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "declaration": "Прыгаю",
+    "expression": "2d6"
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: плохая формула",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "expression": "2d6+1"
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "expression",
+     "message": "Неверный формат: используйте NdM (например 1d6, 3d8)",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: 0 кубов",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "expression": "0d6"
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "expression",
+     "message": "Число кубов должно быть от 1 до 100",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: одна грань",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "expression": "1d1"
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "expression",
+     "message": "Число граней должно быть от 2 до 1000",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: чужой правит",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "declaration": "чужое"
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Only initiator can edit",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: чужой отправляет",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Only initiator can submit",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: заявка",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: без заявки",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "expression": " 3D8 "
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "3D8",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "3D8",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: черновик на броске",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "declaration": "x"
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Patch not supported on this stage",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: чужой бросает",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "roll_seed": "s"
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Only initiator can roll",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: бросок",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "roll_seed": "seed-1"
+   },
+   "system": "dungeon_world",
+   "kind": "submit",
+   "rolls": {
+    "roll": {
+     "expression": "2d6",
+     "dice": [
+      4,
+      4
+     ],
+     "dice_sides": [
+      6,
+      6
+     ],
+     "total": 8,
+     "seed_hash": "0eb026731d9ea3f8"
+    }
+   }
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [
+    {
+     "type": "dice.roll",
+     "rolls": [
+      4,
+      4
+     ],
+     "total": 8,
+     "roll_seed": "seed-1",
+     "action": "2d6",
+     "character_name": null
+    }
+   ],
+   "logEvents": [
+    {
+     "log_type": "roll",
+     "title": "Прыгаю",
+     "dice": [
+      4,
+      4
+     ],
+     "roll_kind": "common.free_dice_roll",
+     "total": 8,
+     "seed": "seed-1",
+     "meta": {
+      "expression": "2d6",
+      "declaration": "Прыгаю",
+      "seed_hash": "0eb026731d9ea3f8"
+     }
+    },
+    {
+     "log_type": "action_text",
+     "text": "Заявка: Прыгаю",
+     "tags": [
+      "free_dice_roll"
+     ]
+    }
+   ],
+   "participantIds": [],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: бросок без заявки",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "3D8",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "3D8",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "roll_seed": "seed-2"
+   },
+   "system": "dungeon_world",
+   "kind": "submit",
+   "rolls": {
+    "roll": {
+     "expression": "3D8",
+     "dice": [
+      7,
+      1,
+      1
+     ],
+     "dice_sides": [
+      8,
+      8,
+      8
+     ],
+     "total": 9,
+     "seed_hash": "532b20b0105c9883"
+    }
+   }
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "3D8",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "",
+     "expression": "3D8",
+     "roll": {
+      "roll_seed": "seed-2",
+      "dice": [
+       7,
+       1,
+       1
+      ],
+      "total": 9,
+      "expression": "3D8"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [
+    {
+     "type": "dice.roll",
+     "rolls": [
+      7,
+      1,
+      1
+     ],
+     "total": 9,
+     "roll_seed": "seed-2",
+     "action": "3D8",
+     "character_name": null
+    }
+   ],
+   "logEvents": [
+    {
+     "log_type": "roll",
+     "title": "Свободный бросок (3D8)",
+     "dice": [
+      7,
+      1,
+      1
+     ],
+     "roll_kind": "common.free_dice_roll",
+     "total": 9,
+     "seed": "seed-2",
+     "meta": {
+      "expression": "3D8",
+      "declaration": "",
+      "seed_hash": "532b20b0105c9883"
+     }
+    }
+   ],
+   "participantIds": [],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: посторонний закрывает",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Only initiator or GM can close the result",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: мастер закрывает",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "completed",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "completed",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "мастер: сам закрывает",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "completed",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-00000000000a",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "completed",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: начало",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": null,
+   "input": null,
+   "system": "dungeon_world",
+   "kind": "start"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: черновик",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "declaration": "Прыгаю",
+    "expression": "2d6"
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: плохая формула",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "expression": "2d6+1"
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "expression",
+     "message": "Неверный формат: используйте NdM (например 1d6, 3d8)",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: 0 кубов",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "expression": "0d6"
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "expression",
+     "message": "Число кубов должно быть от 1 до 100",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: одна грань",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "expression": "1d1"
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "expression",
+     "message": "Число граней должно быть от 2 до 1000",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: чужой правит",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "declaration": "чужое"
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Only initiator can edit",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: чужой отправляет",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Only initiator can submit",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: заявка",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: без заявки",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.declare",
+    "stageData": {},
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "1d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "expression": " 3D8 "
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "3D8",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "3D8",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: черновик на броске",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "declaration": "x"
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Patch not supported on this stage",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: чужой бросает",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "roll_seed": "s"
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Only initiator can roll",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: бросок",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "roll_seed": "seed-1"
+   },
+   "system": "dungeon_world",
+   "kind": "submit",
+   "rolls": {
+    "roll": {
+     "expression": "2d6",
+     "dice": [
+      4,
+      4
+     ],
+     "dice_sides": [
+      6,
+      6
+     ],
+     "total": 8,
+     "seed_hash": "0eb026731d9ea3f8"
+    }
+   }
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [
+    {
+     "type": "dice.roll",
+     "rolls": [
+      4,
+      4
+     ],
+     "total": 8,
+     "roll_seed": "seed-1",
+     "action": "2d6",
+     "character_name": null
+    }
+   ],
+   "logEvents": [
+    {
+     "log_type": "roll",
+     "title": "Прыгаю",
+     "dice": [
+      4,
+      4
+     ],
+     "roll_kind": "common.free_dice_roll",
+     "total": 8,
+     "seed": "seed-1",
+     "meta": {
+      "expression": "2d6",
+      "declaration": "Прыгаю",
+      "seed_hash": "0eb026731d9ea3f8"
+     }
+    },
+    {
+     "log_type": "action_text",
+     "text": "Заявка: Прыгаю",
+     "tags": [
+      "free_dice_roll"
+     ]
+    }
+   ],
+   "participantIds": [],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: бросок без заявки",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.roll",
+    "stageData": {
+     "rollSpec": {
+      "expression": "3D8",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "3D8",
+     "roll": null
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "roll_seed": "seed-2"
+   },
+   "system": "dungeon_world",
+   "kind": "submit",
+   "rolls": {
+    "roll": {
+     "expression": "3D8",
+     "dice": [
+      7,
+      1,
+      1
+     ],
+     "dice_sides": [
+      8,
+      8,
+      8
+     ],
+     "total": 9,
+     "seed_hash": "532b20b0105c9883"
+    }
+   }
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "3D8",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "",
+     "expression": "3D8",
+     "roll": {
+      "roll_seed": "seed-2",
+      "dice": [
+       7,
+       1,
+       1
+      ],
+      "total": 9,
+      "expression": "3D8"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [
+    {
+     "type": "dice.roll",
+     "rolls": [
+      7,
+      1,
+      1
+     ],
+     "total": 9,
+     "roll_seed": "seed-2",
+     "action": "3D8",
+     "character_name": null
+    }
+   ],
+   "logEvents": [
+    {
+     "log_type": "roll",
+     "title": "Свободный бросок (3D8)",
+     "dice": [
+      7,
+      1,
+      1
+     ],
+     "roll_kind": "common.free_dice_roll",
+     "total": 9,
+     "seed": "seed-2",
+     "meta": {
+      "expression": "3D8",
+      "declaration": "",
+      "seed_hash": "532b20b0105c9883"
+     }
+    }
+   ],
+   "participantIds": [],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: посторонний закрывает",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Only initiator or GM can close the result",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: мастер закрывает",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "completed",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "completed",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "без персонажа: сам закрывает",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "common.free_dice_roll",
+   "actorUserId": "00000000-0000-0000-0000-000000000002",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000002",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "common.free_dice_roll.result",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {},
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "common.free_dice_roll",
+    "stageKey": "completed",
+    "stageData": {
+     "rollSpec": {
+      "expression": "2d6",
+      "count": null,
+      "sides": null,
+      "modifiers": [],
+      "interpreter": "generic",
+      "layout": "combined"
+     }
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0",
+     "actor_user_id": "00000000-0000-0000-0000-000000000002",
+     "declaration": "Прыгаю",
+     "expression": "2d6",
+     "roll": {
+      "roll_seed": "seed-1",
+      "dice": [
+       4,
+       4
+      ],
+      "total": 8,
+      "expression": "2d6"
+     }
+    },
+    "status": "completed",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-000000000002"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "опыт: начало",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "grant_xp",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": null,
+   "input": null,
+   "system": "dungeon_world",
+   "kind": "start"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "опыт: игрок не может",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "grant_xp",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-000000000001",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": null,
+   "input": null,
+   "system": "dungeon_world",
+   "kind": "start"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Только мастер выдаёт опыт",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "",
+    "stageKey": "",
+    "stageData": {},
+    "context": {},
+    "status": "canceled",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "опыт: игрок отправляет",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "grant_xp",
+   "actorUserId": "00000000-0000-0000-0000-000000000001",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "character_ids": [
+     "00000000-0000-0000-0000-0000000000c1"
+    ],
+    "amount": 1
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Только мастер выдаёт опыт",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "опыт: никого",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "grant_xp",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "character_ids": [],
+    "amount": 1
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Выберите персонажа",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "опыт: ноль",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "grant_xp",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "character_ids": [
+     "00000000-0000-0000-0000-0000000000c1"
+    ],
+    "amount": "0"
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Укажите число опыта",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "опыт: не число",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "grant_xp",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "character_ids": [
+     "00000000-0000-0000-0000-0000000000c1"
+    ],
+    "amount": "много"
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Укажите число опыта",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "опыт: нет в сцене",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "grant_xp",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "character_ids": [
+     "00000000-0000-0000-0000-000000000001"
+    ],
+    "amount": 1
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": false,
+   "issues": [
+    {
+     "path": "",
+     "message": "Персонаж не в этой сцене",
+     "level": "error"
+    }
+   ],
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ },
+ {
+  "name": "опыт: двоим",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "grant_xp",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "character_ids": [
+     "00000000-0000-0000-0000-0000000000c1",
+     "00000000-0000-0000-0000-0000000000c2"
+    ],
+    "amount": "2",
+    "comment": " за смелость "
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.done",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 2,
+     "comment": "за смелость",
+     "character_ids": [
+      "00000000-0000-0000-0000-0000000000c1",
+      "00000000-0000-0000-0000-0000000000c2"
+     ]
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "completed",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [],
+   "sessionPatch": {
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "dataPatch": {
+       "xp": 5
+      }
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "dataPatch": {
+       "xp": 2
+      }
+     }
+    ]
+   },
+   "chronicleLines": [
+    {
+     "kind": "plugin:dw:xp",
+     "text": "за смелость",
+     "subject_kind": "character",
+     "subject_id": "00000000-0000-0000-0000-0000000000c1",
+     "payload": {
+      "amount": 2
+     },
+     "render": true
+    },
+    {
+     "kind": "plugin:dw:xp",
+     "text": "за смелость",
+     "subject_kind": "character",
+     "subject_id": "00000000-0000-0000-0000-0000000000c2",
+     "payload": {
+      "amount": 2
+     },
+     "render": true
+    }
+   ],
+   "can_close": true
+  }
+ },
+ {
+  "name": "опыт: отнять",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "grant_xp",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "character_ids": [
+     "00000000-0000-0000-0000-0000000000c1"
+    ],
+    "amount": -1
+   },
+   "system": "dungeon_world",
+   "kind": "submit"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.done",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": -1,
+     "comment": "",
+     "character_ids": [
+      "00000000-0000-0000-0000-0000000000c1"
+     ]
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "completed",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [],
+   "sessionPatch": {
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "dataPatch": {
+       "xp": 2
+      }
+     }
+    ]
+   },
+   "chronicleLines": [
+    {
+     "kind": "plugin:dw:xp",
+     "text": "",
+     "subject_kind": "character",
+     "subject_id": "00000000-0000-0000-0000-0000000000c1",
+     "payload": {
+      "amount": -1
+     },
+     "render": true
+    }
+   ],
+   "can_close": true
+  }
+ },
+ {
+  "name": "опыт: черновик",
+  "request": {
+   "scene": {
+    "id": "00000000-0000-0000-0000-0000000000f0",
+    "name": "Деревня",
+    "data": {
+     "weather": "дождь"
+    },
+    "characters": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000c1",
+      "name": "Бран",
+      "data": {
+       "xp": 3,
+       "hp": 10
+      },
+      "tags": [
+       "hero"
+      ]
+     },
+     {
+      "id": "00000000-0000-0000-0000-0000000000c2",
+      "name": "Искра",
+      "data": {}
+     }
+    ]
+   },
+   "players": [],
+   "links": {
+    "characterToUserId": {
+     "00000000-0000-0000-0000-0000000000c1": "00000000-0000-0000-0000-000000000001"
+    }
+   },
+   "actionKey": "grant_xp",
+   "actorUserId": "00000000-0000-0000-0000-00000000000a",
+   "participants": {
+    "gmUserId": "00000000-0000-0000-0000-00000000000a",
+    "initiatorUserId": "00000000-0000-0000-0000-00000000000a",
+    "participants": [],
+    "placeholders": {}
+   },
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "input": {
+    "amount": 5
+   },
+   "system": "dungeon_world",
+   "kind": "patch"
+  },
+  "response": {
+   "ok": true,
+   "issues": [],
+   "workflow": {
+    "actionKey": "grant_xp",
+    "stageKey": "grant_xp.form",
+    "stageData": {
+     "characters": [
+      {
+       "id": "00000000-0000-0000-0000-0000000000c1",
+       "name": "Бран"
+      },
+      {
+       "id": "00000000-0000-0000-0000-0000000000c2",
+       "name": "Искра"
+      }
+     ],
+     "amount": 1
+    },
+    "context": {
+     "scene_id": "00000000-0000-0000-0000-0000000000f0"
+    },
+    "status": "active",
+    "tags": []
+   },
+   "next": null,
+   "broadcasts": [],
+   "logEvents": [],
+   "participantIds": [
+    "00000000-0000-0000-0000-00000000000a"
+   ],
+   "sessionPatch": null,
+   "chronicleLines": [],
+   "can_close": false
+  }
+ }
+]

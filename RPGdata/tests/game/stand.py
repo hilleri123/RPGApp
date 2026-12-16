@@ -14,10 +14,12 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
@@ -40,6 +42,8 @@ AUTH_URL = f"http://{AUTH_HOST}:{AUTH_PORT}"
 TRANSCRIPT_HOST, TRANSCRIPT_PORT, TRANSCRIPT_SCHEMA = "transcript-test", 8094, "transcript_test"
 TRANSCRIPT_URL = f"http://{TRANSCRIPT_HOST}:{TRANSCRIPT_PORT}"
 CORE_PORT = 6699
+# Правила — настоящий сервис rules, но через посредника: тест может его «уронить» или ответить за него.
+RULES_HOST, RULES_PORT = "rules", 8095
 
 
 def pg_dsn(database: str) -> str:
@@ -48,7 +52,7 @@ def pg_dsn(database: str) -> str:
 
 def services_available() -> bool:
     for host, port in ((PG_HOST, 5432), ("redis", 6379), ("rabbitmq", 5672), (AUTH_HOST, AUTH_PORT),
-                       (TRANSCRIPT_HOST, TRANSCRIPT_PORT)):
+                       (TRANSCRIPT_HOST, TRANSCRIPT_PORT), (RULES_HOST, RULES_PORT)):
         try:
             socket.create_connection((host, port), timeout=2).close()
         except OSError:
@@ -145,6 +149,44 @@ def _ensure_vhost() -> str:
     return f"amqp://rpg:rpg@rabbitmq:5672/{TEST_DB}"
 
 
+class Rules:
+    """Посредник между ядром и сервисом правил."""
+
+    def __init__(self) -> None:
+        self.down = False
+        # Ответ вместо сервиса: получает запрос ядра, None — пропустить к сервису.
+        self.answer: Callable[[dict], dict | None] = lambda _request: None
+        rules = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                raw = self.rfile.read(int(self.headers["Content-Length"]))
+                if rules.down:
+                    self.send_error(503)
+                    return
+                own = rules.answer(json.loads(raw))
+                code, body = (200, json.dumps(own).encode()) if own is not None else self._pass(raw)
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _pass(self, raw: bytes) -> tuple[int, bytes]:
+                done = httpx.post(f"http://{RULES_HOST}:{RULES_PORT}{self.path}", content=raw, timeout=10)
+                return done.status_code, done.content
+
+            def log_message(self, *_args: Any) -> None:
+                pass
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self._server.server_port}"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def restore(self) -> None:
+        self.down, self.answer = False, lambda _request: None
+
+
 class Server:
     """uvicorn отдельным процессом: его можно убить и поднять посреди игры."""
 
@@ -154,6 +196,7 @@ class Server:
         self.log_path = Path(tempfile.gettempdir()) / f"rpg-game-tests-{self.port}.log"
         self.process: subprocess.Popen | None = None
         self.rabbit_url = ""
+        self.rules = Rules()
 
     @property
     def http(self) -> str:
@@ -181,6 +224,7 @@ class Server:
             "AUTH_SECRET_CORE": "dev-auth-core",
             "COOKIE_SECURE": "0",
             "TRANSCRIPT_URL": TRANSCRIPT_URL,
+            "RULES_URL": self.rules.url,
             "MEDIA_ROOT": str(self.media),
         }
         self.process = subprocess.Popen(

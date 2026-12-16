@@ -16,6 +16,10 @@ COPY --from=build /out/auth /auth
 COPY --from=build --chown=65532:65532 /keys /keys
 ENTRYPOINT ["/auth"]
 
+FROM gcr.io/distroless/static-debian12:nonroot AS rules
+COPY --from=build /out/rules /rules
+ENTRYPOINT ["/rules"]
+
 # Ретранслятор звука для российского сервера.
 FROM gcr.io/distroless/static-debian12:nonroot AS relay
 COPY --from=build /out/table-relay /table-relay

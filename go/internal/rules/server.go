@@ -1,0 +1,178 @@
+package rules
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"runtime/debug"
+)
+
+// Book — какие ходы есть в какой системе.
+type Book struct {
+	common  map[string]Action
+	systems map[string]map[string]Action
+}
+
+// NewBook заводит книгу. common — ходы, которые есть в каждой системе.
+func NewBook(common ...Action) *Book {
+	return &Book{common: byKey(common), systems: map[string]map[string]Action{}}
+}
+
+func (b *Book) System(id string, actions ...Action) *Book {
+	b.systems[id] = byKey(actions)
+	return b
+}
+
+func byKey(actions []Action) map[string]Action {
+	out := map[string]Action{}
+	for _, action := range actions {
+		out[action.Key()] = action
+	}
+	return out
+}
+
+func (b *Book) find(system, key string) Action {
+	if action := b.systems[system][key]; action != nil {
+		return action
+	}
+	return b.common[key]
+}
+
+// ErrUnknown — такого хода в системе нет: ядро и сервис разной версии.
+var ErrUnknown = errors.New("неизвестный ход")
+
+// Run выполняет один шаг хода.
+func (b *Book) Run(request Request) (Response, error) {
+	action := b.find(request.System, request.ActionKey)
+	if action == nil {
+		return Response{}, fmt.Errorf("%w: %s в %s", ErrUnknown, request.ActionKey, request.System)
+	}
+	var before *Workflow
+	if request.Workflow != nil {
+		if err := convert(request.Workflow, &before); err != nil {
+			return Response{}, err
+		}
+	}
+	t := &Turn{Request: request}
+	err := step(action, t)
+
+	var refused refusal
+	switch {
+	case errors.Is(err, errNeedRoll):
+		return Response{OK: true, Need: t.need}, nil
+	case errors.As(err, &refused):
+		// Отклонённый шаг ничего не меняет, даже если правила успели начать.
+		t = &Turn{Request: request}
+		t.Workflow = before
+		visible := []string{}
+		if before != nil {
+			visible = action.Visible(t)
+		}
+		return finish(Response{Issues: []Issue{refused.issue}, Workflow: before, ParticipantIDs: visible}), nil
+	case err != nil:
+		return Response{}, err
+	}
+	if request.Kind == "patch" {
+		t.Workflow.StageKey = before.StageKey
+	}
+	return finish(Response{
+		OK: true, Workflow: t.Workflow, ParticipantIDs: action.Visible(t),
+		Operations: t.ops, LogEvents: t.logs, CanClose: t.CanClose,
+	}), nil
+}
+
+func step(action Action, t *Turn) error {
+	if t.Kind == "start" {
+		t.Workflow = nil
+		return action.Start(t)
+	}
+	if t.Workflow == nil {
+		return errors.New("ход не начат")
+	}
+	if t.Workflow.Status != Active {
+		return Refuse("", "Этот ход уже закончен")
+	}
+	switch t.Kind {
+	case "submit":
+		return action.Submit(t)
+	case "patch":
+		return action.Patch(t)
+	}
+	return fmt.Errorf("неизвестный шаг %q", t.Kind)
+}
+
+// finish ставит пустые списки вместо null: ядро и экран ждут списков.
+func finish(r Response) Response {
+	if r.Issues == nil {
+		r.Issues = []Issue{}
+	}
+	if r.ParticipantIDs == nil {
+		r.ParticipantIDs = []string{}
+	}
+	if r.Operations == nil {
+		r.Operations = []map[string]any{}
+	}
+	if r.LogEvents == nil {
+		r.LogEvents = []map[string]any{}
+	}
+	if w := r.Workflow; w != nil {
+		if w.StageData == nil {
+			w.StageData = map[string]any{}
+		}
+		if w.Context == nil {
+			w.Context = map[string]any{}
+		}
+		if w.Tags == nil {
+			w.Tags = []string{}
+		}
+	}
+	return r
+}
+
+// maxBody — сцена со всеми персонажами и вещами. Рисунки бросков ядро сюда не шлёт.
+const maxBody = 32 << 20
+
+func (b *Book) Handler(log *slog.Logger) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /turn", func(w http.ResponseWriter, r *http.Request) {
+		// Ошибка в одном ходе не должна ронять правила остальным столам.
+		defer func() {
+			if broken := recover(); broken != nil {
+				log.Error("ход упал", "err", broken, "stack", string(debug.Stack()))
+				reply(w, http.StatusInternalServerError, map[string]string{"detail": "Ошибка в правилах"})
+			}
+		}()
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+		var request Request
+		if err == nil {
+			err = decode(raw, &request)
+		}
+		if err != nil {
+			reply(w, http.StatusUnprocessableEntity, map[string]string{"detail": "Запрос не разобран: " + err.Error()})
+			return
+		}
+		response, err := b.Run(request)
+		switch {
+		case errors.Is(err, ErrUnknown):
+			reply(w, http.StatusNotFound, map[string]string{"detail": err.Error()})
+		case err != nil:
+			log.Error("ход не выполнен", "action", request.ActionKey, "kind", request.Kind, "err", err)
+			reply(w, http.StatusInternalServerError, map[string]string{"detail": "Ошибка в правилах"})
+		default:
+			reply(w, http.StatusOK, response)
+		}
+	})
+	return mux
+}
+
+func reply(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}

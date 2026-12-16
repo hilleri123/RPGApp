@@ -22,6 +22,7 @@ services:
       YANDEX_API_KEY: ${YANDEX_API_KEY:-}
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
       TRANSCRIPT_URL: http://transcript:8094
+      RULES_URL: http://rules:8095
       TABLE_PUBLIC_URL: ${TABLE_PUBLIC_URL:-/table}
       TZ: Europe/Moscow
     healthcheck:
@@ -250,6 +251,17 @@ services:
     depends_on:
       app:
         condition: service_started
+
+  rules:
+    # Правила игр: ядро присылает сцену и шаг хода, в ответ — что изменить. Базы нет.
+    mem_limit: 64m
+    cpus: 0.5
+    build:
+      context: ./go
+      target: rules
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Moscow
 
   transcript:
     # Итоги игры: запись стола, речь, пересказ, PDF. Свои таблицы — в схеме transcript.

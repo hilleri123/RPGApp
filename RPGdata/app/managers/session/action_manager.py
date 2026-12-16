@@ -10,7 +10,11 @@ from app import models, scheme
 from app.logger import logger
 from .locks import session_writer
 from .scene_manager import SessionSceneManager
+from app.infrastructure.database import AsyncSessionLocal
+from app.models.session_object import SessionActionRow
 from app.plugins.registry_singleton import registry
+from app.rules.client import MOVED_ACTIONS, RulesUnavailable, rules
+from app.rules.operations import OperationError, Operations
 from app.services.action_events import (
     broadcast_to_log,
     extract_workflow_log_lines,
@@ -160,6 +164,46 @@ class SessionActionManager(SessionSceneManager):
             raise RuntimeError(f"rules plugin not found: {rule_id}")
         return plugin.get_factory()
 
+    async def _rules_turn(
+        self, inner: scheme.GameSessionInner, kind: str, payload: ActionContext, seen_by: Iterable[UUID] = (),
+    ) -> dict[str, Any]:
+        """Шаг хода: у сервиса правил, а ещё не перенесённый — у плагина."""
+        body = payload.model_dump(mode="json")
+        if payload.actionKey not in MOVED_ACTIONS:
+            return self._get_factory(inner).handle(kind=f"workflow.{kind}", entity="action", payload=body, context={})
+        try:
+            return await rules.turn(inner.rule_id_str, kind, body)
+        except RulesUnavailable:
+            # Ход остаётся, каким был: экран покажет причину, шаг можно повторить.
+            return {
+                "ok": False,
+                "issues": [{"path": "", "level": "error", "message": "Правила сейчас не отвечают, попробуйте ещё раз"}],
+                "workflow": body.get("workflow") or {"actionKey": payload.actionKey, "stageKey": ""},
+                "participantIds": [str(user_id) for user_id in seen_by],
+            }
+
+    async def _commit_turn(
+        self, inner: scheme.GameSessionInner, user: models.User, action: ActionRecord, operations: list[dict[str, Any]],
+    ) -> None:
+        """Операции правил и новое состояние хода — одной транзакцией."""
+        from app.services.chronicle import stamp_from_inner
+        from app.services.gesture_service import materialize_gestures
+
+        body = await materialize_gestures(action.model_dump(mode="json"), session_id=self.session_id, user_id=None)
+        async with AsyncSessionLocal() as db:
+            done = Operations(
+                db, session_id=UUID(str(self.session_id)), scenario_id=inner.scenario_id, user_id=user.id,
+                stamp=stamp_from_inner(inner, action.scene_id))
+            await done.apply(operations)
+            row = await db.get(SessionActionRow, action.id, with_for_update=True)
+            if row is None:
+                raise OperationError("Ход уже убран")
+            row.body = {**body, "_position": (row.body or {}).get("_position", 0)}
+            await db.commit()
+        await self.invalidate_entity_cache()
+        for item_id in done.gone_from_scenes:
+            await self.forget_object(item_id)
+
     # ---------- actions storage (Redis boundary) ----------
 
     def _list_actions(self, inner: scheme.GameSessionInner) -> list[ActionRecord]:
@@ -203,7 +247,7 @@ class SessionActionManager(SessionSceneManager):
             wrote = True
 
         for draft in log_events or []:
-            log = log_event_draft_to_model(user.id, draft)
+            log = log_event_draft_to_model(user.id, {"action_id": action.id, "action_key": action.actionKey, **draft})
             if log is None:
                 continue
             if getattr(log, "log_type", None) == "roll":
@@ -425,7 +469,6 @@ class SessionActionManager(SessionSceneManager):
         initiator_user_id: Optional[UUID] = None,
     ) -> Tuple[bool, list[str], Optional[dict[str, Any]]]:
         inner = await self._get_state()
-        factory = self._get_factory(inner)
 
         initiator_uid = initiator_user_id or user.id
         gm_uid = _user_uuid(inner.master)   # Optional[UUID]
@@ -451,12 +494,7 @@ class SessionActionManager(SessionSceneManager):
             inner=inner,
         )
 
-        wf_res = factory.handle(
-            kind="workflow.start",
-            entity="action",
-            payload=payload.model_dump(mode="json"),
-            context={},
-        )
+        wf_res = await self._rules_turn(inner, "start", payload)
 
         if not wf_res.get("ok"):
             logger.error(
@@ -519,6 +557,34 @@ class SessionActionManager(SessionSceneManager):
         except Exception:
             logger.exception("prepared seed restore failed session=%s", self.session_id)
 
+    async def _apply_plugin_result(
+        self, inner: scheme.GameSessionInner, user: models.User, action: ActionRecord, result: SubmitResult,
+    ) -> list[str]:
+        """Патч и летопись хода, который ещё считает плагин."""
+        extra_fields: list[str] = []
+        if result.sessionPatch is not None:
+            patch = result.sessionPatch
+            action.sessionPatch = patch
+
+            inner2, changed_fields = self._apply_session_patch_to_inner(inner, patch)
+            if changed_fields:
+                logger.info(
+                    "sessionPatch applied action_id=%s fields=%s keys=%s",
+                    action.id,
+                    changed_fields,
+                    sorted(k for k, v in (patch or {}).items() if v),
+                )
+            elif isinstance(patch, dict) and any(patch.values()):
+                logger.warning(
+                    "sessionPatch had entries but matched no entities action_id=%s keys=%s",
+                    action.id,
+                    sorted(k for k, v in patch.items() if v),
+                )
+            extra_fields += await self._persist_inner_fields(inner2, changed_fields)
+        if result.chronicleLines:
+            await self._write_chronicle_lines(inner, action.scene_id, user.id, list(result.chronicleLines))
+        return extra_fields
+
     @_serialized
     async def submit_action(
         self,
@@ -528,7 +594,6 @@ class SessionActionManager(SessionSceneManager):
         input_data: dict[str, Any],
     ) -> Tuple[bool, list[str], Optional[dict[str, Any]], Optional[list[dict[str, Any]]]]:
         inner = await self._get_state()
-        factory = self._get_factory(inner)
 
         actions = self._list_actions(inner)
         idx = self._find_action_index(actions, action_id)
@@ -537,6 +602,7 @@ class SessionActionManager(SessionSceneManager):
 
         action = actions[idx]
         prev_status = action.status or ""
+        before = action.model_copy(deep=True)
         input_data = dict(input_data or {})
         claimed = await self._take_prepared_seeds(user, action.workflow or {}, input_data)
         try:
@@ -550,12 +616,7 @@ class SessionActionManager(SessionSceneManager):
                 inner=inner,
             )
 
-            res = factory.handle(
-                kind="workflow.submit",
-                entity="action",
-                payload=payload.model_dump(mode="json"),
-                context={},
-            )
+            res = await self._rules_turn(inner, "submit", payload, action.participantIds)
             submit_result = SubmitResult.model_validate(_dump_json(res))
         except Exception:
             await self._give_back_prepared_seeds(user, claimed)
@@ -586,54 +647,51 @@ class SessionActionManager(SessionSceneManager):
             await self._save_actions(actions)
             return True, ["actions"], action.model_dump(mode="json"), None
 
-        claimed = []
         # ok=True
         new_wf = submit_result.workflow
         action.workflow = new_wf.model_dump()
         action.tags = tags
         action.status = (action.workflow.get("status") if isinstance(action.workflow, dict) else None) or action.status
-
-        extra_fields: list[str] = []
-        if submit_result.sessionPatch is not None:
-            patch = submit_result.sessionPatch
-            action.sessionPatch = patch
-
-            inner2, changed_fields = self._apply_session_patch_to_inner(inner, patch)
-            if changed_fields:
-                logger.info(
-                    "sessionPatch applied action_id=%s fields=%s keys=%s",
-                    action_id,
-                    changed_fields,
-                    sorted(k for k, v in (patch or {}).items() if v),
-                )
-            elif isinstance(patch, dict) and any(patch.values()):
-                logger.warning(
-                    "sessionPatch had entries but matched no entities action_id=%s keys=%s",
-                    action_id,
-                    sorted(k for k, v in patch.items() if v),
-                )
-            persisted = await self._persist_inner_fields(inner2, changed_fields)
-            extra_fields += persisted
-
         action.can_close = submit_result.can_close
-        if submit_result.chronicleLines:
-            await self._write_chronicle_lines(
-                inner,
-                action.scene_id,
-                user.id,
-                list(submit_result.chronicleLines),
+
+        moved = action.actionKey in MOVED_ACTIONS
+        if moved:
+            operations = submit_result.operations
+            if operations:
+                action.sessionPatch = {"operations": len(operations)}  # ход уже изменил игру, отменить его нельзя
+            try:
+                await self._commit_turn(inner, user, action, operations)
+            except OperationError as exc:
+                logger.error("rules operation refused action=%s key=%s: %s", action_id, action.actionKey, exc)
+                await self._give_back_prepared_seeds(user, claimed)
+                before.issues = [{"path": "", "level": "error", "message": str(exc)}]
+                before.lastError = {"at": "submit", "issues": before.issues}
+                actions[idx] = before
+                await self._save_actions(actions)
+                return True, ["actions"], before.model_dump(mode="json"), None
+            except Exception:
+                await self._give_back_prepared_seeds(user, claimed)
+                raise
+            extra_fields = ["characters", "npcs", "items"] if operations else []
+        else:
+            extra_fields = await self._apply_plugin_result(inner, user, action, submit_result)
+            actions[idx] = action
+            await self._save_actions(actions)
+
+        try:
+            log_fields = await self._emit_action_side_effects(
+                user,
+                action,
+                prev_status=prev_status,
+                broadcasts=(res.get("broadcasts") or []) if isinstance(res, dict) else list(submit_result.broadcasts or []),
+                log_events=log_events,
             )
-
-        actions[idx] = action
-        await self._save_actions(actions)
-
-        log_fields = await self._emit_action_side_effects(
-            user,
-            action,
-            prev_status=prev_status,
-            broadcasts=(res.get("broadcasts") or []) if isinstance(res, dict) else list(submit_result.broadcasts or []),
-            log_events=log_events,
-        )
+        except Exception:
+            if not moved:
+                raise
+            # Ход уже применён. Ошибка заставила бы клиента прислать его ещё раз.
+            logger.exception("action log failed action=%s", action_id)
+            log_fields = []
 
         inner = await self._get_state()
         scene_id = payload.scene.id
@@ -654,7 +712,6 @@ class SessionActionManager(SessionSceneManager):
         input_data: dict[str, Any],
     ) -> Tuple[bool, list[str], Optional[dict[str, Any]]]:
         inner = await self._get_state()
-        factory = self._get_factory(inner)
 
         actions = self._list_actions(inner)
         idx = self._find_action_index(actions, action_id)
@@ -675,12 +732,7 @@ class SessionActionManager(SessionSceneManager):
                 inner=inner,
             )
 
-            res = factory.handle(
-                kind="workflow.patch",
-                entity="action",
-                payload=payload.model_dump(mode="json"),
-                context={},
-            )
+            res = await self._rules_turn(inner, "patch", payload, action.participantIds)
             patch_result = SubmitResult.model_validate(_dump_json(res))
         except Exception:
             await self._give_back_prepared_seeds(user, claimed)

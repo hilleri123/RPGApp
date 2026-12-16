@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     table_public_url: str = (os.getenv('TABLE_PUBLIC_URL') or '/table').rstrip('/')
     # Записи стола, речь и PDF с итогами: сервис go/cmd/transcript.
     transcript_url: str = os.getenv('TRANSCRIPT_URL', 'http://transcript:8094')
+    # Правила игр: сервис go/cmd/rules.
+    rules_url: str = os.getenv('RULES_URL', 'http://rules:8095')
     # Флаг secure на куках с токенами. В проде включён по умолчанию, локально
     # выключен: по http браузер secure-куку просто не сохранит и логин отвалится.
     cookie_secure: bool = resolve_cookie_secure(

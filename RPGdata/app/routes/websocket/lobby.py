@@ -1,6 +1,9 @@
 
 from fastapi import HTTPException, Depends, APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import schema_json_of
+import asyncio
+from weakref import WeakValueDictionary
+
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi.security import OAuth2PasswordRequestForm
 import json
@@ -73,12 +76,18 @@ async def lobby_payload(lobby_m, connection_manager) -> Optional[Dict[str, Any]]
         return await redis_client.json().get(lobby_m._lobby_key())
 
 
+_broadcasting: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
 async def broadcast_lobby(lobby_m, connection_manager) -> None:
-    payload = await lobby_payload(lobby_m, connection_manager)
-    if not payload:
-        return
-    for member in await lobby_m.get_recipients():
-        await connection_manager.send_json(member.id, payload)
+    # Состояние читается и уходит по одному: иначе прочитанное раньше может прийти
+    # последним, и у человека останется старое лобби.
+    async with _broadcasting.setdefault(lobby_m._lobby_key(), asyncio.Lock()):
+        payload = await lobby_payload(lobby_m, connection_manager)
+        if not payload:
+            return
+        for member in await lobby_m.get_recipients():
+            await connection_manager.send_json(member.id, payload)
 
 
 async def _send_error(connection_manager, user_id, code: str, message: str) -> None:

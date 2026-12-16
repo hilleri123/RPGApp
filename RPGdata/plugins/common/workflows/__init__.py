@@ -1,4 +1,4 @@
-from .free_dice_roll.workflow import FreeDiceRollWorkflow
+from .free_dice_roll import FreeDiceRollWorkflow
 
 COMMON_WORKFLOWS = [FreeDiceRollWorkflow]
 

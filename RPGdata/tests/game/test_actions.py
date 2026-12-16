@@ -325,6 +325,10 @@ async def _dice(t, seat, actor: str):
     result = lambda s: ((s.one("action", action) or {}).get("workflow") or {}).get("context", {}).get("roll")  # noqa: E731
     for other in t.seats:
         await eventually(lambda o=other: result(o), what=f"бросок виден: {other.person.name}")
+    rolls = lambda: [x for x in t.m.all("log") if x.get("log_type") == "roll" and x.get("action_id") == action]  # noqa: E731
+    await eventually(rolls, what="бросок в журнале")
+    await t.settle()
+    assert len(rolls()) == 1, "один бросок — одна строка журнала"
     await seat.act("submit_action_step", action_id=action, input={})
     await eventually(lambda: not open_(t.m), what="ход закрыт")
     await seat.act("run_scene_action", scene_id=t.village, action_key="common.free_dice_roll")

@@ -104,7 +104,7 @@ def _as_uuid(value: UUID | str | None) -> UUID | None:
     return value if isinstance(value, UUID) else UUID(str(value))
 
 
-async def record_line(
+def add_line(
     db: AsyncSession,
     scenario_id: UUID,
     *,
@@ -140,6 +140,11 @@ async def record_line(
         author_user_id=_as_uuid(author_user_id),
     )
     db.add(row)
+    return row
+
+
+async def record_line(db: AsyncSession, scenario_id: UUID, **line: Any) -> models.ChronicleLine:
+    row = add_line(db, scenario_id, **line)
     await db.commit()
     await db.refresh(row)
     return row
