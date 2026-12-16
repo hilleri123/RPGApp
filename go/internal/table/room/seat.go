@@ -155,7 +155,7 @@ func (d *Desk) sit(ctx context.Context, s *seat, room Room) {
 					continue
 				}
 				s.remember(event.From, event.Data)
-				if _, err := d.Store.Participant(run, event.From, event.Data); err != nil {
+				if _, err := d.Store.Participant(run, resource(event.From), event.Data); err != nil {
 					log.Printf("участник: %v", err)
 				}
 			case "jingle":

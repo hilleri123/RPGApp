@@ -326,6 +326,17 @@ func TestRecordingStaysUntilTheCoreHasIt(t *testing.T) {
 	}
 }
 
+func TestChunkOfAnErasedRunIsDropped(t *testing.T) {
+	b := newBench(t)
+	b.call(lobby, "PATCH", "/room", `{"room_url":"`+link+`","inside":true}`)
+	run := b.latest(lobby).ID
+	b.must(b.store.EraseRun(run))
+	b.record(run, "a", "Аня", "раз")
+	if b.files() != 0 {
+		t.Fatalf("файлов %d", b.files())
+	}
+}
+
 func TestOneStuckRecordingDoesNotHoldTheOthers(t *testing.T) {
 	b := newBench(t)
 	for _, label := range []string{game, "session:2"} {

@@ -336,9 +336,9 @@ func (s *Store) erase(files, remove, key string) error {
 
 // bot — сам бот и служебный участник комнаты: в списке людей их нет.
 func bot(jitsiID, name string) bool {
-	name, id := strings.ToLower(strings.TrimSpace(name)), strings.ToLower(jitsiID)
+	name, id := strings.ToLower(strings.TrimSpace(name)), strings.ToLower(resource(jitsiID))
 	for _, own := range []string{"focus", "стол", "stol"} {
-		if name == own || strings.HasSuffix(id, "/"+own) {
+		if name == own || id == own {
 			return true
 		}
 	}
@@ -517,16 +517,19 @@ func (s *Store) NewFile() (string, error) {
 
 // AddSegment забирает дописанный кусок. Пробную запись из лобби не хранит, только её размер.
 func (s *Store) AddSegment(run, jitsiID, name string, started, ended time.Time, path string) error {
+	var keep bool
+	err := s.db.QueryRow(`SELECT keep FROM room WHERE label = (SELECT label FROM run WHERE id = ?)`, run).Scan(&keep)
+	if errors.Is(err, sql.ErrNoRows) { // заход стёрли, пока бот выходил из комнаты
+		return os.Remove(path)
+	} else if err != nil {
+		return err
+	}
 	participant, err := s.Participant(run, jitsiID, name)
 	if err != nil {
 		return err
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return err
-	}
-	var keep bool
-	if err := s.db.QueryRow(`SELECT keep FROM room WHERE label = (SELECT label FROM run WHERE id = ?)`, run).Scan(&keep); err != nil {
 		return err
 	}
 	id, file := uuid.NewString(), ""
