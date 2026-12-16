@@ -21,8 +21,13 @@ echo "==> Сборка"
 docker build --platform linux/amd64 --target table -t "$IMAGE" go
 
 echo "==> Отправка образа"
+OLD="$(remote "docker image inspect -f '{{.Id}}' $IMAGE 2>/dev/null" || true)"
 docker save "$IMAGE" | gzip | remote 'gunzip | docker load'
 remote 'cat > ~/rpg-table/compose.yml' < compose.table.yml
 
 echo "==> Запуск"
-remote 'cd ~/rpg-table && docker compose up -d --wait && docker image prune -f >/dev/null && docker compose ps'
+remote 'cd ~/rpg-table && docker compose up -d --wait && docker compose ps'
+# Прежний образ больше не нужен. Удаляем только его: на сервере живут чужие проекты.
+if [[ -n "$OLD" && "$OLD" != "$(remote "docker image inspect -f '{{.Id}}' $IMAGE")" ]]; then
+  remote "docker image rm $OLD >/dev/null" || echo "Прежний образ остался: $OLD" >&2
+fi
