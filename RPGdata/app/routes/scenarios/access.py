@@ -59,7 +59,10 @@ async def require_scenario_access(
     user: models.User,
     scenario: models.Scenario,
     min_permission: str = PERM_READ,
+    *,
+    players: bool = True,
 ) -> str:
+    """players=False — не пускать тех, у кого есть только место игрока в живой игре."""
     perm = await get_scenario_permission(db, user, scenario)
 
     if scenario.is_session_snapshot:
@@ -80,7 +83,7 @@ async def require_scenario_access(
             return PERM_READ
 
         # Player in an active session: read-only (character sheet schema/options, etc.).
-        if await _active_session_for_user(
+        if players and await _active_session_for_user(
             db, scenario_id=scenario.id, user_id=user.id, as_master=False
         ) and has_at_least(PERM_READ, min_permission):
             return PERM_READ

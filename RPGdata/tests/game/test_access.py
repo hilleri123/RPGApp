@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import uuid
 
+import asyncpg
 import pytest
-from stand import eventually
+from stand import TEST_DB, Person, eventually, pg_dsn
 from test_actions import known_actions
 from world import comparable, difference
 
@@ -125,3 +126,32 @@ async def test_stranger_is_not_let_in(table):
         assert done.status_code == 403, done.text
     seat = await stranger.sit(table.session_id, "player")
     assert (await eventually(lambda: seat.refused))["reason"] == "not_member"
+
+
+async def test_stranger_master_cannot_export_a_scenario(table):
+    """Выгрузка содержит тайны мастера: знать id чужого сценария мало."""
+    other = await Person(table.server, f"Чужой мастер {uuid.uuid4().hex[:8]}").sign_up(master=True)
+    try:
+        for scenario_id in (table.prep.id, table.launched_id):
+            for kind in ("pdf", "archive"):
+                done = await other.http.get(f"/scenarios/{scenario_id}/export/{kind}")
+                assert done.status_code == 403, f"{kind}: {done.status_code}"
+        assert (await other.http.get(f"/scenarios/{uuid.uuid4()}/export/pdf")).status_code == 404
+    finally:
+        await other.close()
+    own = await table.gm.http.get(f"/scenarios/{table.prep.id}/export/pdf")
+    assert own.status_code == 200 and own.content.startswith(b"%PDF"), own.text[:300]
+
+
+async def test_player_who_is_also_a_master_cannot_export_the_game(table):
+    """За этим столом он игрок, хотя у себя и ведёт игры."""
+    conn = await asyncpg.connect(pg_dsn(TEST_DB))
+    try:
+        await conn.execute('UPDATE "user" SET can_be_master = true WHERE id = $1', uuid.UUID(table.p1.id))
+    finally:
+        await conn.close()
+    for kind in ("pdf", "archive"):
+        done = await table.p1.http.get(f"/scenarios/{table.launched_id}/export/{kind}")
+        assert done.status_code == 403, f"{kind}: {done.status_code}"
+        own = await table.gm.http.get(f"/scenarios/{table.launched_id}/export/{kind}")
+        assert own.status_code == 200, own.text[:300]

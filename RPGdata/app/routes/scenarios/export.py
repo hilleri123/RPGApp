@@ -4,7 +4,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
@@ -22,6 +21,15 @@ from app.services.scenario_archive import (
 router = APIRouter(prefix="/scenarios", tags=["scenarios"])
 
 
+async def _exportable(db: AsyncSession, scenario_id: UUID, user: models.User) -> models.Scenario:
+    """В выгрузке лежат тайны мастера, поэтому игроку стола её не отдаём."""
+    scenario = await db.get(models.Scenario, scenario_id)
+    if scenario is None:
+        raise HTTPException(status_code=404, detail="Сценарий не найден")
+    await require_scenario_access(db, user, scenario, PERM_READ, players=False)
+    return scenario
+
+
 @router.get("/{scenario_id}/export/pdf")
 async def export_scenario_pdf(
     scenario_id: UUID,
@@ -30,6 +38,7 @@ async def export_scenario_pdf(
     db: AsyncSession = Depends(get_db),
 ):
     """Экспортирует сценарий в PDF"""
+    await _exportable(db, scenario_id, current_user)
     exporter = ScenarioPDFExporter()
     pdf_io = await exporter.export_scenario(db, scenario_id, include_master)
 
@@ -51,12 +60,7 @@ async def export_scenario_archive_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     """Экспортирует сценарий в ZIP (JSON + медиа)."""
-    result = await db.execute(select(models.Scenario).where(models.Scenario.id == scenario_id))
-    scenario = result.scalars().first()
-    if scenario is None:
-        raise HTTPException(status_code=404, detail="Сценарий не найден")
-
-    await require_scenario_access(db, current_user, scenario, PERM_READ)
+    scenario = await _exportable(db, scenario_id, current_user)
 
     try:
         zip_io = await export_scenario_archive(db, scenario_id)
