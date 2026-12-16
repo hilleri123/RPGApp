@@ -16,7 +16,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Cookie, File, Form, HTTPException, UploadFile
 from sqlalchemy import select
 
-from app.auth.auth_utils import verify_jwt
+from app.auth.tokens import user_id_of
 from app.infrastructure.database import AsyncSessionLocal
 from app.models.user import User
 
@@ -37,7 +37,7 @@ async def _who(access_token: Optional[str]) -> dict[str, Any] | None:
     if not access_token:
         return None
     try:
-        user_id = verify_jwt(access_token).user_id
+        user_id = await user_id_of(access_token)
     except Exception:
         return None
     async with AsyncSessionLocal() as db:

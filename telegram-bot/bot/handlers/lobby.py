@@ -7,7 +7,7 @@ from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message
 
-from bot.rpc import rpc_client
+from bot.api import api
 from bot.services.link_urls import login_url_for_telegram_user
 
 router = Router()
@@ -81,17 +81,14 @@ async def _handle_create_lobby(message: Message) -> None:
         return
 
     try:
-        result: dict[str, Any] = await rpc_client.call(
-            "create_lobby",
-            {
-                "master_telegram_id": from_user.id,
-                "master_username": from_user.username,
-                "lobby_name": lobby_name,
-                "tg_usernames": usernames,
-                # Сюда же после игры придёт PDF с итогами.
-                "chat_id": message.chat.id,
-                "thread_id": message.message_thread_id if message.is_topic_message else None,
-            },
+        result: dict[str, Any] = await api.create_lobby(
+            master_telegram_id=from_user.id,
+            master_username=from_user.username,
+            lobby_name=lobby_name,
+            tg_usernames=usernames,
+            # Сюда же после игры придёт PDF с итогами.
+            chat_id=message.chat.id,
+            thread_id=message.message_thread_id if message.is_topic_message else None,
         )
     except Exception as exc:
         await message.reply(f"Не удалось создать лобби: {exc}")

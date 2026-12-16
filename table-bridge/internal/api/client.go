@@ -42,7 +42,7 @@ type Table struct {
 
 type Client struct {
 	Base   string
-	Token  string
+	Auth   *Auth
 	HTTP   *http.Client
 	Upload *http.Client
 }
@@ -52,13 +52,13 @@ func New() Client {
 	if base == "" {
 		base = "http://app:8000"
 	}
-	token := os.Getenv("TABLE_BRIDGE_TOKEN")
-	if token == "" {
-		token = "dev-table-bridge"
+	secret := os.Getenv("TABLE_BRIDGE_TOKEN")
+	if secret == "" {
+		secret = "dev-table-bridge"
 	}
 	return Client{
 		Base:   base,
-		Token:  token,
+		Auth:   &Auth{URL: base + "/auth/token", ID: "table-bridge", Secret: secret},
 		HTTP:   &http.Client{Timeout: 30 * time.Second},
 		Upload: &http.Client{Timeout: 5 * time.Minute},
 	}
@@ -77,7 +77,9 @@ func (c Client) do(method, path string, body any) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("X-Table-Token", c.Token)
+	if err := c.Auth.Sign(req); err != nil {
+		return nil, err
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -262,7 +264,10 @@ func (c Client) UploadSegment(id, jitsiID, name string, started, ended time.Time
 		reader.CloseWithError(err)
 		return err
 	}
-	req.Header.Set("X-Table-Token", c.Token)
+	if err := c.Auth.Sign(req); err != nil {
+		reader.CloseWithError(err)
+		return err
+	}
 	req.Header.Set("Content-Type", form.FormDataContentType())
 	httpClient := c.Upload
 	if httpClient == nil {

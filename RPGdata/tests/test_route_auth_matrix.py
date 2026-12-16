@@ -18,8 +18,8 @@ AUTH_DEPENDENCIES = {
     "get_current_user_ws",
     "require_master",
     "require_admin",
-    # Не пользователь, а сервис: мостик стола приходит со своим ключом.
-    "require_bridge",
+    # Не пользователь, а сервис: бот и мостик стола приходят со своим токеном.
+    "require_service",
     # Помощник на домашней машине, тоже со своим токеном.
     "require_worker",
 }
@@ -33,7 +33,7 @@ PUBLIC_ROUTES = {
     ("POST", "/auth/refresh/token"): "обмен refresh-токена, проверяет его сам",
     ("POST", "/auth/telegram"): "вход из бота по подписи Telegram",
     ("POST", "/auth/link"): "вход по magic-link из бота",
-    ("POST", "/auth/distribution"): "подписка на рассылку до регистрации",
+    ("POST", "/auth/token"): "сервис меняет свой секрет на токен, проверяет его auth",
     ("GET", "/health"): "liveness-проба для healthcheck в compose",
     ("GET", "/rulesystems"): "каталог систем правил, данных пользователей нет",
     ("GET", "/integrations/flaticon/credits"): "атрибуция авторов иконок на странице контактов",

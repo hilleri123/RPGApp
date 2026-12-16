@@ -1,13 +1,13 @@
 # telegram-bot
 
-Отдельный сервис Telegram-бота. Общается с FastAPI (`RPGdata`) только через **RabbitMQ RPC**.
+Отдельный сервис Telegram-бота. Просит сервер по HTTP, а уведомления получает через RabbitMQ.
 
 ## Команды
 
 | Команда | Где | Действие |
 |---------|-----|----------|
 | `/start` | личка | Инструкция |
-| `/link` | личка | Одноразовая ссылка входа (токен выдаёт бэкенд через RPC) |
+| `/link` | личка | Одноразовая ссылка входа (токен выдаёт сервис `auth`) |
 | `/создать_лобби Название @p1 @p2` | группа | Создать лобби на бэке и разослать ссылки в ЛС |
 
 ## Env
@@ -16,18 +16,25 @@
 |------------|----------|
 | `BOT_TOKEN` | Токен Telegram-бота |
 | `WEB_CLIENT_URL` | База URL фронта для `/auth/link` |
-| `RABBIT_URL` | Например `amqp://rpg:rpg@rabbitmq:5672/` |
+| `RABBIT_URL` | Например `amqp://rpg:rpg@rabbitmq:5672/`; только уведомления |
+| `API_URL`, `AUTH_URL` | Сервер игры и сервис входа; по умолчанию адреса внутри compose |
+| `AUTH_SECRET_BOT` | Секрет бота для сервиса входа |
 
-## RPC
+## Как бот ходит на сервер
 
-- Exchange: `rpg.rpc` (direct)
-- Queue / routing key: `backend.bot.rpc` / `bot.rpc`
-- Methods: `create_link_token`, `create_lobby`
+По HTTP внутри compose, со своим коротким токеном от сервиса `auth` (`POST /oauth/token`, имя `telegram-bot`,
+секрет `AUTH_SECRET_BOT`). С этим токеном можно только три вещи:
+
+| Запрос | Куда | Что делает |
+|--------|------|------------|
+| `POST /links` | `auth` | одноразовая ссылка входа, 5 минут |
+| `POST /bot/lobbies` | сервер игры | создать лобби и пригласить игроков |
+| `PUT /bot/lobbies/{id}/topic` | сервер игры | привязать тему форума |
 
 ## Локально
 
 ```bash
-docker compose -f compose.dev.yml up telegram-bot rabbitmq app
+docker compose -f compose.dev.yml up telegram-bot rabbitmq app auth
 ```
 
 

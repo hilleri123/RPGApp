@@ -24,7 +24,8 @@ Usage: $(basename "$0") [--skip-pull]
   --skip-pull   Skip git pull (redeploy current checkout only)
 
 Pulls origin/master, builds images on this host, runs Alembic via the
-migrate service, then recreates app / web-client / telegram-bot.
+migrate service, then recreates the application containers. Missing service secrets
+are generated and appended to .env.
 EOF
 }
 
@@ -44,8 +45,24 @@ require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "'$1' not found in PATH"
 }
 
+# Секреты, которыми сервисы входят друг к другу. Никому, кроме compose, они не нужны,
+# поэтому скрипт придумывает их сам. Заглушка из репозитория (dev-…) не годится.
+ensure_service_secrets() {
+  local name value
+  for name in AUTH_SECRET_CORE AUTH_SECRET_BOT TABLE_BRIDGE_TOKEN; do
+    value="$(sed -n "s/^${name}=//p" .env | tail -1)"
+    if [[ -z "$value" || "$value" == dev-* ]]; then
+      log "Creating $name"
+      sed -i "/^${name}=/d" .env
+      [[ -z "$(tail -c1 .env)" ]] || echo >> .env
+      echo "${name}=$(openssl rand -hex 32)" >> .env
+    fi
+  done
+}
+
 check_env_file() {
   [[ -f .env ]] || die ".env missing — copy from .env.example and fill in values"
+  ensure_service_secrets
 
   # shellcheck disable=SC1091
   set -a
@@ -80,7 +97,7 @@ pull_master() {
 
 build_and_deploy() {
   log "Building images"
-  "${COMPOSE[@]}" build app web-client telegram-bot table-bridge mcp game-report
+  "${COMPOSE[@]}" build app auth web-client telegram-bot table-bridge mcp game-report
 
   log "Running Alembic migrations (migrate service)"
   # migrate uses the app image just built. --no-build keeps compose from compiling it again.
@@ -90,7 +107,7 @@ build_and_deploy() {
   verify_migrate
 
   log "Starting / recreating application services"
-  "${COMPOSE[@]}" up -d --no-build --force-recreate --remove-orphans app web-client telegram-bot table-bridge mcp game-report
+  "${COMPOSE[@]}" up -d --no-build --force-recreate --remove-orphans auth app web-client telegram-bot table-bridge mcp game-report
 
   log "Ensuring infrastructure services are up"
   "${COMPOSE[@]}" up -d --no-build db redis rabbitmq pg-backup
@@ -159,6 +176,7 @@ main() {
   require_cmd git
   require_cmd docker
   require_cmd curl
+  require_cmd openssl
 
   check_env_file
 

@@ -26,10 +26,10 @@ import os
 import re
 from pathlib import Path
 
+import bcrypt
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.auth.auth_service import get_password_hash
 from app.infrastructure.settings import settings
 
 PROD_ORIGINS = ("https://testapp-shurik.dev", "https://www.rpgzona.xyz", "https://rpgzona.xyz", "https://www.rpgzona.ru", "https://rpgzona.ru")
@@ -64,7 +64,7 @@ async def anonymize_db(base_url: str, map_out: Path) -> None:
         raise SystemExit("Только для временной базы prod_import (POSTGRES_DB=prod_import)")
     engine = create_async_engine(settings.sqlalchemy_database_url)
     password = os.getenv("DEV_PASSWORD", "dev-password")
-    hashed = get_password_hash(password)
+    hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
     replacements: dict[str, str] = {}
 
     async with engine.begin() as conn:

@@ -7,11 +7,32 @@ from pathlib import Path
 import httpx
 
 
+class ServiceAuth(httpx.Auth):
+    """Меняет секрет помощника на короткий токен сервера и обновляет его, когда срок вышел."""
+
+    requires_response_body = True
+
+    def __init__(self, token_url: str, secret: str):
+        self._url, self._secret, self._token = token_url, secret, ""
+
+    def auth_flow(self, request: httpx.Request):
+        for fresh in (False, True):
+            if fresh or not self._token:
+                answer = yield httpx.Request("POST", self._url, data={
+                    "grant_type": "client_credentials", "client_id": "ai-helper", "client_secret": self._secret})
+                answer.raise_for_status()
+                self._token = answer.json()["access_token"]
+            request.headers["Authorization"] = f"Bearer {self._token}"
+            response = yield request
+            if response.status_code != 401:
+                return
+
+
 class Api:
     def __init__(self, base_url: str, token: str, transport: httpx.BaseTransport | None = None):
         self._http = httpx.Client(
             base_url=f"{base_url}/internal/ai",
-            headers={"Authorization": f"Bearer {token}"},
+            auth=ServiceAuth(f"{base_url}/auth/token", token),
             timeout=120,
             transport=transport,
         )

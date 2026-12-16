@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from typing import List, Optional
+from fastapi import APIRouter, Cookie, Depends, HTTPException, status
+from typing import Any, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 from sqlalchemy.future import select
@@ -9,12 +9,16 @@ from sqlalchemy import or_
 
 from app import models
 from app import scheme
-from app.auth.auth_service import get_password_hash, verify_password_async
+from app.auth.accounts import mirror
+from app.auth.client import auth_client
 from app.auth.user import get_current_user
 from app.auth.role import require_admin
 from app.infrastructure.database import get_async_session as get_db
 from app.scheme.player_cabinet import MyCharactersOut, PlayedGamesOut
 from app.services.player_cabinet import my_characters, played_games
+
+# Эти поля хранит auth, в ядре — копия.
+_IN_AUTH = {"full_name": "name", "email": "email", "telegram_id": "telegram_id"}
 
 router = APIRouter(
     prefix="/users",
@@ -213,27 +217,27 @@ async def get_user(
 @router.put("/me", response_model=scheme.UserWithGroups)
 async def update_me(
     user_patch: scheme.UserSelfUpdate,
+    refresh_token: Optional[str] = Cookie(None),
     current_user: models.User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    new_password = user_patch.new_password
-    old_password = user_patch.old_password
+    account: dict[str, Any] = {
+        _IN_AUTH[k]: v for k, v in user_patch.model_dump(mode="json", exclude_unset=True).items() if k in _IN_AUTH}
+    if user_patch.new_password:
+        account |= {"password": user_patch.new_password, "old_password": user_patch.old_password,
+                    "keep_refresh": refresh_token or ""}
+    if account:
+        try:
+            changed = await auth_client.call("PATCH", f"/accounts/{current_user.id}", account)
+        except HTTPException as exc:
+            if exc.status_code == 401:  # не 401: иначе клиент решит, что кончился вход
+                raise HTTPException(400, "Неверный текущий пароль.") from exc
+            raise
+        current_user = await mirror(db, changed)
 
-    if new_password:
-        if current_user.hashed_password:
-            if not old_password:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Необходимо указать текущий пароль для смены."
-                )
-            if not await verify_password_async(old_password, current_user.hashed_password):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Неверный текущий пароль."
-                )
-        current_user.hashed_password = get_password_hash(new_password)
-
-    for k, v in user_patch.model_dump(mode='json', exclude_unset=True, exclude={"old_password", "new_password"}).items():
+    for k, v in user_patch.model_dump(
+        mode="json", exclude_unset=True, exclude={"old_password", "new_password", *_IN_AUTH}
+    ).items():
         setattr(current_user, k, v)
 
     await db.commit()
@@ -263,11 +267,14 @@ async def admin_update_user(
     if user.id == current_user.id and patch.get("is_admin") is False:
         raise HTTPException(400, "Нельзя снять права администратора с самого себя")
 
+    account: dict[str, Any] = {_IN_AUTH[k]: patch.pop(k) for k in _IN_AUTH if k in patch}
+    if user_patch.new_password:
+        account |= {"password": user_patch.new_password, "reset": True}
+    if account:
+        user = await mirror(db, await auth_client.call("PATCH", f"/accounts/{user.id}", account))
+
     for k, v in patch.items():
         setattr(user, k, v)
-
-    if user_patch.new_password:
-        user.hashed_password = get_password_hash(user_patch.new_password)
 
     await db.commit()
     await db.refresh(user)

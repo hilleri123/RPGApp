@@ -1,11 +1,17 @@
 # Сервисы на Go. Какой собрать — docker build --target <имя>.
-FROM golang:1.25-bookworm AS build
+FROM golang:1.26-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/...
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/... && mkdir /keys
 
 FROM gcr.io/distroless/static-debian12:nonroot AS mcp
 COPY --from=build /out/mcp /mcp
 ENTRYPOINT ["/mcp"]
+
+FROM gcr.io/distroless/static-debian12:nonroot AS auth
+COPY --from=build /out/auth /auth
+# Пустая папка с нужным владельцем: том для ключа наследует его при первом запуске.
+COPY --from=build --chown=65532:65532 /keys /keys
+ENTRYPOINT ["/auth"]

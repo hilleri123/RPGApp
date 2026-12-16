@@ -49,11 +49,6 @@ export interface RegisterRequest {
 
 // Ответ аутентификации
 export interface AuthResponse {
-  access_token: string;
-  token_type: string;
-  access_token_expires_at: string;
-  refresh_token: string;
-  refresh_token_expires_at: string;
   user: User;
 }
 
@@ -79,14 +74,6 @@ export interface RegisterFormData {
   password: string;
   confirmPassword: string;
   acceptTerms: boolean;
-}
-
-// Токен данные
-export interface TokenData {
-  access_token: string;
-  refresh_token?: string;
-  expires_in?: number;
-  token_type: string;
 }
 
 // Состояние аутентификации

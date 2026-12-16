@@ -24,8 +24,15 @@ class Server:
         self.segments, self.recaps = list(segments), list(recaps)
         self.results: list[tuple[str, dict]] = []
         self.tokens: set[str] = set()
+        self.issued, self.expired = 0, ""
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/auth/token":
+            assert b"client_secret=secret" in request.content
+            self.issued += 1
+            return httpx.Response(200, json={"access_token": f"t{self.issued}", "expires_in": 3600})
+        if request.headers["Authorization"] == self.expired:
+            return httpx.Response(401)
         self.tokens.add(request.headers["Authorization"])
         path = request.url.path.removeprefix("/api/internal/ai")
         if path == "/segments/claim":
@@ -112,8 +119,17 @@ def test_round_does_speech_then_recaps():
     assert [path for path, _ in server.results] == ["/segments/s1/result", "/segments/s2/result", "/recaps/r1/result"]
     assert server.results[0][1]["phrases"][0]["text"] == "Я открываю дверь."
     assert server.results[2][1] == {"text": "Рассказ."}
-    assert recognizer.unloaded and server.tokens == {"Bearer secret"}
+    assert recognizer.unloaded and server.tokens == {"Bearer t1"}
     assert seen[0]["options"]["num_ctx"] == 16384 and seen[0]["stream"] is False
+
+
+def test_expired_token_is_replaced_and_the_request_repeated():
+    server = Server(segments=[{"id": "s1", "duration_ms": 1}, {"id": "s2", "duration_ms": 1}])
+    api = server.api()
+    assert api.claim_segment()["id"] == "s1"
+    server.expired = "Bearer t1"
+    assert api.claim_segment()["id"] == "s2"
+    assert server.tokens == {"Bearer t1", "Bearer t2"}
 
 
 def test_broken_recording_does_not_stop_the_queue():
@@ -137,7 +153,11 @@ def test_no_model_in_ollama_means_no_job_is_taken():
 
 
 def test_late_result_is_not_an_error():
-    api = Api("http://game/api", "t", transport=httpx.MockTransport(lambda r: httpx.Response(409)))
+    def answer(request: httpx.Request) -> httpx.Response:
+        signing_in = request.url.path.endswith("/auth/token")
+        return httpx.Response(200, json={"access_token": "t"}) if signing_in else httpx.Response(409)
+
+    api = Api("http://game/api", "t", transport=httpx.MockTransport(answer))
     assert api.finish("segments", "s1", {"phrases": []}) is False
 
 

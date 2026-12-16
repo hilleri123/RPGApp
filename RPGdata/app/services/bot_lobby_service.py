@@ -1,4 +1,4 @@
-"""Lobby creation invoked by the Telegram bot via RabbitMQ RPC."""
+"""Lobby creation for the Telegram bot (`app/routes/bot.py`)."""
 
 from __future__ import annotations
 
@@ -46,19 +46,8 @@ async def _find_master(
             select(models.User).where(func.lower(models.User.tg) == _normalize_tg(username))
         )
         user = result.scalars().first()
-        if user is None:
-            return None
-
-        if user.telegram_id is None:
-            user.telegram_id = telegram_id
-            await db.commit()
-            await db.refresh(user)
-            return user
-
-        if user.telegram_id == telegram_id:
-            return user
-
-        return None
+        # К Telegram запись привяжет первый вход по ссылке; чужую, уже привязанную, не отдаём.
+        return user if user is not None and user.telegram_id is None else None
 
 
 async def _find_users_by_tg_usernames(usernames: list[str]) -> dict[str, models.User]:
@@ -179,23 +168,3 @@ async def create_lobby_from_bot(
         skipped_master=skipped_master,
         notified=result_notified,
     )
-
-
-async def create_lobby_from_bot_dict(
-    *,
-    master_telegram_id: int,
-    lobby_name: str,
-    tg_usernames: list[str],
-    master_username: str | None = None,
-    chat_id: int | None = None,
-    thread_id: int | None = None,
-) -> dict[str, Any]:
-    result = await create_lobby_from_bot(
-        master_telegram_id=master_telegram_id,
-        lobby_name=lobby_name,
-        tg_usernames=tg_usernames,
-        master_username=master_username,
-        chat_id=chat_id,
-        thread_id=thread_id,
-    )
-    return result_to_dict(result)

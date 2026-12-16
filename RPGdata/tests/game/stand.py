@@ -34,6 +34,9 @@ PG_PASSWORD = os.getenv("POSTGRES_PASSWORD") or "postgres"
 PG_HOST = "db"
 PASSWORD = "game-test-password"
 AI_TOKEN = "game-test-ai-token"
+# Сервис auth-test из compose.dev.yml: свой ключ и своя схема рядом с дев-данными.
+AUTH_HOST, AUTH_PORT, AUTH_SCHEMA = "auth-test", 8091, "auth_test"
+AUTH_URL = f"http://{AUTH_HOST}:{AUTH_PORT}"
 
 
 def pg_dsn(database: str) -> str:
@@ -41,7 +44,7 @@ def pg_dsn(database: str) -> str:
 
 
 def services_available() -> bool:
-    for host, port in ((PG_HOST, 5432), ("redis", 6379), ("rabbitmq", 5672)):
+    for host, port in ((PG_HOST, 5432), ("redis", 6379), ("rabbitmq", 5672), (AUTH_HOST, AUTH_PORT)):
         try:
             socket.create_connection((host, port), timeout=2).close()
         except OSError:
@@ -55,6 +58,11 @@ async def _recreate_database() -> None:
     try:
         await conn.execute(f'DROP DATABASE IF EXISTS "{TEST_DB}" WITH (FORCE)')
         await conn.execute(f'CREATE DATABASE "{TEST_DB}"')
+    finally:
+        await conn.close()
+    conn = await asyncpg.connect(pg_dsn(os.getenv("POSTGRES_DB") or "rpg_sessions"))
+    try:
+        await conn.execute(f"TRUNCATE {AUTH_SCHEMA}.account, {AUTH_SCHEMA}.login_link CASCADE")
     finally:
         await conn.close()
 
@@ -166,7 +174,8 @@ class Server:
             "RABBIT_URL": self.rabbit_url,
             "ENV": "development",
             "ROOT_PATH": "",
-            "BOT_TOKEN": "",
+            "AUTH_URL": AUTH_URL,
+            "AUTH_SECRET_CORE": "dev-auth-core",
             "COOKIE_SECURE": "0",
             "AI_WORKER_TOKEN": AI_TOKEN,
             "MEDIA_ROOT": str(self.media),

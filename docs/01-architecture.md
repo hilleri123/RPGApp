@@ -9,7 +9,8 @@
 | Telegram-бот | [telegram-bot/](../telegram-bot) | aiogram, aio-pika | — |
 | PostgreSQL | — | сценарии, пользователи, кампании | 6603 |
 | Redis | — | лобби, runtime сессий, launched-миры | 6606 |
-| RabbitMQ | — | RPC бот ↔ бэкенд | 6607 / 6608 |
+| Общий вход `auth` | [go/cmd/auth/](../go/cmd/auth) | Go, схема `auth` в PostgreSQL | — |
+| RabbitMQ | — | уведомления бота, сборка итогов | 6607 / 6608 |
 
 `RPGdata` и `RPGWebMainClient` подключены как git-сабмодули (см. [.gitmodules](../.gitmodules)), поэтому у них своя история коммитов и свои ветки.
 
@@ -142,32 +143,32 @@ flowchart LR
 | Email + пароль | `POST /auth/login` |
 | Регистрация | `POST /auth/register` |
 | Telegram Mini App | `POST /auth/telegram` (валидация `initData`) |
-| Magic-link | `POST /auth/link` (одноразовый токен из Redis, TTL 300 с) |
+| Magic-link | `POST /auth/link` (одноразовая ссылка из `auth`, 5 минут) |
 
 Все защищённые эндпоинты читают токен **только из cookie** ([user.py](../RPGdata/app/auth/user.py)) — Bearer-заголовок не поддерживается.
 
 ## Telegram-бот
 
-Бот вынесен в отдельный контейнер и **не имеет доступа к БД**. Вся бизнес-логика на бэкенде, общение — через RabbitMQ RPC (exchange `rpg.rpc`, очередь `backend.bot.rpc`):
+Бот вынесен в отдельный контейнер и **не имеет доступа к БД**. Он просит сервер по HTTP со своим токеном из `auth`, уведомления получает через RabbitMQ.
 
 ```mermaid
 sequenceDiagram
     participant U as Пользователь
     participant B as telegram-bot
-    participant MQ as RabbitMQ
+    participant A as auth
     participant API as RPGdata
-    participant R as Redis
 
     U->>B: /link
-    B->>MQ: "{id, method: create_link_token}"
-    MQ->>API: bot.rpc
-    API->>R: "tg_link:{token} (TTL 300s)"
-    API-->>MQ: "{id, result: url}"
-    MQ-->>B: reply_to
+    B->>A: POST /links
+    A-->>B: одноразовый токен (5 минут)
     B-->>U: ссылка для входа
+    U->>API: POST /auth/link
+    API->>A: POST /sessions
+    A-->>API: учётная запись и токены
+    API-->>U: куки входа
 ```
 
-Методы RPC: `create_link_token`, `create_lobby`.
+Права бота: `POST /links` в `auth`, `POST /bot/lobbies` и `PUT /bot/lobbies/{id}/topic` на сервере игры.
 
 ## Модель данных
 

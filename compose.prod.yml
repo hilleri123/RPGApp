@@ -42,11 +42,11 @@ services:
       POSTGRES_DB: rpg_sessions
       SECRET_KEY: ${SECRET_KEY}
       ENV: production
-      BOT_TOKEN: ${BOT_TOKEN}
+      AUTH_URL: http://auth:8091
+      AUTH_SECRET_CORE: "${AUTH_SECRET_CORE:?его создаёт deploy.sh}"
       WEB_CLIENT_URL: ${WEB_CLIENT_URL:-https://testapp-shurik.dev}
       ROOT_PATH: ""
       RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
-      TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:-dev-table-bridge}
       YANDEX_API_KEY: ${YANDEX_API_KEY:-}
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
       AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-}
@@ -75,8 +75,43 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      auth:
+        condition: service_started
     volumes:
       - media_data:/app/media
+
+  auth:
+    # Общий вход: имена, пароли, Telegram, токены людей и сервисов. Свои таблицы — в схеме auth.
+    mem_limit: 64m
+    cpus: 0.5
+    build:
+      context: ./go
+      target: auth
+    image: rpgzona/auth:latest
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: rpg_sessions
+      ENV: production
+      BOT_TOKEN: ${BOT_TOKEN}
+      AUTH_SECRET_CORE: "${AUTH_SECRET_CORE:?его создаёт deploy.sh}"
+      AUTH_SECRET_BOT: "${AUTH_SECRET_BOT:?его создаёт deploy.sh}"
+      TABLE_BRIDGE_TOKEN: "${TABLE_BRIDGE_TOKEN:?его создаёт deploy.sh}"
+      AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-}
+      TZ: Europe/Moscow
+    volumes:
+      # Ключ подписи. Пропадёт — auth заведёт новый, входы людей это переживут.
+      - auth_keys:/keys
+    depends_on:
+      db:
+        condition: service_healthy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   web-client:
     build:
@@ -198,6 +233,9 @@ services:
       BOT_TOKEN: ${BOT_TOKEN}
       WEB_CLIENT_URL: ${WEB_CLIENT_URL:-https://testapp-shurik.dev}
       RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
+      API_URL: http://app:8000
+      AUTH_URL: http://auth:8091
+      AUTH_SECRET_BOT: "${AUTH_SECRET_BOT:?его создаёт deploy.sh}"
       TELEGRAM_FORUM_CHAT_ID: ${TELEGRAM_FORUM_CHAT_ID:-}
       TZ: Europe/Moscow
       MEDIA_ROOT: /srv/media
@@ -225,7 +263,7 @@ services:
     restart: unless-stopped
     environment:
       TABLE_API_URL: http://app:8000
-      TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:-dev-table-bridge}
+      TABLE_BRIDGE_TOKEN: "${TABLE_BRIDGE_TOKEN:?его создаёт deploy.sh}"
       MEDIA_ROOT: /app/media
       TZ: Europe/Moscow
       # Переговорка пускает только российские IP. Прокси на старом сервере,
@@ -309,3 +347,4 @@ volumes:
   media_data:
   redis_data:
   rabbitmq_data:
+  auth_keys:

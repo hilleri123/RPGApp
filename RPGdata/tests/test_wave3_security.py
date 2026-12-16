@@ -267,48 +267,6 @@ def test_path_from_url_ignores_cache_busting_query():
     assert path is not None and path.name == "a.png"
 
 
-# --- BE-20: инвертированная проверка дубликата -----------------------------
-
-
-@pytest.mark.asyncio
-async def test_register_rejects_existing_name():
-    """Раньше найденный пользователь не давал исключения, и код шёл создавать
-    дубликат; ошибка выдавалась наоборот — при внутреннем сбое поиска."""
-    matvei = _module("app.routes.auth.matvei")
-    from app import scheme
-
-    existing = SimpleNamespace(id=uuid.uuid4(), full_name="Занято", email="a@b.c")
-    db = _RecordingDB(row=existing)
-    payload = scheme.UserCreate(full_name="Занято", email="new@b.c", password="123456")
-
-    with pytest.raises(HTTPException) as exc:
-        await matvei.register_user(user=payload, db=db)
-    assert exc.value.status_code == 400
-
-
-@pytest.mark.asyncio
-async def test_register_rejects_existing_email():
-    matvei = _module("app.routes.auth.matvei")
-    from app import scheme
-
-    # Первый запрос (по имени) не находит никого, второй (по email) — находит.
-    class _DB(_RecordingDB):
-        def __init__(self):
-            super().__init__()
-            self.calls = 0
-
-        async def execute(self, stmt):
-            self.calls += 1
-            self.row = None if self.calls == 1 else SimpleNamespace(id=uuid.uuid4())
-            return await super().execute(stmt)
-
-    payload = scheme.UserCreate(full_name="Новый", email="taken@b.c", password="123456")
-    with pytest.raises(HTTPException) as exc:
-        await matvei.register_user(user=payload, db=_DB())
-    assert exc.value.status_code == 400
-    assert "Email" in exc.value.detail
-
-
 # --- BE-12: CORS ----------------------------------------------------------
 
 
@@ -348,19 +306,17 @@ def test_cookie_secure_follows_settings():
     """Флаг больше не захардкожен: в проде включается, локально по http выключен."""
     import inspect
 
-    matvei = _module("app.routes.auth.matvei")
-    src = inspect.getsource(matvei._set_auth_cookies)
+    accounts = _module("app.auth.accounts")
+    src = inspect.getsource(accounts.set_cookies)
     assert "secure=settings.cookie_secure" in src
     assert "secure=False" not in src
 
 
-def test_refresh_endpoint_reuses_cookie_helper():
+def test_cookies_are_set_in_one_place():
     """Refresh дублировал установку куки со своим secure=False."""
     import inspect
 
-    matvei = _module("app.routes.auth.matvei")
-    src = inspect.getsource(matvei)
-    assert src.count("secure=") == 2, "остались другие места установки куки"
+    assert "set_cookie(" not in inspect.getsource(_module("app.routes.auth.matvei"))
 
 
 def test_cookie_secure_enabled_in_production():
@@ -376,26 +332,3 @@ def test_cookie_secure_can_be_forced_by_env():
 
     assert resolve_cookie_secure("true", "development") is True
     assert resolve_cookie_secure("false", "production") is False
-
-
-# --- BE-21: время жизни токенов -------------------------------------------
-
-
-def test_token_lifetime_constants_removed():
-    """Константы объявлялись дважды подряд; работавшие значения давали
-    access-токен на 91 год."""
-    auth_utils = _module("app.auth.auth_utils")
-
-    assert not hasattr(auth_utils, "AUTH_TIMEOUT_SECONDS")
-    assert not hasattr(auth_utils, "REFRESH_TOKEN_EXPIRE_DAYS")
-
-
-def test_token_lifetimes_come_from_settings():
-    from app.auth.auth_utils import TokenManager
-    from app.infrastructure.settings import settings
-
-    assert TokenManager.access_token_expire_hours == settings.access_token_lifetime_hours
-    assert TokenManager.refresh_token_expire_days == settings.refresh_token_lifetime_days
-    # Здоровые границы: не десятилетия.
-    assert TokenManager.access_token_expire_hours <= 24 * 14
-    assert TokenManager.refresh_token_expire_days <= 90

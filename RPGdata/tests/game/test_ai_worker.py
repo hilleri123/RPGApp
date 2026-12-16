@@ -121,7 +121,7 @@ async def test_server_without_a_token_refuses_everyone(monkeypatch):
     monkeypatch.setattr(settings, "ai_worker_token", "")
     with pytest.raises(HTTPException) as refused:
         await require_worker("Bearer ")
-    assert refused.value.status_code == 503
+    assert refused.value.status_code == 401
 
 
 # ── Речь ────────────────────────────────────────────────────────────────────

@@ -20,7 +20,10 @@ class BotSettings:
     token: str = os.getenv("BOT_TOKEN", "")
     web_client_url: str = _resolve_web_client_url()
     rabbit_url: str = os.getenv("RABBIT_URL", "amqp://rpg:rpg@rabbitmq:5672/")
-    rpc_timeout_seconds: float = float(os.getenv("BOT_RPC_TIMEOUT", "10"))
+    # Сервер игры и сервис входа внутри compose. Секретом бот получает свой короткий токен.
+    api_url: str = os.getenv("API_URL", "http://app:8000").rstrip("/")
+    auth_url: str = os.getenv("AUTH_URL", "http://auth:8091").rstrip("/")
+    auth_secret: str = os.getenv("AUTH_SECRET_BOT", "dev-auth-bot")
     forum_chat_id: str = os.getenv("TELEGRAM_FORUM_CHAT_ID", "").strip()
     # Общий том с файлами приложения: оттуда бот берёт PDF с итогами игры.
     media_root: str = os.getenv("MEDIA_ROOT", "/app/media")

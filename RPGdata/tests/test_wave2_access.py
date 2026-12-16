@@ -101,7 +101,7 @@ def test_update_me_uses_self_update_schema():
 
 
 @pytest.mark.asyncio
-async def test_update_me_ignores_role_fields_sent_by_client():
+async def test_update_me_ignores_role_fields_sent_by_client(monkeypatch):
     from app import scheme
 
     router = _module("app.routes.user.router")
@@ -118,6 +118,18 @@ async def test_update_me_ignores_role_fields_sent_by_client():
         hashed_password=None,
     )
     db = _FakeDB()
+    sent = {}
+
+    async def in_auth(_method, _path, body):
+        sent.update(body)
+        return body
+
+    async def copied(_db, account):
+        user.full_name = account["name"]
+        return user
+
+    monkeypatch.setattr(router.auth_client, "call", in_auth)
+    monkeypatch.setattr(router, "mirror", copied)
 
     # Клиент присылает лишние поля — pydantic их отбрасывает, до setattr они не доходят.
     patch = scheme.UserSelfUpdate.model_validate(
@@ -125,6 +137,7 @@ async def test_update_me_ignores_role_fields_sent_by_client():
     )
     await router.update_me(user_patch=patch, current_user=user, db=db)
 
+    assert sent == {"name": "Стало"}
     assert user.full_name == "Стало"
     assert user.is_admin is False
     assert user.can_be_master is False

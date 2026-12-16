@@ -1,4 +1,4 @@
-from .auth import Token, TokenData, User, UserCreate, UserUpdate, UserSelfUpdate
+from .auth import User, UserCreate, UserUpdate, UserSelfUpdate
 from .common import *
 from .scenario import *
 from .location import *

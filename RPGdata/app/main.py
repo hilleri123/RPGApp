@@ -21,9 +21,12 @@ from app.logger import LOG_CONFIG
 async def lifespan(app: FastAPI):
     asyncio.create_task(redis_listener())
 
-    from app.infrastructure.rabbitmq import start_bot_rpc_consumer, stop_bot_rpc_consumer
+    from app.auth.accounts import push_accounts
+    from app.infrastructure import rabbitmq
 
-    await start_bot_rpc_consumer()
+    # Обычно это доли секунды. Если auth лежит, игра поднимается без него, а перенос продолжается.
+    moving = asyncio.create_task(push_accounts())
+    await asyncio.wait({moving}, timeout=15)
     from app.services.change_scheduler import scheduler
 
     scheduler.start()
@@ -31,7 +34,8 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await scheduler.stop()
-        await stop_bot_rpc_consumer()
+        moving.cancel()
+        await rabbitmq.close()
 
 
 dictConfig(LOG_CONFIG)

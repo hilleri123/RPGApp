@@ -32,13 +32,16 @@ async def test_ws_auth_closes_its_session_and_does_not_log_cookies(monkeypatch):
             state["closed"] = True
             return False
 
-        async def execute(self, _stmt):
-            found = SimpleNamespace(id=user_id)
-            return SimpleNamespace(scalars=lambda: SimpleNamespace(first=lambda: found))
+        async def get(self, _model, wanted):
+            return SimpleNamespace(id=wanted)
+
+    async def reads(_token):
+        return user_id
 
     monkeypatch.setattr(auth_user, "AsyncSessionLocal", lambda: _Db())
-    monkeypatch.setattr(auth_user, "verify_jwt", lambda _t: SimpleNamespace(user_id=user_id))
-    monkeypatch.setattr(auth_user.logger, "info", lambda msg, *a: logged.append(str(msg)))
+    monkeypatch.setattr(auth_user, "user_id_of", reads)
+    for level in ("info", "warning"):
+        monkeypatch.setattr(auth_user.logger, level, lambda msg, *a: logged.append(str(msg)))
 
     ws = SimpleNamespace(cookies={"access_token": "secret-token"})
     found = await auth_user.get_current_user_ws(ws)

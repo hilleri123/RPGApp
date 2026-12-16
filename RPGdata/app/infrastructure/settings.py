@@ -3,8 +3,8 @@ from pydantic_settings import BaseSettings
 
 from app.logger import logger
 
-# Единственный источник ключа подписи JWT. Значение по умолчанию пригодно
-# только для локальной разработки.
+# Ключ, которым ядро подписывало токены до появления сервиса auth. Новых им не
+# подписываем, но старые входы проверяем, пока они не закончатся.
 DEFAULT_SECRET_KEY = 'your-secret-key-change-in-production'
 
 
@@ -20,15 +20,13 @@ class Settings(BaseSettings):
     sqlalchemy_database_url: str = f"postgresql+asyncpg://{os.getenv('POSTGRES_USER', 'postgres')}:{os.getenv('POSTGRES_PASSWORD', 'postgres')}@db:5432/{os.getenv('POSTGRES_DB', 'rpg_sessions')}"
     env: str = os.getenv('ENV', 'development')
     secret_key: str = os.getenv('SECRET_KEY', DEFAULT_SECRET_KEY)
-    algorithm: str = os.getenv('ALGORITHM', 'HS256')
-    bot_token: str = os.getenv('BOT_TOKEN', '')
-    table_bridge_token: str = os.getenv('TABLE_BRIDGE_TOKEN', 'dev-table-bridge')
+    # Общий вход: сервис go/cmd/auth. Сам ключ подписи есть только у него.
+    auth_url: str = os.getenv('AUTH_URL', 'http://auth:8091')
+    auth_secret_core: str = os.getenv('AUTH_SECRET_CORE', 'dev-auth-core')
     # Токен домашнего помощника (речь и пересказ). Пусто — помощника нет, отчёты его не ждут.
     ai_worker_token: str = os.getenv('AI_WORKER_TOKEN', '')
     # Сколько отчёт ждёт помощника, прежде чем собраться без него.
     report_ai_wait_hours: float = float(os.getenv('REPORT_AI_WAIT_HOURS') or 24)
-    access_token_lifetime_hours: int = 72
-    refresh_token_lifetime_days: int = 14
     # Флаг secure на куках с токенами. В проде включён по умолчанию, локально
     # выключен: по http браузер secure-куку просто не сохранит и логин отвалится.
     cookie_secure: bool = resolve_cookie_secure(

@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import hmac
 
 from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, field_validator
 from sqlalchemy import select
@@ -17,25 +16,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
 from app.auth import require_master
+from app.auth.tokens import service
 from app.infrastructure.database import get_async_session as get_db
-from app.infrastructure.settings import settings
 from app.services import table_session as svc
 from app.services.table_recap import build_recap
 
 router = APIRouter(tags=["table"])
 
-
-def require_bridge(x_table_token: str | None = Header(default=None)) -> None:
-    """Ключ мостика стола: эти ручки зовёт сервис, а не пользователь."""
-    expected = settings.table_bridge_token
-    if not expected or not x_table_token or not hmac.compare_digest(x_table_token, expected):
-        raise HTTPException(status_code=401, detail="Неверный ключ стола")
-
-
 internal = APIRouter(
     prefix="/internal/tables",
     tags=["table-internal"],
-    dependencies=[Depends(require_bridge)],
+    dependencies=[Depends(service("table"))],
 )
 
 

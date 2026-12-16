@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
+from app.auth.tokens import service
 from app.infrastructure.database import get_async_session as get_db
 from app.infrastructure.settings import settings
 from app.services import ai_jobs
@@ -21,13 +22,14 @@ from app.services.table_session import MEDIA_ROOT
 PROVIDER = "gigaam"
 
 
+_by_token = service("ai-jobs")
+
+
 async def require_worker(authorization: str | None = Header(default=None)) -> None:
-    expected = settings.ai_worker_token
-    if not expected:
-        raise HTTPException(status_code=503, detail="AI_WORKER_TOKEN не задан")
-    scheme, _, token = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not hmac.compare_digest(token.strip().encode(), expected.encode()):
-        raise HTTPException(status_code=401, detail="Неверный токен помощника")
+    # Помощник живёт на домашней машине и обновляется отдельно: его прежняя версия шлёт сам секрет.
+    secret = settings.ai_worker_token
+    if not secret or not hmac.compare_digest((authorization or "").encode(), f"Bearer {secret}".encode()):
+        await _by_token(authorization)
     await ai_jobs.mark_seen()
 
 

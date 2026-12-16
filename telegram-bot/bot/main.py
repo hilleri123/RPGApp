@@ -10,10 +10,10 @@ from aiogram import Bot, Dispatcher, Router
 from aiogram.filters import CommandStart
 from aiogram.types import BotCommand, Message
 
+from bot.api import api
 from bot.config import bot_settings
 from bot.events import run_events_consumer
 from bot.handlers import setup_routers
-from bot.rpc import rpc_client
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +50,6 @@ async def main() -> None:
     if not bot_settings.enabled:
         raise RuntimeError("BOT_TOKEN is not set")
 
-    await rpc_client.connect()
-
     bot = Bot(token=bot_settings.token)
     dp = Dispatcher()
     dp.include_router(setup_routers())
@@ -77,7 +75,7 @@ async def main() -> None:
         await dp.start_polling(bot)
     finally:
         events_task.cancel()
-        await rpc_client.close()
+        await api.close()
         await bot.session.close()
 
 

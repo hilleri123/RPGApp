@@ -51,8 +51,7 @@ async def cmd_link(message: Message) -> None:
         )
     except Exception as exc:
         await message.answer(
-            f"Не удалось получить ссылку: {exc}\n\n"
-            "Проверьте, что бэкенд и RabbitMQ запущены."
+            f"Не удалось получить ссылку: {exc}"
         )
         return
 

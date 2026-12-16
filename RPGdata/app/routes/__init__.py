@@ -18,6 +18,7 @@ from .chronicle import router as chronicle_router
 from .table_session import router as table_router, internal as table_internal_router
 from .game_report import router as game_report_router
 from .ai_worker import router as ai_worker_router
+from .bot import router as bot_router
 from .mentions import router as mentions_router
 from .prepared_seeds import router as prepared_seeds_router
 from .template_sets import routers as template_routers
@@ -45,6 +46,7 @@ routers = [
     table_router,
     game_report_router,
     ai_worker_router,
+    bot_router,
     table_internal_router,
     mentions_router,
     prepared_seeds_router,

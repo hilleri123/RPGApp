@@ -13,9 +13,9 @@ from aio_pika import ExchangeType, IncomingMessage
 from aiogram import Bot
 from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
+from bot.api import api
 from bot.config import bot_settings
 from bot.forum_rights import lacks_forum_admin_rights
-from bot.rpc import rpc_client
 
 logger = logging.getLogger(__name__)
 
@@ -163,10 +163,7 @@ async def _handle_lobby_created(bot: Bot, event: dict[str, Any]) -> None:
 
     thread_id = int(topic.message_thread_id)
     try:
-        await rpc_client.call(
-            "set_lobby_topic",
-            {"lobby_id": lobby_id, "topic_id": thread_id},
-        )
+        await api.set_lobby_topic(lobby_id, thread_id)
     except Exception:
         logger.exception("failed to store forum topic for lobby %s", lobby_id)
 

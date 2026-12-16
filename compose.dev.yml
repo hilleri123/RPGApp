@@ -14,11 +14,11 @@ services:
       POSTGRES_DB: rpg_sessions
       SECRET_KEY: ${SECRET_KEY}
       ENV: development
-      BOT_TOKEN: ${BOT_TOKEN}
+      AUTH_URL: http://auth:8091
+      AUTH_SECRET_CORE: ${AUTH_SECRET_CORE:-dev-auth-core}
       WEB_CLIENT_URL: ${WEB_CLIENT_URL:-http://localhost:6602}
       ROOT_PATH: /api
       RABBIT_URL: ${RABBIT_URL:-amqp://rpg:rpg@rabbitmq:5672/}
-      TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:-dev-table-bridge}
       YANDEX_API_KEY: ${YANDEX_API_KEY:-}
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
       AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-dev-ai-worker}
@@ -42,7 +42,60 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      auth:
+        condition: service_started
 
+
+  auth:
+    # Общий вход: имена, пароли, Telegram, токены людей и сервисов. Свои таблицы — в схеме auth.
+    mem_limit: 64m
+    cpus: 0.5
+    build:
+      context: ./go
+      target: auth
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: rpg_sessions
+      ENV: development
+      BOT_TOKEN: ${BOT_TOKEN}
+      AUTH_SECRET_CORE: ${AUTH_SECRET_CORE:-dev-auth-core}
+      AUTH_SECRET_BOT: ${AUTH_SECRET_BOT:-dev-auth-bot}
+      TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:-dev-table-bridge}
+      AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-dev-ai-worker}
+      TZ: Europe/Moscow
+    volumes:
+      # Ключ подписи. Пропадёт — auth заведёт новый, входы людей это переживут.
+      - auth_keys:/keys
+    depends_on:
+      db:
+        condition: service_healthy
+
+  auth-test:
+    # Вход для тестов игры: своя схема и свой ключ, дев-данные не трогает.
+    mem_limit: 64m
+    build:
+      context: ./go
+      target: auth
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: rpg_sessions
+      AUTH_SCHEMA: auth_test
+      ENV: development
+      BOT_TOKEN: "1:test"
+      AUTH_SECRET_CORE: dev-auth-core
+      AUTH_SECRET_BOT: dev-auth-bot
+      TABLE_BRIDGE_TOKEN: dev-table-bridge
+      AI_WORKER_TOKEN: dev-ai-worker
+      TZ: Europe/Moscow
+    depends_on:
+      db:
+        condition: service_healthy
 
   web-client:
     build:
@@ -144,6 +197,9 @@ services:
       BOT_TOKEN: ${BOT_TOKEN}
       WEB_CLIENT_URL: ${WEB_CLIENT_URL:-http://localhost:6602}
       RABBIT_URL: ${RABBIT_URL:-amqp://rpg:rpg@rabbitmq:5672/}
+      API_URL: http://app:8000
+      AUTH_URL: http://auth:8091
+      AUTH_SECRET_BOT: ${AUTH_SECRET_BOT:-dev-auth-bot}
       TELEGRAM_FORUM_CHAT_ID: ${TELEGRAM_FORUM_CHAT_ID:-}
       TZ: Europe/Moscow
       MEDIA_ROOT: /srv/media
@@ -223,3 +279,4 @@ volumes:
   media_data:
   redis_data:
   rabbitmq_data:
+  auth_keys:

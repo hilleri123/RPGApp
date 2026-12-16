@@ -9,8 +9,9 @@
 | **RPGdata** | API, WebSocket сессий и лобби, плагины систем | 6601 |
 | **RPGWebMainClient** | UI мастера и игрока | 6602 |
 | **mcp** | Инструменты для ИИ поверх `/api/v1` (`go/cmd/mcp`), снаружи — адрес сайта + `/mcp` | — |
-| **telegram-bot** | Отдельный бот (`telegram-bot/`), RPC через RabbitMQ | — |
-| **RabbitMQ** | Шина RPC (бот ↔ бэкенд; дальше — нейронки) | 5672 / 15672 |
+| **auth** | Общий вход: имена, пароли, Telegram, токены людей и сервисов (`go/cmd/auth`), только внутри compose | — |
+| **telegram-bot** | Отдельный бот (`telegram-bot/`), ходит на сервер по HTTP | — |
+| **RabbitMQ** | Уведомления бота и сборка итогов игры | 5672 / 15672 |
 | **PostgreSQL** | Сценарии, пользователи, кампании | 5432 |
 | **Redis** | Лобби, runtime сессий, launched-миры | 6379 |
 | **MinIO** | Файлы и медиа | 9000 |
@@ -56,7 +57,7 @@ UI: `/campaigns` — список и управление; в лобби мас�
 
 ## Telegram-бот
 
-Код: [`telegram-bot/`](telegram-bot/) (отдельный контейнер). Бизнес-логика (токены, лобби, пользователи) на бэкенде; бот ходит только через **RabbitMQ RPC** (`create_link_token`, `create_lobby`).
+Код: [`telegram-bot/`](telegram-bot/) (отдельный контейнер). Бот ходит на сервер по HTTP со своим токеном и умеет только создать лобби, привязать к нему тему и взять ссылку входа. Уведомления получает через RabbitMQ.
 
 | Команда | Где | Действие |
 |---------|-----|----------|
@@ -72,7 +73,7 @@ UI: `/campaigns` — список и управление; в лобби мас�
 
 Перед созданием лобби мастер должен хотя бы раз войти (Mini App или `/link`). Игроки матчатся по `@username` → поле `User.tg`.
 
-Переменные: `BOT_TOKEN`, `WEB_CLIENT_URL` (например `https://rpgzona.ru` — **не** `NEXT_PUBLIC_API_URL`), `RABBIT_URL` (по умолчанию `amqp://rpg:rpg@rabbitmq:5672/`). Management UI в dev: http://localhost:6608
+Переменные: `BOT_TOKEN`, `WEB_CLIENT_URL` (например `https://rpgzona.ru` — **не** `NEXT_PUBLIC_API_URL`), `AUTH_SECRET_BOT` (секрет бота в `auth`), `RABBIT_URL` (по умолчанию `amqp://rpg:rpg@rabbitmq:5672/`). Management UI в dev: http://localhost:6608
 
 ## API для ИИ
 

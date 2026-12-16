@@ -1,61 +1,53 @@
-from fastapi import Cookie, Depends, HTTPException, WebSocket, WebSocketException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+"""Кто делает запрос: человек по кукам входа."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import Cookie, Depends, HTTPException, Response, WebSocket, WebSocketException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.future import select
-from typing import Optional
 
-
-
-
-from .auth_utils import verify_jwt, decode_jwt
 from app.infrastructure.database import AsyncSessionLocal, get_async_session
-from app.models.user import User
 from app.logger import logger
+from app.models.user import User
 
-security = HTTPBearer()
+from .accounts import mirror, set_cookies
+from .tokens import renew, user_id_of
 
-PREFIX = "Bearer "
 
-
-async def get_user_by_token(
-        token: str
-        ):
-    async for db in get_async_session():
-        if token.startswith(PREFIX):
-            token = token[len(PREFIX):]
-        user_id = decode_jwt(token=token).user_id
-        stmt = select(User).where(User.id == user_id)
-        result = await db.execute(stmt)
-        user = result.scalars().first()
-
-        if not user:
-            raise HTTPException(status_code=404, detail=f"Пользователь не зарегстрирован.")
-        
-        return user
-
+async def _by_cookies(
+    db: AsyncSession, access_token: str | None, refresh_token: str | None,
+) -> tuple[User, dict[str, Any] | None]:
+    """Человек и, если короткий токен закончился, его продлённый вход."""
+    if access_token:
+        try:
+            user = await db.get(User, await user_id_of(access_token))
+        except HTTPException as exc:
+            if exc.status_code != 401 or not refresh_token:
+                raise
+        else:
+            if user is None:
+                raise HTTPException(401, "Пользователь не найден")
+            return user, None
+    if not refresh_token:
+        raise HTTPException(401, "Не авторизован")
+    # Картинки, музыка и сокет идут мимо клиента, который умеет обновлять вход сам.
+    session = await renew(refresh_token)
+    return await mirror(db, session["account"]), session
 
 
 async def get_current_user(
-    access_token: str = Cookie(None),  # читаем из cookie
-    db: AsyncSession = Depends(get_async_session)
+    response: Response,
+    access_token: str | None = Cookie(None),
+    refresh_token: str | None = Cookie(None),
+    db: AsyncSession = Depends(get_async_session),
 ) -> User:
-    if not access_token:
-        raise HTTPException(status_code=401, detail="Не авторизован")
-    
-    user_id = verify_jwt(access_token).user_id  # передаём строку, не credentials
-    
-    stmt = select(User).where(User.id == user_id)
-    result = await db.execute(stmt)
-    user = result.scalars().first()
-
-    if not user:
-        raise HTTPException(status_code=404, detail="Пользователь не зарегистрирован")
-    
+    user, renewed = await _by_cookies(db, access_token, refresh_token)
+    if renewed:
+        set_cookies(response, renewed)
     return user
 
 
-
-# auth/user.py — новая версия get_current_user_ws
 async def get_current_user_ws(
     websocket: WebSocket,
     db: AsyncSession | None = None,
@@ -69,24 +61,11 @@ async def get_current_user_ws(
     if db is None:
         async with AsyncSessionLocal() as short_db:
             return await get_current_user_ws(websocket, short_db)
-    # Читаем access_token из cookie WebSocket handshake запроса. Сами cookie
-    # не логируем: в них токен входа.
-    access_token = websocket.cookies.get("access_token")
-    
-    if not access_token:
-        raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION)
-    
+    # Сами cookie не логируем: в них токен входа.
     try:
-        user_id = verify_jwt(access_token).user_id
-    except Exception as e:
-        logger.error(f"verify_jwt failed: {e}")  # ← добавь это
-        raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION)
-    
-    stmt = select(User).where(User.id == user_id)
-    result = await db.execute(stmt)
-    user = result.scalars().first()
-    
-    if not user:
-        raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION)
-    
-    return user
+        user, _ = await _by_cookies(
+            db, websocket.cookies.get("access_token"), websocket.cookies.get("refresh_token"))
+        return user
+    except HTTPException as exc:
+        logger.warning("сокет без входа: %s", exc.detail)
+        raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION) from None

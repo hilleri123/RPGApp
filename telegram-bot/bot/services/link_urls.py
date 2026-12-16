@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
+from bot.api import api
 from bot.config import bot_settings
-from bot.rpc import rpc_client
 
 
 def login_url(token: str, *, next_path: str | None = None) -> str:
@@ -21,14 +21,6 @@ async def login_url_for_telegram_user(
     username: str | None = None,
     next_path: str | None = None,
 ) -> str:
-    result = await rpc_client.call(
-        "create_link_token",
-        {
-            "telegram_id": telegram_id,
-            "first_name": first_name,
-            "last_name": last_name,
-            "username": username,
-        },
-    )
-    token = result["token"]
+    token = await api.link_token(
+        telegram_id=telegram_id, first_name=first_name, last_name=last_name, username=username)
     return login_url(token, next_path=next_path)

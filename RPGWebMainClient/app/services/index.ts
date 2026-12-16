@@ -15,7 +15,6 @@ export type {
   ExtendedUser,
   LoginFormData,
   RegisterFormData,
-  TokenData,
   AuthState,
   AuthContextValue,
   AuthError,
