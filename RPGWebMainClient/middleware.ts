@@ -40,6 +40,7 @@ export function middleware(request: NextRequest) {
     pathname.startsWith('/api') ||
     pathname === '/mcp' || // вход по токену проверяет сам сервис
     pathname.startsWith('/table/') || // и здесь тоже: пропуск к столу
+    pathname.startsWith('/transcript/') || // и здесь: токен помощника
     pathname === '/favicon.ico' ||
     PUBLIC_FILE.test(pathname)
   ) {

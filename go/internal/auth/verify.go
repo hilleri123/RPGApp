@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +43,20 @@ func (v *Verifier) Ticket(ctx context.Context, raw string) (Claims, error) {
 		err = errors.New("это не пропуск к столу")
 	}
 	return claims, err
+}
+
+// Service проверяет токен сервиса и отдаёт его права.
+func (v *Verifier) Service(ctx context.Context, raw string) ([]string, error) {
+	var claims Claims
+	_, err := jwt.ParseWithClaims(raw, &claims, func(token *jwt.Token) (any, error) {
+		id, _ := token.Header["kid"].(string)
+		return v.key(ctx, id)
+	}, jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(Issuer), jwt.WithAudience(Audience),
+		jwt.WithExpirationRequired())
+	if err == nil && claims.Kind != "service" {
+		err = errors.New("это не токен сервиса")
+	}
+	return strings.Fields(claims.Scope), err
 }
 
 func (v *Verifier) key(ctx context.Context, id string) (*ecdsa.PublicKey, error) {

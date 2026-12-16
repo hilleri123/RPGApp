@@ -49,8 +49,7 @@ services:
       RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
       YANDEX_API_KEY: ${YANDEX_API_KEY:-}
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
-      AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-}
-      REPORT_AI_WAIT_HOURS: ${REPORT_AI_WAIT_HOURS:-24}
+      TRANSCRIPT_URL: http://transcript:8094
       TABLE_PUBLIC_URL: ${TABLE_PUBLIC_URL:-/table}
       TZ: Europe/Moscow
     # Ровно один воркер, и это ограничение архитектуры, а не экономия: реестр
@@ -99,6 +98,7 @@ services:
       BOT_TOKEN: ${BOT_TOKEN}
       AUTH_SECRET_CORE: "${AUTH_SECRET_CORE:?его создаёт deploy.sh}"
       AUTH_SECRET_BOT: "${AUTH_SECRET_BOT:?его создаёт deploy.sh}"
+      AUTH_SECRET_TRANSCRIPT: "${AUTH_SECRET_TRANSCRIPT:?его создаёт deploy.sh}"
       TABLE_BRIDGE_TOKEN: "${TABLE_BRIDGE_TOKEN:?его создаёт deploy.sh}"
       AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-}
       TZ: Europe/Moscow
@@ -241,12 +241,9 @@ services:
       API_URL: http://app:8000
       AUTH_URL: http://auth:8091
       AUTH_SECRET_BOT: "${AUTH_SECRET_BOT:?его создаёт deploy.sh}"
+      TRANSCRIPT_URL: http://transcript:8094
       TELEGRAM_FORUM_CHAT_ID: ${TELEGRAM_FORUM_CHAT_ID:-}
       TZ: Europe/Moscow
-      MEDIA_ROOT: /srv/media
-    volumes:
-      # PDF с итогами игры бот берёт отсюда.
-      - media_data:/srv/media:ro
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -279,32 +276,43 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  game-report:
-    # PDF с итогами игры: XeLaTeX, по одному отчёту за раз.
+  transcript:
+    # Итоги игры: запись стола, речь, пересказ, PDF. Свои таблицы — в схеме transcript.
+    # XeLaTeX собирает по одному отчёту за раз.
     mem_limit: 512m
     cpus: 0.5
     build:
-      context: ./RPGdata
-      target: report
-    image: rpgzona/app-report:latest
+      context: ./go
+      target: transcript
+    image: rpgzona/transcript:latest
     restart: unless-stopped
     environment:
-      PG_ENDPOINT: postgresql://db:5432
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: rpg_sessions
-      SECRET_KEY: ${SECRET_KEY}
-      ENV: production
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: rpg_sessions
+      CORE_URL: http://app:8000
+      AUTH_URL: http://auth:8091
+      AUTH_SECRET_TRANSCRIPT: "${AUTH_SECRET_TRANSCRIPT:?его создаёт deploy.sh}"
       RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
-      AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-}
+      # Помощник заведён, если у него есть токен. Нет — итоги его не ждут.
+      AI_HELPER: ${AI_WORKER_TOKEN:+1}
       REPORT_AI_WAIT_HOURS: ${REPORT_AI_WAIT_HOURS:-24}
-      MEDIA_ROOT: /app/media
+      # Отсюда сервис при первом запуске забирает записи, сделанные до его появления.
+      LEGACY_MEDIA: /legacy
       TZ: Europe/Moscow
+    ports:
+      # Сюда туннель приносит сервис переговорки, см. go/cmd/table/README.md. Наружу порт не смотрит.
+      - "127.0.0.1:6605:8094"
     volumes:
-      - media_data:/app/media
+      - transcript_data:/data
+      - media_data:/legacy
     depends_on:
+      # Прежнее ядро принимало записи само: забирать их можно, только когда оно остановлено.
       app:
         condition: service_started
+      db:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
     logging:
@@ -319,3 +327,4 @@ volumes:
   redis_data:
   rabbitmq_data:
   auth_keys:
+  transcript_data:

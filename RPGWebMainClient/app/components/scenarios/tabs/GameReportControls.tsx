@@ -33,6 +33,7 @@ export function GameReportControls({ sessionId }: { sessionId: string }) {
       const response = await fetch(`/api/sessions/${sessionId}/report`, { credentials: 'include' });
       if (!response.ok) throw new Error('Не удалось узнать, что с итогами');
       setState(await response.json());
+      setError('');
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : 'Не удалось узнать, что с итогами');
     }
@@ -102,7 +103,7 @@ export function GameReportControls({ sessionId }: { sessionId: string }) {
         onClick={() => void rebuild()}
         title="Собрать заново и разослать в Telegram: в группу, где создано лобби, иначе мастеру и игрокам в личку"
       >
-        {waiting ? 'Ждёт помощника…' : busy ? 'Собирается…' : 'Собрать и разослать заново'}
+        {waiting ? 'Ждёт помощника…' : busy ? 'Собирается…' : state?.status === 'error' ? 'Повторить' : 'Собрать и разослать заново'}
       </button>
       {waiting && (
         <>

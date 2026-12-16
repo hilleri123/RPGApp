@@ -1,0 +1,224 @@
+{
+ "course": {
+  "title": "Игра: «Тьма & друзья»",
+  "scenario": "Тёмный лес",
+  "started_at": "2026-11-17T16:30:00+00:00",
+  "finished_at": "2026-11-17T19:35:00+00:00",
+  "people": [
+   {
+    "name": "Мастер Ми",
+    "role": "Мастер",
+    "character": "",
+    "color": "4A4A4A"
+   },
+   {
+    "name": "Аня",
+    "role": "Игрок",
+    "character": "Жук",
+    "color": "E81111"
+   },
+   {
+    "name": "Боря",
+    "role": "Игрок",
+    "character": "Лиса_1",
+    "color": "2F7A3D"
+   },
+   {
+    "name": "Без цвета",
+    "role": "Игрок",
+    "character": "",
+    "color": ""
+   }
+  ],
+  "entries": [
+   {
+    "at": "2026-11-17T16:40:30+00:00",
+    "kind": "action",
+    "who": "Жук",
+    "text": "Удар в спину",
+    "lines": [
+     "2d6: 5 + 6 = 13",
+     "Урон #7"
+    ],
+    "color": "E81111",
+    "game_time": null
+   },
+   {
+    "at": "2026-11-17T16:41:40+00:00",
+    "kind": "roll",
+    "who": "Мастер",
+    "text": "1d6",
+    "lines": [
+     "4 = 4"
+    ],
+    "color": "4A4A4A",
+    "game_time": null
+   },
+   {
+    "at": "2026-11-17T16:42:00+00:00",
+    "kind": "note",
+    "who": "Жук",
+    "text": "Осматривается {вокруг} ~ ^ \\",
+    "lines": [],
+    "color": "E81111",
+    "game_time": null
+   },
+   {
+    "at": "2026-11-17T16:42:30+00:00",
+    "kind": "note",
+    "who": "",
+    "text": "Партия входит в лагерь",
+    "lines": [],
+    "color": "",
+    "game_time": "ночь"
+   },
+   {
+    "at": "2026-11-17T16:45:00+00:00",
+    "kind": "note",
+    "who": "",
+    "text": "Гаснет свет",
+    "lines": [],
+    "color": "",
+    "game_time": null
+   }
+  ],
+  "voices": {
+   "master": {
+    "name": "Мастер",
+    "color": "4A4A4A"
+   },
+   "character:11111111-1111-1111-1111-111111111111": {
+    "name": "Жук",
+    "color": "E81111"
+   },
+   "character:22222222-2222-2222-2222-222222222222": {
+    "name": "Лиса_1",
+    "color": "2F7A3D"
+   }
+  },
+  "marks": [
+   {
+    "at": "2026-11-17T15:40:00+00:00",
+    "game_time": "вечер"
+   },
+   {
+    "at": "2026-11-17T16:42:30+00:00",
+    "game_time": "ночь"
+   }
+  ],
+  "characters": [
+   {
+    "name": "Жук",
+    "player": "Аня",
+    "color": "E81111",
+    "rows": [
+     [
+      "Уровень",
+      "4"
+     ],
+     [
+      "ХП",
+      "12/20"
+     ]
+    ],
+    "containers": [
+     {
+      "name": "Сумка",
+      "items": [
+       "Верёвка",
+       "Факел ×2"
+      ]
+     },
+     {
+      "name": "Пояс",
+      "items": [
+       "Нож"
+      ]
+     }
+    ],
+    "wallet": "5 Монеты"
+   },
+   {
+    "name": "Лиса_1",
+    "player": "",
+    "color": "2F7A3D",
+    "rows": [],
+    "containers": [],
+    "wallet": ""
+   }
+  ],
+  "recipients": {
+   "telegram_ids": [
+    11,
+    22
+   ]
+  }
+ },
+ "recap": "Первый абзац.\nВторая строка.\n\nВторой & последний.",
+ "speech": [
+  {
+   "at": "2026-11-17T16:40:00+00:00",
+   "bind": "character:11111111-1111-1111-1111-111111111111",
+   "display_name": "Аня",
+   "text": "Я крадусь за спину орку."
+  },
+  {
+   "at": "2026-11-17T16:40:20+00:00",
+   "bind": "character:11111111-1111-1111-1111-111111111111",
+   "display_name": "Аня",
+   "text": "И бью."
+  },
+  {
+   "at": "2026-11-17T16:40:30+00:00",
+   "bind": "master",
+   "display_name": "Ведущий",
+   "text": "Кидай."
+  },
+  {
+   "at": "2026-11-17T16:43:20+00:00",
+   "bind": "character:11111111-1111-1111-1111-111111111111",
+   "display_name": "Аня",
+   "text": "Получилось? 50% & $5 [шанс] → да 🎲"
+  },
+  {
+   "at": "2026-11-17T16:43:30+00:00",
+   "bind": "",
+   "display_name": "Гость",
+   "text": "Ого!"
+  },
+  {
+   "at": "2026-11-17T16:43:35+00:00",
+   "bind": "",
+   "display_name": "",
+   "text": "  "
+  },
+  {
+   "at": "2026-11-17T16:43:36+00:00",
+   "bind": "",
+   "display_name": "",
+   "text": "Кто я?"
+  },
+  {
+   "at": "2026-11-17T16:45:00+00:00",
+   "bind": "character:22222222-2222-2222-2222-222222222222",
+   "display_name": "Боря",
+   "text": "Раз."
+  },
+  {
+   "at": "2026-11-17T16:45:46+00:00",
+   "bind": "character:22222222-2222-2222-2222-222222222222",
+   "display_name": "Боря",
+   "text": "Через паузу."
+  },
+  {
+   "at": "2026-11-17T16:46:31+00:00",
+   "bind": "character:22222222-2222-2222-2222-222222222222",
+   "display_name": "Боря",
+   "text": "Ровно 45 секунд."
+  }
+ ],
+ "source": "Жук: Я крадусь за спину орку. И бью.\n[Жук — Удар в спину: 2d6: 5 + 6 = 13; Урон #7]\nМастер: Кидай.\n[Мастер — 1d6: 4 = 4]\n[Осматривается {вокруг} ~ ^ \\]\n[Партия входит в лагерь]\nЖук: Получилось? 50% & $5 [шанс] → да 🎲\nГость: Ого!\nУчастник: Кто я?\n[Гаснет свет]\nЛиса_1: Раз.\nЛиса_1: Через паузу. Ровно 45 секунд.",
+ "tex": "\\documentclass[11pt,a4paper]{article}\n\\usepackage[top=2cm,bottom=2.2cm,left=2.2cm,right=2.2cm,headsep=0.8cm]{geometry}\n\\usepackage{fontspec}\n\\usepackage[russian]{babel}\n\\setmainfont{PT Serif}\n\\setsansfont{PT Sans}\n\\usepackage{xcolor}\n\\usepackage[most]{tcolorbox}\n\\usepackage{fancyhdr}\n\\usepackage{array}\n\\usepackage{enumitem}\n\\usepackage{microtype}\n\n\\definecolor{ink}{HTML}{2B2620}\n\\definecolor{muted}{HTML}{857A6E}\n\\definecolor{accent}{HTML}{7A3E1D}\n\\definecolor{paper}{HTML}{FBF7F1}\n\\definecolor{rule}{HTML}{D9CFC2}\n\\definecolor{who0}{HTML}{4A4A4A}\n\\definecolor{who1}{HTML}{E81111}\n\\definecolor{who2}{HTML}{2F7A3D}\n\n\\color{ink}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0.45em}\n\\linespread{1.08}\n\\emergencystretch=2em\n\n\\pagestyle{fancy}\n\\fancyhf{}\n\\renewcommand{\\headrulewidth}{0pt}\n\\fancyhead[L]{\\small\\sffamily\\color{muted}Игра: «Тьма \\& друзья»}\n\\fancyhead[R]{\\small\\sffamily\\color{muted}17.11.2026}\n\\fancyfoot[C]{\\small\\sffamily\\color{muted}\\thepage}\n\n\\newcommand{\\sectionhead}[1]{%\n  \\par\\vspace{1.2em}{\\sffamily\\bfseries\\Large\\color{accent}#1}\\par\n  \\vspace{-0.3em}{\\color{rule}\\rule{\\linewidth}{0.6pt}}\\par\\vspace{0.3em}}\n\n% Реплика: имя цветом говорящего, время на полях справа.\n\\newcommand{\\speech}[4]{%\n  \\par\\noindent{\\sffamily\\bfseries\\small\\color{#1}#2}\\hfill{\\sffamily\\scriptsize\\color{muted}#3}\\par\n  \\vspace{-0.25em}\\noindent #4\\par}\n\n% Заметка мастера и хроника.\n\\newcommand{\\note}[2]{%\n  \\par\\noindent{\\itshape\\color{muted}#2}\\hfill{\\sffamily\\scriptsize\\color{muted}#1}\\par}\n\n\\newtcolorbox{actionbox}[3]{%\n  enhanced, breakable, colback=paper, colframe=#1, boxrule=0pt, leftrule=3pt, arc=1.5pt,\n  left=8pt, right=8pt, top=4pt, bottom=4pt, before skip=6pt, after skip=6pt,\n  fontupper=\\small,\n  title={\\sffamily\\bfseries\\small #2\\hfill\\mdseries\\scriptsize #3},\n  coltitle=#1, colbacktitle=paper, attach title to upper, after title={\\par\\vspace{2pt}}}\n\n\\newtcolorbox{charcard}[1]{%\n  enhanced, colback=white, colframe=#1, boxrule=0.6pt, leftrule=3pt, arc=2pt,\n  left=10pt, right=10pt, top=6pt, bottom=6pt, before skip=8pt, after skip=8pt}\n\n\\begin{document}\n\n{\\sffamily\n{\\color{accent}\\fontsize{26}{30}\\selectfont\\bfseries Игра: «Тьма \\& друзья»\\par}\n\\vspace{0.4em}\n{\\Large\\color{ink}Тёмный лес\\par}\n\\vspace{0.3em}\n{\\color{muted}17.11.2026, 19:30--22:35 · 3 ч 05 мин\\par}\n}\n\n\\sectionhead{За столом}\n\\renewcommand{\\arraystretch}{1.25}\n\\begin{tabular}{@{}>{\\sffamily\\small\\color{muted}}l >{\\bfseries}l l@{}}\nМастер & \\textcolor{who0}{Мастер Ми} &  \\\\\nИгрок & \\textcolor{who1}{Аня} & Жук \\\\\nИгрок & \\textcolor{who2}{Боря} & Лиса\\_1 \\\\\nИгрок & Без цвета &  \\\\\n\\end{tabular}\n\n\\sectionhead{Что произошло}\nПервый абзац. Вторая строка.\n\nВторой \\& последний.\n\n\\sectionhead{Ход игры}\n\\speech{who1}{Жук}{19:40 · вечер}{Я крадусь за спину орку. И бью.}\n\\begin{actionbox}{who1}{Жук: Удар в спину}{19:40}\n2d6: 5 + 6 = 13\\par\nУрон \\#7\\par\n\\end{actionbox}\n\\speech{who0}{Мастер}{19:40 · вечер}{Кидай.}\n\\begin{actionbox}{who0}{Мастер: 1d6}{19:41}\n4 = 4\\par\n\\end{actionbox}\n\\note{19:42}{Жук: Осматривается \\{вокруг\\} \\textasciitilde{} \\textasciicircum{} \\textbackslash{}}\n\\note{19:42}{Партия входит в лагерь}\n\\speech{who1}{Жук}{19:43 · ночь}{Получилось? 50\\% \\& \\$5 {[}шанс{]} \\ensuremath{\\rightarrow} да }\n\\speech{muted}{Гость}{19:43 · ночь}{Ого!}\n\\speech{muted}{Участник}{19:43 · ночь}{Кто я?}\n\\note{19:45}{Гаснет свет}\n\\speech{who2}{Лиса\\_1}{19:45 · ночь}{Раз.}\n\\speech{who2}{Лиса\\_1}{19:45 · ночь}{Через паузу. Ровно 45 секунд.}\n\n\\sectionhead{Персонажи на конец игры}\n\\begin{charcard}{who1}\n{\\sffamily\\bfseries\\large\\color{who1}Жук}\\hfill{\\sffamily\\small\\color{muted}Аня}\\par\n\\vspace{0.2em}\n\\begin{tabular}{@{}>{\\sffamily\\small\\color{muted}}l l@{}}\nУровень & 4 \\\\\nХП & 12/20 \\\\\n\\end{tabular}\\par\n{\\sffamily\\small\\color{muted}Кошелёк:} 5 Монеты\\par\n{\\sffamily\\small\\color{muted}Сумка:} {\\small Верёвка, Факел ×2}\\par\n{\\sffamily\\small\\color{muted}Пояс:} {\\small Нож}\\par\n\\end{charcard}\n\\begin{charcard}{who2}\n{\\sffamily\\bfseries\\large\\color{who2}Лиса\\_1}\\par\n\\end{charcard}\n\n\\end{document}",
+ "file_name": "Игра- Тьма  друзья 17.11.2026.pdf",
+ "tex_mute": "\\documentclass[11pt,a4paper]{article}\n\\usepackage[top=2cm,bottom=2.2cm,left=2.2cm,right=2.2cm,headsep=0.8cm]{geometry}\n\\usepackage{fontspec}\n\\usepackage[russian]{babel}\n\\setmainfont{PT Serif}\n\\setsansfont{PT Sans}\n\\usepackage{xcolor}\n\\usepackage[most]{tcolorbox}\n\\usepackage{fancyhdr}\n\\usepackage{array}\n\\usepackage{enumitem}\n\\usepackage{microtype}\n\n\\definecolor{ink}{HTML}{2B2620}\n\\definecolor{muted}{HTML}{857A6E}\n\\definecolor{accent}{HTML}{7A3E1D}\n\\definecolor{paper}{HTML}{FBF7F1}\n\\definecolor{rule}{HTML}{D9CFC2}\n\\definecolor{who0}{HTML}{4A4A4A}\n\\definecolor{who1}{HTML}{E81111}\n\\definecolor{who2}{HTML}{2F7A3D}\n\n\\color{ink}\n\\setlength{\\parindent}{0pt}\n\\setlength{\\parskip}{0.45em}\n\\linespread{1.08}\n\\emergencystretch=2em\n\n\\pagestyle{fancy}\n\\fancyhf{}\n\\renewcommand{\\headrulewidth}{0pt}\n\\fancyhead[L]{\\small\\sffamily\\color{muted}Игра: «Тьма \\& друзья»}\n\\fancyhead[R]{\\small\\sffamily\\color{muted}17.11.2026}\n\\fancyfoot[C]{\\small\\sffamily\\color{muted}\\thepage}\n\n\\newcommand{\\sectionhead}[1]{%\n  \\par\\vspace{1.2em}{\\sffamily\\bfseries\\Large\\color{accent}#1}\\par\n  \\vspace{-0.3em}{\\color{rule}\\rule{\\linewidth}{0.6pt}}\\par\\vspace{0.3em}}\n\n% Реплика: имя цветом говорящего, время на полях справа.\n\\newcommand{\\speech}[4]{%\n  \\par\\noindent{\\sffamily\\bfseries\\small\\color{#1}#2}\\hfill{\\sffamily\\scriptsize\\color{muted}#3}\\par\n  \\vspace{-0.25em}\\noindent #4\\par}\n\n% Заметка мастера и хроника.\n\\newcommand{\\note}[2]{%\n  \\par\\noindent{\\itshape\\color{muted}#2}\\hfill{\\sffamily\\scriptsize\\color{muted}#1}\\par}\n\n\\newtcolorbox{actionbox}[3]{%\n  enhanced, breakable, colback=paper, colframe=#1, boxrule=0pt, leftrule=3pt, arc=1.5pt,\n  left=8pt, right=8pt, top=4pt, bottom=4pt, before skip=6pt, after skip=6pt,\n  fontupper=\\small,\n  title={\\sffamily\\bfseries\\small #2\\hfill\\mdseries\\scriptsize #3},\n  coltitle=#1, colbacktitle=paper, attach title to upper, after title={\\par\\vspace{2pt}}}\n\n\\newtcolorbox{charcard}[1]{%\n  enhanced, colback=white, colframe=#1, boxrule=0.6pt, leftrule=3pt, arc=2pt,\n  left=10pt, right=10pt, top=6pt, bottom=6pt, before skip=8pt, after skip=8pt}\n\n\\begin{document}\n\n{\\sffamily\n{\\color{accent}\\fontsize{26}{30}\\selectfont\\bfseries Игра: «Тьма \\& друзья»\\par}\n\\vspace{0.4em}\n{\\Large\\color{ink}Тёмный лес\\par}\n\\vspace{0.3em}\n{\\color{muted}17.11.2026, 19:30--22:35 · 3 ч 05 мин\\par}\n}\n\n\\sectionhead{За столом}\n\\renewcommand{\\arraystretch}{1.25}\n\\begin{tabular}{@{}>{\\sffamily\\small\\color{muted}}l >{\\bfseries}l l@{}}\nМастер & \\textcolor{who0}{Мастер Ми} &  \\\\\nИгрок & \\textcolor{who1}{Аня} & Жук \\\\\nИгрок & \\textcolor{who2}{Боря} & Лиса\\_1 \\\\\nИгрок & Без цвета &  \\\\\n\\end{tabular}\n\n\n\\sectionhead{Ход игры}\n{\\small\\itshape\\color{muted}Речь за столом не записывалась --- здесь только ходы, броски и хроника.\\par}\n\\begin{actionbox}{who1}{Жук: Удар в спину}{19:40}\n2d6: 5 + 6 = 13\\par\nУрон \\#7\\par\n\\end{actionbox}\n\\begin{actionbox}{who0}{Мастер: 1d6}{19:41}\n4 = 4\\par\n\\end{actionbox}\n\\note{19:42}{Жук: Осматривается \\{вокруг\\} \\textasciitilde{} \\textasciicircum{} \\textbackslash{}}\n\\note{19:42}{Партия входит в лагерь}\n\\note{19:45}{Гаснет свет}\n\n\\sectionhead{Персонажи на конец игры}\n\\begin{charcard}{who1}\n{\\sffamily\\bfseries\\large\\color{who1}Жук}\\hfill{\\sffamily\\small\\color{muted}Аня}\\par\n\\vspace{0.2em}\n\\begin{tabular}{@{}>{\\sffamily\\small\\color{muted}}l l@{}}\nУровень & 4 \\\\\nХП & 12/20 \\\\\n\\end{tabular}\\par\n{\\sffamily\\small\\color{muted}Кошелёк:} 5 Монеты\\par\n{\\sffamily\\small\\color{muted}Сумка:} {\\small Верёвка, Факел ×2}\\par\n{\\sffamily\\small\\color{muted}Пояс:} {\\small Нож}\\par\n\\end{charcard}\n\\begin{charcard}{who2}\n{\\sffamily\\bfseries\\large\\color{who2}Лиса\\_1}\\par\n\\end{charcard}\n\n\\end{document}"
+}

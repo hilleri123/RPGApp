@@ -1,8 +1,7 @@
-"""Сервис стола глазами ядра: пропуск мастеру, что с комнатой, приём записи."""
+"""Сервис стола глазами ядра: пропуск мастеру и что с комнатой. Запись сдаётся в transcript."""
 
 from __future__ import annotations
 
-import hashlib
 import uuid
 
 import httpx
@@ -15,7 +14,6 @@ from test_auth import service_token
 pytestmark = pytest.mark.asyncio
 
 ROOM = "https://peregovorka.mos.ru/room/testroom"
-START, END = "2026-12-16T18:00:00Z", "2026-12-16T18:03:00Z"
 
 
 @pytest_asyncio.fixture
@@ -30,30 +28,6 @@ async def state_of(bridge, label: str, *, music: bool = False, url: str = ROOM) 
     done = await bridge.post("/state", json={"rooms": {label: {"music": music, "room_url": url, "password": "п"}}})
     assert done.status_code == 200, done.text
     return done.json()[label]
-
-
-def run_of(table, *people: dict, status: str = "live", waiting: int = 0, **more) -> dict:
-    return {"label": f"session:{table.session_id}", "room_url": ROOM, "status": status, "created_at": START,
-            "joined_at": START, "left_at": END if status == "ready" else None, "segments_waiting": waiting, "participants": list(people), **more}
-
-
-def person(name: str, bind: str = "") -> dict:
-    return {"id": str(uuid.uuid4()), "jitsi_id": uuid.uuid4().hex[:8], "display_name": name, "bind": bind}
-
-
-async def put_run(bridge, run_id: str, run: dict, expect: int = 200) -> None:
-    done = await bridge.put(f"/runs/{run_id}", json=run)
-    assert done.status_code == expect, done.text
-
-
-async def put_segment(bridge, run_id: str, who: str, data: bytes, *, segment: str = "", expect: int = 200) -> str:
-    segment = segment or str(uuid.uuid4())
-    done = await bridge.put(f"/runs/{run_id}/segments/{segment}", content=data, params={
-        "participant_id": who, "started_at": START, "ended_at": END})
-    assert done.status_code == expect, done.text
-    if expect == 200:
-        assert done.json()["sha256"] == hashlib.sha256(data).hexdigest()
-    return segment
 
 
 # ── Пропуск ─────────────────────────────────────────────────────────────────
@@ -124,87 +98,3 @@ async def test_music_moves_to_the_room_and_back(bridge, table):
         await eventually(lambda: via() == where, what=f"музыка в {where}")
     live = await table.gm.get("/session")
     assert table.session_id in {row["id"] for row in live}, "игра жива"
-
-
-# ── Приём записи ────────────────────────────────────────────────────────────
-
-
-async def test_recording_arrives_once_however_often_it_is_sent(server, bridge, table):
-    run_id, hero = str(uuid.uuid4()), table.hero("Бран")
-    master, player, ghost = person("Ведущий", "master"), person("Первый", f"character:{hero}"), person("ssrc-1")
-    track = {"id": str(uuid.uuid4()), "path": "audio/theme.mp3", "started_at": START, "ended_at": END}
-    await put_segment(bridge, run_id, master["id"], b"OggS", expect=410)  # о заходе ядро ещё не слышало
-    for _ in range(2):
-        await put_run(bridge, run_id, run_of(table, master, player, ghost, waiting=2, music=[track]))
-    await put_segment(bridge, run_id, str(uuid.uuid4()), b"OggS", expect=409)
-
-    voice = b"OggS" + bytes(range(256)) * 400
-    segment = await put_segment(bridge, run_id, master["id"], voice)
-    await put_segment(bridge, run_id, master["id"], voice, segment=segment)
-    # Безымянный голос оказался первым игроком: сервис его больше не присылает.
-    player["bind"] = "observer:abc"
-    await put_run(bridge, run_id, run_of(table, player, status="ready", waiting=1, music=[track]))
-
-    (run,) = await table.gm.get(f"/sessions/{table.session_id}/table/runs")
-    people = {row["display_name"]: row for row in run["participants"]}
-    assert set(people) == {"Ведущий", "Первый"}, "чья запись уже есть, тот остаётся"
-    assert people["Ведущий"]["bind"] == "master" and people["Первый"]["bind"] == "observer:abc"
-    assert run["status"] == "stopping", "часть записи ещё не доехала"
-    assert run["stats"]["bytes"] == len(voice) and len(run["music"]) == 1
-    assert (server.media / f"table/segments/{segment}.ogg").read_bytes() == voice
-
-    player["bind"] = f"character:{hero}"
-    await put_run(bridge, run_id, run_of(table, player, status="ready", waiting=0, music=[track]))
-    (run,) = await table.gm.get(f"/sessions/{table.session_id}/table/runs")
-    assert run["status"] == "transcribing", "всё доехало, осталось распознать"
-    assert {row["bind_label"] for row in run["participants"]} == {"Мастер", "Бран"}
-
-
-async def test_finished_game_waits_for_the_tail_of_the_recording(bridge, table):
-    from sqlalchemy import select
-    from test_ai_worker import database
-
-    from app import models
-    from app.services.ai_jobs import store_phrases
-    from app.services.game_report import speech_pending
-
-    async def pending() -> bool:
-        async with database() as db:
-            return await speech_pending(db, uuid.UUID(table.session_id))
-
-    run_id, master = str(uuid.uuid4()), person("Ведущий", "master")
-    await put_run(bridge, run_id, run_of(table, master))
-    await table.finish()
-    assert await pending(), "бот ещё не сдал запись"
-    await put_run(bridge, run_id, run_of(table, master, status="ready", waiting=1))
-    assert await pending()
-
-    async def recognise() -> None:
-        async with database() as db:
-            for row in (await db.execute(select(models.TableSegment).where(
-                    models.TableSegment.table_session_id == uuid.UUID(run_id)))).scalars().all():
-                if row.status == "pending":
-                    row.status = "transcribing"
-                    await db.commit()
-                    await store_phrases(db, row.id, [], "тест")
-
-    await put_segment(bridge, run_id, master["id"], b"OggS1")
-    await put_run(bridge, run_id, run_of(table, master, status="ready", waiting=1))
-    await recognise()
-    assert await pending(), "распознано всё, что приехало, но хвост ещё в пути"
-    await put_segment(bridge, run_id, master["id"], b"OggS2")
-    await put_run(bridge, run_id, run_of(table, master, status="ready"))
-    assert await pending(), "речь ещё не распознана"
-    await recognise()
-    assert not await pending()
-
-
-async def test_interrupted_game_keeps_no_recording(server, bridge, table):
-    run_id, master = str(uuid.uuid4()), person("Ведущий", "master")
-    await put_run(bridge, run_id, run_of(table, master))
-    segment = await put_segment(bridge, run_id, master["id"], b"OggS1")
-    await table.gm.post(f"/session/{table.session_id}/finish", {"forced": True})
-    assert not (server.media / f"table/segments/{segment}.ogg").exists()
-    await put_run(bridge, run_id, run_of(table, master, status="ready"), expect=410)
-    await put_segment(bridge, run_id, master["id"], b"OggS2", expect=410)
-    assert await table.gm.get(f"/sessions/{table.session_id}/table/runs") == []

@@ -27,10 +27,12 @@ async def lifespan(app: FastAPI):
     # Обычно это доли секунды. Если auth лежит, игра поднимается без него, а перенос продолжается.
     moving = asyncio.create_task(push_accounts())
     await asyncio.wait({moving}, timeout=15)
+    from app.services import outbox
     from app.services.change_scheduler import scheduler
     from app.services.table_room import watch_music
 
     music = asyncio.create_task(watch_music())
+    events = asyncio.create_task(outbox.publisher())
     scheduler.start()
     try:
         yield
@@ -38,6 +40,7 @@ async def lifespan(app: FastAPI):
         await scheduler.stop()
         moving.cancel()
         music.cancel()
+        events.cancel()
         await rabbitmq.close()
 
 

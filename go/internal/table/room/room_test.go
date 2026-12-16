@@ -492,7 +492,7 @@ func TestCoreClient(t *testing.T) {
 	defer server.Close()
 	path := filepath.Join(t.TempDir(), "a.ogg")
 	_ = os.WriteFile(path, []byte("OggS"), 0o644)
-	client := api.New(server.URL, "s")
+	client := api.New(server.URL, server.URL, "s")
 	put := func() error { return client.PutSegment("r", "s", "p", time.Now(), time.Now(), path) }
 	if put() == nil || sent.String() != "OggS" {
 		t.Fatal("испорченная копия принята за целую")

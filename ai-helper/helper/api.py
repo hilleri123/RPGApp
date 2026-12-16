@@ -31,7 +31,7 @@ class ServiceAuth(httpx.Auth):
 class Api:
     def __init__(self, base_url: str, token: str, transport: httpx.BaseTransport | None = None):
         self._http = httpx.Client(
-            base_url=f"{base_url}/internal/ai",
+            base_url=f"{base_url.removesuffix('/api')}/transcript/helper",
             auth=ServiceAuth(f"{base_url}/auth/token", token),
             timeout=120,
             transport=transport,

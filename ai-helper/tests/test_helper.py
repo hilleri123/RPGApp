@@ -34,7 +34,7 @@ class Server:
         if request.headers["Authorization"] == self.expired:
             return httpx.Response(401)
         self.tokens.add(request.headers["Authorization"])
-        path = request.url.path.removeprefix("/api/internal/ai")
+        path = request.url.path.removeprefix("/transcript/helper")
         if path == "/segments/claim":
             return self.next_of(self.segments)
         if path == "/recaps/claim":
@@ -112,7 +112,7 @@ def test_retellings_too_long_to_join_are_not_cut():
 def test_round_does_speech_then_recaps():
     server = Server(
         segments=[{"id": "s1", "duration_ms": 3000}, {"id": "s2", "duration_ms": 3000}],
-        recaps=[{"report_id": "r1", "system": "S", "source": "Жук: бью"}],
+        recaps=[{"id": "r1", "system": "S", "source": "Жук: бью"}],
     )
     recognizer, seen = FakeRecognizer(), []
     assert loop.run_round(server.api(), recognizer, ollama(seen=seen)) == 3
@@ -147,7 +147,7 @@ def test_model_that_will_not_load_returns_the_job():
 
 
 def test_no_model_in_ollama_means_no_job_is_taken():
-    server = Server(recaps=[{"report_id": "r1", "system": "S", "source": "x"}])
+    server = Server(recaps=[{"id": "r1", "system": "S", "source": "x"}])
     assert loop.do_recaps(server.api(), ollama(models=())) == 0
     assert len(server.recaps) == 1
 

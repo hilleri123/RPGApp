@@ -1,4 +1,4 @@
-// Package api — разговор с ядром: что играет, куда сдать запись, откуда взять музыку.
+// Package api — разговор с сервером: ядро говорит, что играет, и отдаёт музыку, transcript принимает запись.
 package api
 
 import (
@@ -15,6 +15,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"rpg/internal/auth"
 )
 
 // Audio — что сейчас играет в сессии.
@@ -34,24 +36,26 @@ type State struct {
 	Audio   *Audio `json:"audio"`
 }
 
-// ErrGone: ядру эта запись не нужна, игру прервали или удалили.
+// ErrGone: эта запись не нужна, игру прервали или удалили.
 var ErrGone = errors.New("запись больше не нужна")
 
 type Client struct {
-	Base string
-	Auth *Auth
-	HTTP *http.Client
+	Base    string // ядро
+	Records string // transcript, куда сдаётся запись
+	Auth    *auth.Identity
+	HTTP    *http.Client
 }
 
-func New(base, secret string) Client {
-	base = strings.TrimRight(base, "/")
+func New(core, records, secret string) Client {
+	core = strings.TrimRight(core, "/")
 	return Client{
-		Base: base, Auth: &Auth{URL: base + "/auth/token", ID: "table-bridge", Secret: secret}, HTTP: &http.Client{},
+		Base: core, Records: strings.TrimRight(records, "/"), HTTP: &http.Client{},
+		Auth: &auth.Identity{URL: core + "/auth/token", ID: "table-bridge", Secret: secret},
 	}
 }
 
-func (c Client) do(ctx context.Context, method, path, kind string, body io.Reader, into any) error {
-	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, body)
+func (c Client) do(ctx context.Context, method, target, kind string, body io.Reader, into any) error {
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
 		return err
 	}
@@ -79,19 +83,19 @@ func (c Client) do(ctx context.Context, method, path, kind string, body io.Reade
 		fallthrough
 	case resp.StatusCode != http.StatusOK:
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 500))
-		return fmt.Errorf("%s: %s %s", path, resp.Status, raw)
+		return fmt.Errorf("%s: %s %s", req.URL.Path, resp.Status, raw)
 	}
 	return json.NewDecoder(resp.Body).Decode(into)
 }
 
-func (c Client) json(method, path string, body, into any) error {
+func (c Client) json(method, target string, body, into any) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return c.do(ctx, method, path, "application/json", bytes.NewReader(raw), into)
+	return c.do(ctx, method, target, "application/json", bytes.NewReader(raw), into)
 }
 
 // Room — что ядру надо знать о комнате: звучит ли в ней музыка сессии и куда звать игроков.
@@ -104,16 +108,16 @@ type Room struct {
 // States спрашивает о комнатах по меткам.
 func (c Client) States(rooms map[string]Room) (map[string]State, error) {
 	var out map[string]State
-	return out, c.json(http.MethodPost, "/internal/tables/state", map[string]any{"rooms": rooms}, &out)
+	return out, c.json(http.MethodPost, c.Base+"/internal/tables/state", map[string]any{"rooms": rooms}, &out)
 }
 
-// PutRun отдаёт ядру свежую копию захода: кто был, что играло, чем кончилось.
+// PutRun отдаёт свежую копию захода: кто был, что играло, чем кончилось.
 func (c Client) PutRun(id string, run any) error {
 	var out struct{}
-	return c.json(http.MethodPut, "/internal/tables/runs/"+id, run, &out)
+	return c.json(http.MethodPut, c.Records+"/runs/"+id, run, &out)
 }
 
-// PutSegment отдаёт кусок записи и сверяет, что ядро сохранило ровно его.
+// PutSegment отдаёт кусок записи и сверяет, что сохранили ровно его.
 func (c Client) PutSegment(run, id, participant string, started, ended time.Time, path string) error {
 	file, err := os.Open(path)
 	if err != nil {
@@ -137,7 +141,7 @@ func (c Client) PutSegment(run, id, participant string, started, ended time.Time
 	var out struct {
 		SHA256 string `json:"sha256"`
 	}
-	if err := c.do(ctx, http.MethodPut, "/internal/tables/runs/"+run+"/segments/"+id+"?"+query.Encode(),
+	if err := c.do(ctx, http.MethodPut, c.Records+"/runs/"+run+"/segments/"+id+"?"+query.Encode(),
 		"audio/ogg", file, &out); err != nil {
 		return err
 	}

@@ -16,9 +16,9 @@
 \definecolor{accent}{HTML}{7A3E1D}
 \definecolor{paper}{HTML}{FBF7F1}
 \definecolor{rule}{HTML}{D9CFC2}
-\BLOCK{ for hexcode, name in colors.items() }
-\definecolor{\VAR{name}}{HTML}{\VAR{hexcode}}
-\BLOCK{ endfor }
+<<- range .Colors>>
+\definecolor{<<.Name>>}{HTML}{<<.Hex>>}
+<<- end>>
 
 \color{ink}
 \setlength{\parindent}{0pt}
@@ -29,8 +29,8 @@
 \pagestyle{fancy}
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyhead[L]{\small\sffamily\color{muted}\VAR{data.title|tex}}
-\fancyhead[R]{\small\sffamily\color{muted}\VAR{date}}
+\fancyhead[L]{\small\sffamily\color{muted}<<tex $.Title>>}
+\fancyhead[R]{\small\sffamily\color{muted}<<$.Date>>}
 \fancyfoot[C]{\small\sffamily\color{muted}\thepage}
 
 \newcommand{\sectionhead}[1]{%
@@ -60,68 +60,67 @@
 \begin{document}
 
 {\sffamily
-{\color{accent}\fontsize{26}{30}\selectfont\bfseries \VAR{data.title|tex}\par}
+{\color{accent}\fontsize{26}{30}\selectfont\bfseries <<tex $.Title>>\par}
 \vspace{0.4em}
-\BLOCK{ if data.scenario and data.scenario != data.title }
-{\Large\color{ink}\VAR{data.scenario|tex}\par}
-\BLOCK{ endif }
+<<- if and .Scenario (ne .Scenario .Title)>>
+{\Large\color{ink}<<tex $.Scenario>>\par}
+<<- end>>
 \vspace{0.3em}
-{\color{muted}\VAR{date}\BLOCK{ if started }, \VAR{started}--\VAR{finished}\BLOCK{ endif }\BLOCK{ if duration } · \VAR{duration}\BLOCK{ endif }\par}
+{\color{muted}<<$.Date>><<if .Started>>, <<hm .Started>>--<<hm .Finished>><<end>><<if .Duration>> · <<.Duration>><<end>>\par}
 }
 
 \sectionhead{За столом}
 \renewcommand{\arraystretch}{1.25}
 \begin{tabular}{@{}>{\sffamily\small\color{muted}}l >{\bfseries}l l@{}}
-\BLOCK{ for person in data.people }
-\VAR{person.role|tex} & \BLOCK{ if person.color }\textcolor{\VAR{colors[person.color]}}{\VAR{person.name|tex}}\BLOCK{ else }\VAR{person.name|tex}\BLOCK{ endif } & \BLOCK{ if person.character }\VAR{person.character|tex}\BLOCK{ endif } \\
-\BLOCK{ endfor }
+<<- range .People>>
+<<tex .Role>> & <<if .Color>>\textcolor{<<color .Color "">>}{<<tex .Name>>}<<else>><<tex .Name>><<end>> & <<tex .Character>> \\
+<<- end>>
 \end{tabular}
 
-\BLOCK{ if data.recap }
+<<- if .Recap>>
 \sectionhead{Что произошло}
-\VAR{data.recap|paragraphs}
-\BLOCK{ endif }
+<<paragraphs .Recap>>
+<<- end>>
 
 \sectionhead{Ход игры}
-\BLOCK{ if not data.had_speech }
+<<- if not .HadSpeech>>
 {\small\itshape\color{muted}Речь за столом не записывалась --- здесь только ходы, броски и хроника.\par}
-\BLOCK{ endif }
-\BLOCK{ for entry in data.entries }
-\BLOCK{ set color = colors[entry.color] if entry.color else 'muted' }
-\BLOCK{ if entry.kind == 'speech' }
-\speech{\VAR{color}}{\VAR{entry.who|tex}}{\VAR{entry.at|hm}\BLOCK{ if entry.game_time } · \VAR{entry.game_time|tex}\BLOCK{ endif }}{\VAR{entry.text|tex}}
-\BLOCK{ elif entry.kind in ('action', 'roll') }
-\begin{actionbox}{\BLOCK{ if entry.color }\VAR{color}\BLOCK{ else }accent\BLOCK{ endif }}{\BLOCK{ if entry.who }\VAR{entry.who|tex}: \BLOCK{ endif }\VAR{entry.text|tex}}{\VAR{entry.at|hm}}
-\BLOCK{ for line in entry.lines }
-\VAR{line|tex}\par
-\BLOCK{ endfor }
+<<- end>>
+<<- range .Entries>>
+<<- if eq .Kind "speech">>
+\speech{<<color .Color "muted">>}{<<tex .Who>>}{<<hm .At>><<with .GameTime>> · <<tex .>><<end>>}{<<tex .Text>>}
+<<- else if or (eq .Kind "action") (eq .Kind "roll")>>
+\begin{actionbox}{<<color .Color "accent">>}{<<with .Who>><<tex .>>: <<end>><<tex .Text>>}{<<hm .At>>}
+<<- range .Lines>>
+<<tex .>>\par
+<<- end>>
 \end{actionbox}
-\BLOCK{ else }
-\note{\VAR{entry.at|hm}}{\BLOCK{ if entry.who }\VAR{entry.who|tex}: \BLOCK{ endif }\VAR{entry.text|tex}}
-\BLOCK{ endif }
-\BLOCK{ endfor }
+<<- else>>
+\note{<<hm .At>>}{<<with .Who>><<tex .>>: <<end>><<tex .Text>>}
+<<- end>>
+<<- end>>
 
-\BLOCK{ if data.characters }
+<<- if .Characters>>
 \sectionhead{Персонажи на конец игры}
-\BLOCK{ for card in data.characters }
-\begin{charcard}{\VAR{colors[card.color]}}
-{\sffamily\bfseries\large\color{\VAR{colors[card.color]}}\VAR{card.name|tex}}\BLOCK{ if card.player }\hfill{\sffamily\small\color{muted}\VAR{card.player|tex}}\BLOCK{ endif }\par
-\BLOCK{ if card.rows }
+<<- range .Characters>>
+\begin{charcard}{<<color .Color "accent">>}
+{\sffamily\bfseries\large\color{<<color .Color "accent">>}<<tex .Name>>}<<with .Player>>\hfill{\sffamily\small\color{muted}<<tex .>>}<<end>>\par
+<<- if .Rows>>
 \vspace{0.2em}
 \begin{tabular}{@{}>{\sffamily\small\color{muted}}l l@{}}
-\BLOCK{ for label, value in card.rows }
-\VAR{label|tex} & \VAR{value|tex} \\
-\BLOCK{ endfor }
+<<- range .Rows>>
+<<tex (index . 0)>> & <<tex (index . 1)>> \\
+<<- end>>
 \end{tabular}\par
-\BLOCK{ endif }
-\BLOCK{ if card.wallet }
-{\sffamily\small\color{muted}Кошелёк:} \VAR{card.wallet|tex}\par
-\BLOCK{ endif }
-\BLOCK{ for name, items in card.containers }
-{\sffamily\small\color{muted}\VAR{name|tex}:} {\small \VAR{items|join(', ')|tex}}\par
-\BLOCK{ endfor }
+<<- end>>
+<<- if .Wallet>>
+{\sffamily\small\color{muted}Кошелёк:} <<tex .Wallet>>\par
+<<- end>>
+<<- range .Containers>>
+{\sffamily\small\color{muted}<<tex .Name>>:} {\small <<tex (join .Items ", ")>>}\par
+<<- end>>
 \end{charcard}
-\BLOCK{ endfor }
-\BLOCK{ endif }
+<<- end>>
+<<- end>>
 
 \end{document}

@@ -49,7 +49,7 @@ require_cmd() {
 # поэтому скрипт придумывает их сам. Заглушка из репозитория (dev-…) не годится.
 ensure_service_secrets() {
   local name value
-  for name in AUTH_SECRET_CORE AUTH_SECRET_BOT TABLE_BRIDGE_TOKEN; do
+  for name in AUTH_SECRET_CORE AUTH_SECRET_BOT AUTH_SECRET_TRANSCRIPT TABLE_BRIDGE_TOKEN; do
     value="$(sed -n "s/^${name}=//p" .env | tail -1)"
     if [[ -z "$value" || "$value" == dev-* ]]; then
       log "Creating $name"
@@ -97,7 +97,7 @@ pull_master() {
 
 build_and_deploy() {
   log "Building images"
-  "${COMPOSE[@]}" build app auth web-client telegram-bot mcp game-report
+  "${COMPOSE[@]}" build app auth web-client telegram-bot mcp transcript
 
   log "Running Alembic migrations (migrate service)"
   # migrate uses the app image just built. --no-build keeps compose from compiling it again.
@@ -107,12 +107,14 @@ build_and_deploy() {
   verify_migrate
 
   log "Starting / recreating application services"
-  "${COMPOSE[@]}" up -d --no-build --force-recreate --remove-orphans auth app web-client telegram-bot mcp game-report
+  "${COMPOSE[@]}" up -d --no-build --force-recreate --remove-orphans auth app web-client telegram-bot mcp transcript
 
   log "Ensuring infrastructure services are up"
   "${COMPOSE[@]}" up -d --no-build db redis rabbitmq pg-backup
 
   log "Removing dangling images left by the rebuild"
+  # Сборщик PDF до появления transcript: полтора гигабайта, которые больше никому не нужны.
+  docker image rm rpgzona/app-report:latest >/dev/null 2>&1 || true
   docker image prune -f >/dev/null
 }
 

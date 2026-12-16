@@ -12,6 +12,7 @@ require (
 	github.com/pion/rtp v1.8.18
 	github.com/pion/turn/v4 v4.0.0
 	github.com/pion/webrtc/v4 v4.1.2
+	github.com/rabbitmq/amqp091-go v1.17.0
 	golang.org/x/crypto v0.62.0
 	modernc.org/sqlite v1.64.0
 )

@@ -28,3 +28,18 @@ COPY --from=build /out/table /usr/local/bin/table
 USER table
 VOLUME /data
 ENTRYPOINT ["table"]
+
+# Итоги игры: XeLaTeX и шрифты PT ставятся до кода, чтобы правка кода не качала их заново.
+FROM debian:trixie-slim AS transcript
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    texlive-xetex \
+    texlive-latex-recommended \
+    texlive-latex-extra \
+    texlive-pictures \
+    texlive-lang-cyrillic \
+    fonts-paratype \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/transcript /usr/local/bin/transcript
+VOLUME /data
+ENTRYPOINT ["transcript"]

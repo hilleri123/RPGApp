@@ -8,7 +8,6 @@ export type TableUtterance = {
   real_started_at: string;
   real_ended_at: string;
   game_time: string | null;
-  provider: string;
 };
 
 export type TableParticipant = {

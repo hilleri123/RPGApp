@@ -17,16 +17,16 @@ import (
 // Clock — время в логах и отчётах. Смещение фиксированное: tzdata в образе не нужна.
 var Clock = time.FixedZone("+03", 3*60*60)
 
-// Core — то, что сервису нужно от ядра.
+// Core — то, что сервису нужно от сервера игры.
 type Core interface {
 	States(rooms map[string]api.Room) (map[string]api.State, error)
 	PutRun(id string, run any) error
 	PutSegment(run, id, participant string, started, ended time.Time, path string) error
 }
 
-// Desk держит ботов в комнатах и передаёт записи ядру.
+// Desk держит ботов в комнатах и сдаёт записи сервису transcript.
 //
-// Ядро сюда не звонит. Сервис сам спрашивает его раз в секунду, поэтому перезапуск
+// Сюда никто не звонит. Сервис сам спрашивает ядро раз в секунду, поэтому перезапуск
 // любой стороны ничего не теряет: следующий вопрос всё выровняет.
 type Desk struct {
 	Store   *Store
@@ -258,7 +258,7 @@ type runCopy struct {
 	Music        []Span        `json:"music"`
 }
 
-// deliver отдаёт ядру всё, чего у него ещё нет: сначала сам заход, потом куски записи.
+// deliver сдаёт всё, чего на сервере ещё нет: сначала сам заход, потом куски записи.
 func (d *Desk) deliver() error {
 	runs, err := d.Store.Unsent()
 	if err != nil {

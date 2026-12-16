@@ -11,6 +11,7 @@
 | Redis | — | лобби, runtime сессий, launched-миры | 6606 |
 | Общий вход `auth` | [go/cmd/auth/](../go/cmd/auth) | Go, схема `auth` в PostgreSQL | — |
 | Переговорка `table` | [go/cmd/table/](../go/cmd/table) | Go, SQLite и файлы рядом, на российском сервере | — |
+| Итоги игры `transcript` | [go/cmd/transcript/](../go/cmd/transcript) | Go, схема `transcript` в PostgreSQL, записи и PDF в своём томе | 6605 |
 | RabbitMQ | — | уведомления бота, сборка итогов | 6607 / 6608 |
 
 `RPGdata` и `RPGWebMainClient` подключены как git-сабмодули (см. [.gitmodules](../.gitmodules)), поэтому у них своя история коммитов и свои ветки.

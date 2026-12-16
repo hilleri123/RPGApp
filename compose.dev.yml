@@ -21,8 +21,7 @@ services:
       RABBIT_URL: ${RABBIT_URL:-amqp://rpg:rpg@rabbitmq:5672/}
       YANDEX_API_KEY: ${YANDEX_API_KEY:-}
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
-      AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-dev-ai-worker}
-      REPORT_AI_WAIT_HOURS: ${REPORT_AI_WAIT_HOURS:-24}
+      TRANSCRIPT_URL: http://transcript:8094
       TABLE_PUBLIC_URL: ${TABLE_PUBLIC_URL:-/table}
       TZ: Europe/Moscow
     healthcheck:
@@ -64,6 +63,7 @@ services:
       BOT_TOKEN: ${BOT_TOKEN}
       AUTH_SECRET_CORE: ${AUTH_SECRET_CORE:-dev-auth-core}
       AUTH_SECRET_BOT: ${AUTH_SECRET_BOT:-dev-auth-bot}
+      AUTH_SECRET_TRANSCRIPT: ${AUTH_SECRET_TRANSCRIPT:-dev-auth-transcript}
       TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:-dev-table-bridge}
       AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-dev-ai-worker}
       TZ: Europe/Moscow
@@ -91,6 +91,7 @@ services:
       BOT_TOKEN: "1:test"
       AUTH_SECRET_CORE: dev-auth-core
       AUTH_SECRET_BOT: dev-auth-bot
+      AUTH_SECRET_TRANSCRIPT: dev-auth-transcript
       TABLE_BRIDGE_TOKEN: dev-table-bridge
       AI_WORKER_TOKEN: dev-ai-worker
       TZ: Europe/Moscow
@@ -201,11 +202,10 @@ services:
       API_URL: http://app:8000
       AUTH_URL: http://auth:8091
       AUTH_SECRET_BOT: ${AUTH_SECRET_BOT:-dev-auth-bot}
+      TRANSCRIPT_URL: http://transcript:8094
       TELEGRAM_FORUM_CHAT_ID: ${TELEGRAM_FORUM_CHAT_ID:-}
       TZ: Europe/Moscow
-      MEDIA_ROOT: /srv/media
     volumes:
-      - media_data:/srv/media:ro
       - ./telegram-bot:/app
     depends_on:
       rabbitmq:
@@ -223,6 +223,7 @@ services:
     restart: unless-stopped
     environment:
       CORE_URL: http://app:8000
+      TRANSCRIPT_URL: http://transcript:8094
       TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:-dev-table-bridge}
       SITE_URL: http://localhost:6602
       TZ: Europe/Moscow
@@ -250,32 +251,65 @@ services:
       app:
         condition: service_started
 
-  game-report:
-    # PDF с итогами игры: XeLaTeX, по одному отчёту за раз.
+  transcript:
+    # Итоги игры: запись стола, речь, пересказ, PDF. Свои таблицы — в схеме transcript.
+    # XeLaTeX собирает по одному отчёту за раз.
     mem_limit: 512m
     cpus: 0.5
     build:
-      context: ./RPGdata
-      target: report
+      context: ./go
+      target: transcript
     restart: unless-stopped
     environment:
-      PG_ENDPOINT: postgresql://db:5432
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: rpg_sessions
-      SECRET_KEY: ${SECRET_KEY}
-      ENV: development
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: rpg_sessions
+      CORE_URL: http://app:8000
+      AUTH_URL: http://auth:8091
+      AUTH_SECRET_TRANSCRIPT: ${AUTH_SECRET_TRANSCRIPT:-dev-auth-transcript}
       RABBIT_URL: ${RABBIT_URL:-amqp://rpg:rpg@rabbitmq:5672/}
-      AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-dev-ai-worker}
+      # Помощник заведён, если у него есть токен. Нет — итоги его не ждут.
+      AI_HELPER: ${AI_WORKER_TOKEN:-dev-ai-worker}
       REPORT_AI_WAIT_HOURS: ${REPORT_AI_WAIT_HOURS:-24}
-      MEDIA_ROOT: /app/media
+      # Отсюда сервис при первом запуске забирает записи, сделанные до его появления.
+      LEGACY_MEDIA: /legacy
       TZ: Europe/Moscow
+    ports:
+      - "127.0.0.1:6605:8094"
     volumes:
-      - ./RPGdata:/app
-      - media_data:/app/media
+      - transcript_data:/data
+      - media_data:/legacy
     depends_on:
       app:
         condition: service_started
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  transcript-test:
+    # Итоги для тестов игры: своя схема, свой vhost, ядро — стенд тестов внутри app.
+    mem_limit: 512m
+    build:
+      context: ./go
+      target: transcript
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: rpg_sessions
+      TRANSCRIPT_SCHEMA: transcript_test
+      CORE_URL: http://app:6699
+      AUTH_URL: http://auth-test:8091
+      AUTH_SECRET_TRANSCRIPT: dev-auth-transcript
+      RABBIT_URL: amqp://rpg:rpg@rabbitmq:5672/rpg_test
+      AI_HELPER: "1"
+      TZ: Europe/Moscow
+    depends_on:
+      db:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
 
@@ -286,3 +320,4 @@ volumes:
   rabbitmq_data:
   auth_keys:
   table_data:
+  transcript_data:

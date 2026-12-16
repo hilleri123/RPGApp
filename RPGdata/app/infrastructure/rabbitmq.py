@@ -1,4 +1,4 @@
-"""RabbitMQ: уведомления боту и сборка итогов игры."""
+"""RabbitMQ: уведомления боту и события для сервиса transcript."""
 
 from __future__ import annotations
 
@@ -62,20 +62,21 @@ async def close() -> None:
     _connection = None
 
 
-GAME_REPORT_QUEUE = "game.report"
+TRANSCRIPT_QUEUE = "transcript.events"
 
 
-async def publish_game_report(game_session_id: str) -> None:
-    """Игра закончилась — воркер собирает PDF с итогами (когда распознается речь)."""
+async def publish_transcript_event(event: dict[str, Any]) -> None:
+    """Отдать событие сервису transcript. Вернулись — значит, брокер его сохранил."""
     channel = await connect()
-    queue = await channel.declare_queue(GAME_REPORT_QUEUE, durable=True)
+    queue = await channel.declare_queue(TRANSCRIPT_QUEUE, durable=True)
     await channel.default_exchange.publish(
         Message(
-            body=json.dumps({"game_session_id": game_session_id}).encode(),
+            body=json.dumps(event).encode(),
             content_type="application/json",
             delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
         ),
         routing_key=queue.name,
+        timeout=15,
     )
 
 

@@ -26,14 +26,18 @@ export function ScenarioTableArchive({ scenarioId }: { scenarioId: string }) {
   const [approachId, setApproachId] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [offline, setOffline] = useState('');
+  const [loaded, setLoaded] = useState(false);
   const [packing, setPacking] = useState(false);
 
   const reload = useCallback(async () => {
     try {
       const archive = await tableApi.archive(scenarioId);
       setApproaches(archive.approaches);
+      setOffline('');
+      setLoaded(true);
     } catch (exc) {
-      setError(exc instanceof Error ? exc.message : 'Не удалось прочитать стол');
+      setOffline(exc instanceof Error ? exc.message : 'Не удалось прочитать стол');
     }
   }, [scenarioId]);
 
@@ -79,6 +83,8 @@ export function ScenarioTableArchive({ scenarioId }: { scenarioId: string }) {
   }
 
   if (!approaches.length) {
+    if (offline) return <p className="text-sm text-red-400">{offline}</p>;
+    if (!loaded) return <p className="text-sm text-gray-400">Загружаю…</p>;
     return <p className="text-sm text-gray-400">Запусков стола ещё нет.</p>;
   }
 
@@ -172,7 +178,7 @@ export function ScenarioTableArchive({ scenarioId }: { scenarioId: string }) {
           )}
         </>
       )}
-      {error && <p className="text-red-400">{error}</p>}
+      {(error || offline) && <p className="text-red-400">{error || offline}</p>}
     </div>
   );
 }

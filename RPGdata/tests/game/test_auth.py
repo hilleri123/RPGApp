@@ -154,19 +154,19 @@ async def test_each_service_can_do_only_its_job(server, name):
     person = await sign_up(server, name)
     bot = await service_token(server, "telegram-bot", "dev-auth-bot")
     bridge = await service_token(server, "table-bridge", "dev-table-bridge")
-    helper = await service_token(server, "ai-helper", "dev-ai-worker")
+    records = await service_token(server, "transcript", "dev-auth-transcript")
     as_person = {"Authorization": f"Bearer {person.http.cookies['access_token']}"}
     doors = {
         "lobbies": ("PUT", f"/bot/lobbies/{uuid.uuid4()}/topic", {"topic_id": 1}, bot),
         "table": ("POST", "/internal/tables/state", {"rooms": {}}, bridge),
-        "ai": ("POST", "/internal/ai/recaps/claim", None, helper),
+        "games": ("GET", f"/internal/games/{uuid.uuid4()}/course", None, records),
     }
     async with httpx.AsyncClient(base_url=server.http) as http:
         assert (await http.post("/auth/token", data={"grant_type": "client_credentials"},
                                 auth=("telegram-bot", "не тот"))).status_code == 401
         for method, path, body, own in doors.values():
             assert (await http.request(method, path, json=body)).status_code == 401
-            for who in (bot, bridge, helper, as_person):
+            for who in (bot, bridge, records, as_person):
                 status = (await http.request(method, path, json=body, headers=who)).status_code
                 assert (status == 403) is (who is not own), (path, status)
     # Токен сервиса — не человек.

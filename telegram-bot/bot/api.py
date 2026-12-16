@@ -1,4 +1,4 @@
-"""HTTP-клиент бота. Умеет три вещи: создать лобби, привязать к нему тему, взять ссылку входа."""
+"""HTTP-клиент бота: создать лобби, привязать к нему тему, взять ссылку входа, разослать итоги игры."""
 
 from __future__ import annotations
 
@@ -13,6 +13,10 @@ from bot.config import bot_settings
 class ApiError(RuntimeError):
     """Отказ сервера. Текст можно показать человеку."""
 
+    def __init__(self, text: str, status: int = 0) -> None:
+        super().__init__(text)
+        self.status = status  # 0 — до сервера не достучались
+
 
 class Api:
     def __init__(self) -> None:
@@ -24,11 +28,13 @@ class Api:
         if self._http:
             await self._http.close()
 
-    async def _send(self, method: str, url: str, **kwargs: Any) -> tuple[int, dict[str, Any]]:
+    async def _send(self, method: str, url: str, **kwargs: Any) -> tuple[int, Any]:
         if self._http is None:
             self._http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15))
         try:
             async with self._http.request(method, url, **kwargs) as answer:
+                if answer.content_type == "application/pdf":
+                    return answer.status, await answer.read()
                 try:
                     return answer.status, await answer.json()
                 except (aiohttp.ContentTypeError, ValueError):
@@ -48,7 +54,7 @@ class Api:
             self._token_until = time.monotonic() + body["expires_in"] - 60
         return self._token
 
-    async def _call(self, method: str, url: str, body: dict[str, Any]) -> dict[str, Any]:
+    async def _call(self, method: str, url: str, body: dict[str, Any] | None = None) -> Any:
         for fresh in (False, True):
             token = await self._service_token(fresh=fresh)
             status, answer = await self._send(
@@ -57,7 +63,7 @@ class Api:
                 break
         if status >= 400:
             detail = answer.get("detail")
-            raise ApiError(detail if isinstance(detail, str) else f"сервер ответил {status}")
+            raise ApiError(detail if isinstance(detail, str) else f"сервер ответил {status}", status)
         return answer
 
     async def create_lobby(self, **lobby: Any) -> dict[str, Any]:
@@ -72,6 +78,26 @@ class Api:
         answer = await self._call("POST", f"{bot_settings.auth_url}/links", {
             "id": telegram_id, "first_name": first_name, "last_name": last_name or "", "username": username or ""})
         return answer["token"]
+
+    async def report_pdf(self, build: str) -> bytes | None:
+        """PDF этой сборки. None — её уже сменила новая, рассылать нечего."""
+        try:
+            return await self._call("GET", f"{bot_settings.transcript_url}/builds/{build}/report.pdf")
+        except ApiError as exc:
+            if exc.status == 404:
+                return None
+            raise
+
+    async def take_delivery(self, build: str, chat_id: int) -> bool:
+        """Занять чат под отправку. Нет — туда PDF уже ушёл."""
+        answer = await self._call("PUT", f"{bot_settings.transcript_url}/builds/{build}/deliveries/{chat_id}")
+        return answer["send"]
+
+    async def return_delivery(self, build: str, chat_id: int) -> None:
+        await self._call("DELETE", f"{bot_settings.transcript_url}/builds/{build}/deliveries/{chat_id}")
+
+    async def report_sent(self, build: str) -> None:
+        await self._call("POST", f"{bot_settings.transcript_url}/builds/{build}/sent")
 
 
 api = Api()

@@ -5,15 +5,15 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from pathlib import Path
 from typing import Any
 
 import aio_pika
-from aio_pika import ExchangeType, IncomingMessage
+from aio_pika import ExchangeType, IncomingMessage, Message
 from aiogram import Bot
-from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter, TelegramServerError
+from aiogram.types import BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
-from bot.api import api
+from bot.api import ApiError, api
 from bot.config import bot_settings
 from bot.forum_rights import lacks_forum_admin_rights
 
@@ -22,6 +22,15 @@ logger = logging.getLogger(__name__)
 EVENTS_EXCHANGE = "rpg.events"
 EVENTS_QUEUE = "bot.notify"
 EVENTS_ROUTING_KEY = "bot.notify"
+
+# Письма сервиса transcript: PDF с итогами собран. В отличие от уведомлений, они не
+# устаревают и не теряются: не вышло — письмо ждёт минуту и возвращается.
+REPORTS_QUEUE = "bot.reports"
+REPORTS_RETRY = "bot.reports.retry"
+REPORTS_DEAD = "bot.reports.dead"
+RETRY_SECONDS = 60
+MAX_TRIES = 60
+TRIES_HEADER = "x-tries"
 
 # callback_data: "join:<session_id>" — свежая одноразовая ссылка входа по нажатию.
 JOIN_CALLBACK_PREFIX = "join:"
@@ -191,18 +200,6 @@ async def _handle_session_topic(bot: Bot, event: dict[str, Any]) -> None:
     )
 
 
-def report_file(event: dict[str, Any]) -> Path | None:
-    """PDF из общего тома; путь не выходит за его пределы."""
-    root = Path(bot_settings.media_root).resolve()
-    relative = str(event.get("pdf_path") or "")
-    if not relative:
-        return None
-    path = (root / relative).resolve()
-    if root not in path.parents or not path.is_file():
-        return None
-    return path
-
-
 def report_targets(event: dict[str, Any]) -> list[tuple[int, int | None]]:
     """Куда слать: группа (и тема в ней), где создали лобби, иначе каждому в личку."""
     if event.get("chat_id"):
@@ -211,31 +208,38 @@ def report_targets(event: dict[str, Any]) -> list[tuple[int, int | None]]:
     return [(int(tid), None) for tid in event.get("telegram_ids") or []]
 
 
-async def _handle_game_report(bot: Bot, event: dict[str, Any]) -> None:
-    path = report_file(event)
-    if path is None:
-        logger.warning("game report: file %s is missing", event.get("pdf_path"))
+class TelegramDown(RuntimeError):
+    """Telegram не ответил: письмо надо отправить ещё раз."""
+
+
+async def send_report(bot: Bot, event: dict[str, Any]) -> None:
+    """Разослать PDF. Письмо может прийти повторно: в каждый чат PDF уходит один раз."""
+    build = str(event["build"])
+    pdf = await api.report_pdf(build)
+    if pdf is None:
         return
     caption = f"📜 {event.get('caption') or 'Итоги игры'}"
-    name = str(event.get("file_name") or path.name)
+    name = str(event.get("file_name") or "Итоги игры.pdf")
+    trouble: Exception | None = None
     for chat_id, thread_id in report_targets(event):
+        if not await api.take_delivery(build, chat_id):
+            continue
         try:
             await bot.send_document(
-                chat_id,
-                FSInputFile(path, filename=name),
-                caption=caption,
-                message_thread_id=thread_id,
-            )
+                chat_id, BufferedInputFile(pdf, filename=name), caption=caption, message_thread_id=thread_id)
+        except (TelegramNetworkError, TelegramServerError, TelegramRetryAfter) as exc:
+            trouble = exc
+            await api.return_delivery(build, chat_id)
         except Exception:
             # Игрок не писал боту /start или бота убрали из группы — остальным всё равно шлём.
             logger.exception("game report: could not send to %s", chat_id)
+    if trouble:
+        raise TelegramDown(str(trouble))
+    await api.report_sent(build)
 
 
 async def handle_event(bot: Bot, event: dict[str, Any]) -> None:
     kind = event.get("event")
-    if kind == "game_report":
-        await _handle_game_report(bot, event)
-        return
     if kind == "session_started":
         text, keyboard = render_session_started(event)
         await bot.send_message(int(event["telegram_id"]), text, reply_markup=keyboard)
@@ -259,27 +263,64 @@ async def handle_event(bot: Bot, event: dict[str, Any]) -> None:
 
 async def run_events_consumer(bot: Bot) -> None:
     """Long-running task: reconnects itself, never takes the polling loop down."""
+    await asyncio.gather(_keep(_notifications, bot), _keep(_reports, bot))
+
+
+async def _keep(consume, bot: Bot) -> None:
     while True:
         try:
             connection = await aio_pika.connect_robust(bot_settings.rabbit_url)
             async with connection:
-                channel = await connection.channel()
-                await channel.set_qos(prefetch_count=16)
-                exchange = await channel.declare_exchange(
-                    EVENTS_EXCHANGE, ExchangeType.DIRECT, durable=True
-                )
-                queue = await channel.declare_queue(EVENTS_QUEUE, durable=True)
-                await queue.bind(exchange, routing_key=EVENTS_ROUTING_KEY)
-                logger.info("Bot events consumer started on %s", EVENTS_QUEUE)
-
-                async with queue.iterator() as it:
-                    async for message in it:
-                        await _process(bot, message)
+                await consume(connection, bot)
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.exception("events consumer crashed, retrying in 5s")
             await asyncio.sleep(5)
+
+
+async def _notifications(connection, bot: Bot) -> None:
+    channel = await connection.channel()
+    await channel.set_qos(prefetch_count=16)
+    exchange = await channel.declare_exchange(EVENTS_EXCHANGE, ExchangeType.DIRECT, durable=True)
+    queue = await channel.declare_queue(EVENTS_QUEUE, durable=True)
+    await queue.bind(exchange, routing_key=EVENTS_ROUTING_KEY)
+    logger.info("Bot events consumer started on %s", EVENTS_QUEUE)
+    async with queue.iterator() as it:
+        async for message in it:
+            await _process(bot, message)
+
+
+async def _reports(connection, bot: Bot) -> None:
+    channel = await connection.channel()
+    await channel.set_qos(prefetch_count=1)
+    queue = await channel.declare_queue(REPORTS_QUEUE, durable=True)
+    await channel.declare_queue(REPORTS_DEAD, durable=True)
+    # Полежав здесь, письмо само возвращается в основную очередь.
+    await channel.declare_queue(REPORTS_RETRY, durable=True, arguments={
+        "x-dead-letter-exchange": "", "x-dead-letter-routing-key": REPORTS_QUEUE})
+    async with queue.iterator() as it:
+        async for message in it:
+            await process_report(bot, channel, message)
+
+
+async def process_report(bot: Bot, channel, message: IncomingMessage) -> None:
+    try:
+        await send_report(bot, json.loads(message.body.decode()))
+    except Exception as exc:
+        tries = int((message.headers or {}).get(TRIES_HEADER) or 0) + 1
+        again = isinstance(exc, (ApiError, TelegramDown)) and tries < MAX_TRIES
+        logger.warning("game report was not sent, try %s: %s", tries, exc, exc_info=not again)
+        # Ждать другой стороны имеет смысл, а письмо, которое не разобрать, повтор не починит.
+        await channel.default_exchange.publish(
+            Message(
+                body=message.body, content_type="application/json",
+                delivery_mode=aio_pika.DeliveryMode.PERSISTENT, headers={TRIES_HEADER: tries},
+                expiration=RETRY_SECONDS if again else None,
+            ),
+            routing_key=REPORTS_RETRY if again else REPORTS_DEAD,
+        )
+    await message.ack()
 
 
 async def _process(bot: Bot, message: IncomingMessage) -> None:

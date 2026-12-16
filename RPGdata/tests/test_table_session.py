@@ -1,14 +1,12 @@
-import hashlib
 from datetime import datetime, timezone
 
 import pytest
 
 import app.routes  # noqa: F401  # первым: дальше круговой импорт
 from app.services import table_room
-from app.services import table_session as table_svc
 from app.services.table_recap import draft_from_sources, paragraphs_of
 from app.services.table_room import track_path
-from app.services.table_session import game_time_at, tally_recordings
+from app.services.table_session import game_time_at, recording_stats
 
 
 def test_track_path_stays_inside_media():
@@ -29,16 +27,19 @@ def test_game_time_uses_last_mark_not_after_speech():
 
 
 def test_recording_tally_sums_weight_and_time():
-    stats = tally_recordings([
-        ("anya", "Аня", 1_500_000, 90),
-        ("anya", "Аня", 500_000, 30),
-        ("boris", "Борис", 0, 0),
-    ])
+    def piece(who, size, started, ended):
+        return {"participant_id": who, "bytes": size, "started_at": f"2026-10-18T{started}Z", "ended_at": f"2026-10-18T{ended}Z"}
+
+    stats = recording_stats({
+        "participants": [
+            {"id": "anya", "display_name": "Аня", "jitsi_id": "j1"}, {"id": "boris", "display_name": "", "jitsi_id": "j2"}],
+        "segments": [piece("anya", 1_500_000, "17:00:00", "17:01:30"), piece("anya", 500_000, "17:01:30", "17:02:00.5")],
+    })
     assert stats["bytes"] == 2_000_000
-    by_name = {row["display_name"]: row for row in stats["participants"]}
-    assert by_name["Аня"]["bytes"] == 2_000_000
-    assert by_name["Аня"]["seconds"] == 120
-    assert by_name["Борис"]["seconds"] == 0
+    assert stats["participants"] == [
+        {"participant_id": "anya", "display_name": "Аня", "bytes": 2_000_000, "seconds": 120.5},
+        {"participant_id": "boris", "display_name": "j2", "bytes": 0, "seconds": 0.0},
+    ]
 
 
 def test_recap_keeps_utterances_chronicle_and_moves():
@@ -52,22 +53,6 @@ def test_recap_keeps_utterances_chronicle_and_moves():
     assert "дождь" in text
     assert "Discern Realities" in text
     assert paragraphs_of(text)
-
-
-async def _pieces(data: bytes):
-    for start in range(0, len(data), 1000):
-        yield data[start:start + 1000]
-
-
-@pytest.mark.asyncio
-async def test_segment_is_written_in_pieces_and_capped(tmp_path):
-    data = bytes(range(256)) * 100
-    dest = tmp_path / "seg.ogg"
-    assert await table_svc.store_segment(_pieces(data), dest) == hashlib.sha256(data).hexdigest()
-    assert dest.read_bytes() == data
-    with pytest.raises(table_svc.SegmentTooLarge):
-        await table_svc.store_segment(_pieces(data), tmp_path / "big.ogg", limit=2048)
-    assert [p.name for p in tmp_path.iterdir()] == ["seg.ogg"], "обрывков не остаётся"
 
 
 class _Redis:

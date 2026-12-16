@@ -1,4 +1,4 @@
-package api
+package auth
 
 import (
 	"encoding/json"
@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// Auth меняет имя и секрет сервиса на короткий токен и держит его до конца срока.
-type Auth struct {
+// Identity меняет имя и секрет сервиса на короткий токен и держит его до конца срока.
+type Identity struct {
 	URL, ID, Secret string
 
 	mu    sync.Mutex
@@ -20,7 +20,7 @@ type Auth struct {
 }
 
 // Sign добавляет токен к запросу.
-func (a *Auth) Sign(req *http.Request) error {
+func (a *Identity) Sign(req *http.Request) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if time.Now().After(a.until) {
@@ -32,14 +32,14 @@ func (a *Auth) Sign(req *http.Request) error {
 	return nil
 }
 
-// Drop забывает токен: ядро его не приняло.
-func (a *Auth) Drop() {
+// Drop забывает токен: его не приняли.
+func (a *Identity) Drop() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.until = time.Time{}
 }
 
-func (a *Auth) refresh() error {
+func (a *Identity) refresh() error {
 	form := url.Values{"grant_type": {"client_credentials"}}
 	req, err := http.NewRequest(http.MethodPost, a.URL, strings.NewReader(form.Encode()))
 	if err != nil {

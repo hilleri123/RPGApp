@@ -33,10 +33,13 @@ PG_USER = os.getenv("POSTGRES_USER", "postgres")
 PG_PASSWORD = os.getenv("POSTGRES_PASSWORD") or "postgres"
 PG_HOST = "db"
 PASSWORD = "game-test-password"
-AI_TOKEN = "game-test-ai-token"
 # Сервис auth-test из compose.dev.yml: свой ключ и своя схема рядом с дев-данными.
 AUTH_HOST, AUTH_PORT, AUTH_SCHEMA = "auth-test", 8091, "auth_test"
 AUTH_URL = f"http://{AUTH_HOST}:{AUTH_PORT}"
+# И сервис transcript-test. Он сам ходит в ядро стенда, поэтому порт стенда известен заранее.
+TRANSCRIPT_HOST, TRANSCRIPT_PORT, TRANSCRIPT_SCHEMA = "transcript-test", 8094, "transcript_test"
+TRANSCRIPT_URL = f"http://{TRANSCRIPT_HOST}:{TRANSCRIPT_PORT}"
+CORE_PORT = 6699
 
 
 def pg_dsn(database: str) -> str:
@@ -44,7 +47,8 @@ def pg_dsn(database: str) -> str:
 
 
 def services_available() -> bool:
-    for host, port in ((PG_HOST, 5432), ("redis", 6379), ("rabbitmq", 5672), (AUTH_HOST, AUTH_PORT)):
+    for host, port in ((PG_HOST, 5432), ("redis", 6379), ("rabbitmq", 5672), (AUTH_HOST, AUTH_PORT),
+                       (TRANSCRIPT_HOST, TRANSCRIPT_PORT)):
         try:
             socket.create_connection((host, port), timeout=2).close()
         except OSError:
@@ -63,6 +67,7 @@ async def _recreate_database() -> None:
     conn = await asyncpg.connect(pg_dsn(os.getenv("POSTGRES_DB") or "rpg_sessions"))
     try:
         await conn.execute(f"TRUNCATE {AUTH_SCHEMA}.account, {AUTH_SCHEMA}.login_link CASCADE")
+        await conn.execute(f"TRUNCATE {TRANSCRIPT_SCHEMA}.game, {TRANSCRIPT_SCHEMA}.outbox CASCADE")
     finally:
         await conn.close()
 
@@ -144,9 +149,7 @@ class Server:
     """uvicorn отдельным процессом: его можно убить и поднять посреди игры."""
 
     def __init__(self) -> None:
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            self.port = probe.getsockname()[1]
+        self.port = CORE_PORT
         self.media = Path(tempfile.gettempdir()) / f"rpg-game-tests-media-{self.port}"
         self.log_path = Path(tempfile.gettempdir()) / f"rpg-game-tests-{self.port}.log"
         self.process: subprocess.Popen | None = None
@@ -177,11 +180,11 @@ class Server:
             "AUTH_URL": AUTH_URL,
             "AUTH_SECRET_CORE": "dev-auth-core",
             "COOKIE_SECURE": "0",
-            "AI_WORKER_TOKEN": AI_TOKEN,
+            "TRANSCRIPT_URL": TRANSCRIPT_URL,
             "MEDIA_ROOT": str(self.media),
         }
         self.process = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
+            [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0",
              "--port", str(self.port), "--log-level", "warning"],
             cwd=APP_ROOT, env=env, stdout=self.log_path.open("ab"), stderr=subprocess.STDOUT,
         )

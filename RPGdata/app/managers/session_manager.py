@@ -125,10 +125,6 @@ class SessionManager:
             if gs.status == models.GameSessionStatus.active:
                 gs.status = models.GameSessionStatus.finished_forced
             gs.finished_at = gs.finished_at or datetime.now(timezone.utc)
-            from app.services.table_session import settle_tables
-
-            # Бот не должен остаться в комнате от игры, которой больше нет. Запись не стираем.
-            await settle_tables(db, gs.id, discard=False)
             await db.commit()
             logger.info("deactivated stale approach session %s", session_id)
 

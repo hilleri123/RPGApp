@@ -55,7 +55,8 @@ func run() error {
 	if err := store.Recover(); err != nil {
 		return err
 	}
-	core := api.New(env("CORE_URL", "http://app:8000"), env("TABLE_BRIDGE_TOKEN", "dev-table-bridge"))
+	core := api.New(env("CORE_URL", "http://app:8000"), env("TRANSCRIPT_URL", "http://transcript:8094"),
+		env("TABLE_BRIDGE_TOKEN", "dev-table-bridge"))
 	desk := room.NewDesk(store, core, &media.Library{Dir: filepath.Join(data, "music"), Limit: 500 << 20, Fetch: core.Track})
 	keys := &auth.Verifier{URL: core.Base + "/auth/keys", HTTP: &http.Client{Timeout: 10 * time.Second}}
 	server := &http.Server{
@@ -71,7 +72,7 @@ func run() error {
 			stop()
 		}
 	}()
-	log.Printf("стол слушает %s, ядро у %s", server.Addr, core.Base)
+	log.Printf("стол слушает %s, ядро у %s, запись сдаю в %s", server.Addr, core.Base, core.Records)
 	desk.Run(ctx) // возвращается, когда боты вышли и файлы дописаны
 	closing, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

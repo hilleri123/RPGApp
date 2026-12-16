@@ -1,4 +1,4 @@
-package api
+package auth
 
 import (
 	"fmt"
@@ -19,25 +19,25 @@ func TestAuthKeepsTokenUntilItExpires(t *testing.T) {
 		fmt.Fprintf(w, `{"access_token":"t%d","expires_in":%d}`, asked, life)
 	}))
 	defer server.Close()
-	sign := func(a *Auth) (string, error) {
+	sign := func(a *Identity) (string, error) {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		err := a.Sign(req)
 		return req.Header.Get("Authorization"), err
 	}
 
-	auth := &Auth{URL: server.URL, ID: "table-bridge", Secret: "s"}
+	me := &Identity{URL: server.URL, ID: "table-bridge", Secret: "s"}
 	for range 3 {
-		if got, err := sign(auth); err != nil || got != "Bearer t1" {
+		if got, err := sign(me); err != nil || got != "Bearer t1" {
 			t.Fatalf("want the first token, got %q, %v", got, err)
 		}
 	}
 	life = 30 // короче запаса: такой токен сразу пора менять
-	short := &Auth{URL: server.URL, ID: "table-bridge", Secret: "s"}
+	short := &Identity{URL: server.URL, ID: "table-bridge", Secret: "s"}
 	_, _ = sign(short)
 	if got, _ := sign(short); got != "Bearer t3" {
 		t.Fatalf("expired token was reused: %q", got)
 	}
-	if _, err := sign(&Auth{URL: server.URL, ID: "table-bridge", Secret: "wrong"}); err == nil {
+	if _, err := sign(&Identity{URL: server.URL, ID: "table-bridge", Secret: "wrong"}); err == nil {
 		t.Fatal("a refused secret must be an error")
 	}
 }

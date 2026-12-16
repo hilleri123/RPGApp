@@ -62,7 +62,7 @@ def do_recaps(api: Api, ollama: Ollama) -> int:
         job = api.claim_recap()
         if not job:
             return done
-        job_id = job["report_id"]
+        job_id = job["id"]
         started = time.monotonic()
         try:
             text = write_recap(ollama.chat, job["system"], job["source"])
@@ -120,8 +120,6 @@ def main() -> None:
             code = exc.response.status_code
             if code == 401:
                 raise SystemExit("Сервер не принял токен: сверьте AI_WORKER_TOKEN с .env сервера")
-            if code == 503 and exc.request.url.path.endswith("/claim"):
-                raise SystemExit("На сервере не задан AI_WORKER_TOKEN")
             if args.once:
                 raise
             logger.warning("Сервер ответил %s, повторю через минуту", code)

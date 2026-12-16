@@ -29,8 +29,9 @@ func clients(production bool, log *slog.Logger) map[string]auth.Client {
 		name, secret string
 		scopes       []string
 	}{
-		{"core", "AUTH_SECRET_CORE", []string{"accounts"}},
-		{"telegram-bot", "AUTH_SECRET_BOT", []string{"links", "lobbies"}},
+		{"core", "AUTH_SECRET_CORE", []string{"accounts", "transcript"}},
+		{"telegram-bot", "AUTH_SECRET_BOT", []string{"links", "lobbies", "reports"}},
+		{"transcript", "AUTH_SECRET_TRANSCRIPT", []string{"games"}},
 		{"table-bridge", "TABLE_BRIDGE_TOKEN", []string{"table"}},
 		{"ai-helper", "AI_WORKER_TOKEN", []string{"ai-jobs"}},
 	} {

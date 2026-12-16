@@ -15,6 +15,7 @@ services:
     environment:
       TABLE_ADDR: 127.0.0.1:8092
       CORE_URL: ${CORE_URL:-http://127.0.0.1:8093}
+      TRANSCRIPT_URL: ${TRANSCRIPT_URL:-http://127.0.0.1:8094}
       SITE_URL: ${SITE_URL:?адрес сайта, например https://testapp-shurik.dev}
       TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:?тот же, что в .env прода}
       TZ: Europe/Moscow

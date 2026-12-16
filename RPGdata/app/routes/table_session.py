@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -22,6 +20,7 @@ from app.logger import logger
 from app.services import table_room
 from app.services import table_session as svc
 from app.services.table_recap import build_recap
+from app.services.transcript import transcript
 
 router = APIRouter(tags=["table"])
 
@@ -47,36 +46,6 @@ class RoomIn(BaseModel):
 
 class StateIn(BaseModel):
     rooms: dict[str, RoomIn] = Field(max_length=200)
-
-
-class ParticipantIn(BaseModel):
-    id: UUID
-    jitsi_id: str
-    display_name: str = ""
-    # «master», «character:<id>», «observer:<код>» или пусто.
-    bind: str = Field("", pattern=r"^$|^master$|^observer:.+$|^character:[0-9a-fA-F-]{36}$")
-
-
-class MusicSpanIn(BaseModel):
-    id: UUID
-    path: str
-    started_at: datetime
-    ended_at: datetime
-    position_start: float = 0
-    position_end: float = 0
-
-
-class RunIn(BaseModel):
-    label: str = Field(pattern=r"^session:[0-9a-fA-F-]{36}$")
-    room_url: str
-    status: Literal["joining", "lobby", "live", "stopping", "ready", "error"]
-    detail: str = ""
-    created_at: datetime
-    joined_at: datetime | None = None
-    left_at: datetime | None = None
-    segments_waiting: int = 0
-    participants: list[ParticipantIn] = []
-    music: list[MusicSpanIn] = []
 
 
 def _status_label(status: str) -> str:
@@ -105,68 +74,31 @@ async def _owned_session(
     return row
 
 
-def _bind(row) -> str:
-    """Кто это в игре — той же строкой, какой это хранит сервис стола."""
-    value = {"character": row.character_id, "observer": row.observer_code}.get(row.bind_kind)
-    return f"{row.bind_kind}:{value}" if value else (row.bind_kind if row.bind_kind == "master" else "")
-
-
-def _bind_label(row, names: dict) -> str:
-    kind = getattr(row, "bind_kind", "") or ""
-    if kind == "master":
-        return "Мастер"
-    if kind == "observer" and row.observer_code:
-        return f"Наблюдатель {row.observer_code}"
-    if row.character_id and names.get(row.character_id):
-        return names[row.character_id]
-    return ""
-
-
-def _public(table: models.TableSession, participants, utterances, recap, stats=None, names=None, music=None) -> dict:
-    labels = names or {}
+def _public(run: dict, marks, names: dict, recap: models.TableRecap | None) -> dict:
     return {
-        "id": table.id,
-        "created_at": table.created_at,
-        "room_url": table.room_url,
-        "status": table.status,
-        "status_label": _status_label(table.status),
-        "status_detail": table.status_detail,
-        "stats": stats or {"bytes": 0, "participants": []},
-        "joined_at": table.joined_at,
-        "left_at": table.left_at,
-        "participants": [
-            {
-                "id": row.id,
-                "jitsi_id": row.jitsi_id,
-                "display_name": row.display_name,
-                "bind": _bind(row),
-                "bind_label": _bind_label(row, labels),
-            }
-            for row in participants
-        ],
+        "id": run["id"],
+        "created_at": run["created_at"],
+        "room_url": run["room_url"],
+        "status": run["status"],
+        "status_label": _status_label(run["status"]),
+        "status_detail": run["detail"] or None,
+        "stats": svc.recording_stats(run),
+        "joined_at": run["joined_at"],
+        "left_at": run["left_at"],
+        "participants": [{**row, "bind_label": svc.bind_label(row, names)} for row in run["participants"]],
         "utterances": [
             {
-                "id": row.id,
-                "participant_id": row.participant_id,
-                "text": row.text,
-                "confidence": row.confidence,
-                "real_started_at": row.real_started_at,
-                "real_ended_at": row.real_ended_at,
-                "game_time": row.game_time,
-                "provider": row.provider,
+                "id": row["id"],
+                "participant_id": row["participant_id"],
+                "text": row["text"],
+                "confidence": row["confidence"],
+                "real_started_at": row["started_at"],
+                "real_ended_at": row["ended_at"],
+                "game_time": svc.game_time_at(marks, svc.moment(row["started_at"])),
             }
-            for row in utterances
+            for row in run["utterances"]
         ],
-        "music": [
-            {
-                "path": row.path,
-                "started_at": row.started_at,
-                "ended_at": row.ended_at,
-                "position_start": row.position_start,
-                "position_end": row.position_end,
-            }
-            for row in (music or [])
-        ],
+        "music": run["music"],
         "recap": None if recap is None else {
             "id": recap.id,
             "text": recap.text,
@@ -176,43 +108,23 @@ def _public(table: models.TableSession, participants, utterances, recap, stats=N
     }
 
 
-async def _character_names(db: AsyncSession, participants) -> dict:
-    ids = [row.character_id for row in participants if row.character_id]
-    if not ids:
-        return {}
-    rows = (await db.execute(
-        select(models.PlayerCharacter).where(models.PlayerCharacter.id.in_(ids))
-    )).scalars().all()
-    return {row.id: row.name for row in rows}
-
-
-async def _run_view(db: AsyncSession, table: models.TableSession) -> dict:
-    participants = await svc.participants_of(db, table.id)
-    return _public(
-        table,
-        participants,
-        await svc.utterances_of(db, table.id),
-        await _latest_recap(db, table.id),
-        await svc.recording_stats(db, table.id, participants),
-        await _character_names(db, participants),
-        await _music_of(db, table.id),
-    )
-
-
-async def _music_of(db: AsyncSession, table_id: UUID) -> list[models.TableMusicSpan]:
-    return list((await db.execute(
-        select(models.TableMusicSpan)
-        .where(models.TableMusicSpan.table_session_id == table_id)
-        .order_by(models.TableMusicSpan.started_at.asc())
-    )).scalars().all())
-
-
-async def _latest_recap(db: AsyncSession, table_id: UUID) -> models.TableRecap | None:
-    return (await db.execute(
+async def _views(db: AsyncSession, session_ids: list[UUID]) -> dict[UUID, list[dict]]:
+    """Записи игр так, как их видит мастер: с именами персонажей и игровым временем."""
+    recorded = await transcript.runs(session_ids)
+    runs = [run for rows in recorded.values() for run in rows]
+    names = await svc.character_names(db, runs)
+    recaps: dict[UUID, models.TableRecap] = {}
+    for recap in (await db.execute(
         select(models.TableRecap)
-        .where(models.TableRecap.table_session_id == table_id)
-        .order_by(models.TableRecap.created_at.desc())
-    )).scalars().first()
+        .where(models.TableRecap.run_id.in_([UUID(run["id"]) for run in runs]))
+        .order_by(models.TableRecap.created_at.asc())
+    )).scalars():
+        recaps[recap.run_id] = recap  # остаётся последний
+    views = {}
+    for session_id, rows in recorded.items():
+        marks = await svc.marks_for_session(db, session_id)
+        views[session_id] = [_public(run, marks, names, recaps.get(UUID(run["id"]))) for run in rows]
+    return views
 
 
 @router.get("/sessions/{session_id}/table/runs")
@@ -222,7 +134,7 @@ async def list_runs(
     db: AsyncSession = Depends(get_db),
 ):
     await _owned_session(session_id, user, db)
-    return [await _run_view(db, table) for table in await svc.tables_of(db, session_id)]
+    return (await _views(db, [session_id])).get(session_id, [])
 
 
 @router.get("/scenarios/{scenario_id}/table-archive")
@@ -238,15 +150,17 @@ async def table_archive(
     if scenario is None:
         raise HTTPException(status_code=404, detail="Сценарий не найден")
     await require_scenario_access(db, user, scenario, PERM_READ)
-    approaches = []
-    for session in await svc.approaches_for(db, scenario_id):
-        approaches.append({
+    sessions = await svc.approaches_for(db, scenario_id)
+    views = await _views(db, [session.id for session in sessions])
+    return {"approaches": [
+        {
             "id": session.id,
             "name": session.name,
             "created_at": session.created_at,
-            "runs": [await _run_view(db, table) for table in await svc.tables_of(db, session.id)],
-        })
-    return {"approaches": approaches}
+            "runs": views.get(session.id, []),
+        }
+        for session in sessions
+    ]}
 
 
 @router.get("/scenarios/{scenario_id}/approaches/{session_id}/pack")
@@ -280,11 +194,11 @@ async def create_recap(
     user: models.User = Depends(require_master),
     db: AsyncSession = Depends(get_db),
 ):
-    await _owned_session(session_id, user, db)
-    table = await svc.latest_table(db, session_id)
-    if table is None:
+    session = await _owned_session(session_id, user, db)
+    runs = (await transcript.runs([session_id])).get(session_id)
+    if not runs:
         raise HTTPException(status_code=404, detail="Записи ещё нет")
-    recap = await build_recap(db, table)
+    recap = await build_recap(db, session, runs[-1])
     await db.commit()
     return {"id": recap.id, "text": recap.text, "images": recap.images or []}
 
@@ -334,31 +248,3 @@ async def rooms_state(body: StateIn) -> dict[str, dict]:
             # Одна сломанная игра не оставляет без ответа остальные столы.
             logger.exception("не узнать, что с комнатой %s", label)
     return states
-
-
-@internal.put("/runs/{run_id}")
-async def receive_run(run_id: UUID, body: RunIn, db: AsyncSession = Depends(get_db)) -> dict[str, bool]:
-    try:
-        await svc.receive_run(db, run_id, body)
-    except svc.Gone:
-        raise HTTPException(410, "Запись больше не нужна") from None
-    await db.commit()
-    return {"ok": True}
-
-
-@internal.put("/runs/{run_id}/segments/{segment_id}")
-async def receive_segment(
-    run_id: UUID, segment_id: UUID, participant_id: UUID, started_at: datetime, ended_at: datetime,
-    request: Request, db: AsyncSession = Depends(get_db),
-) -> dict[str, str]:
-    try:
-        digest = await svc.receive_segment(
-            db, run_id, segment_id, participant_id, started_at, ended_at, request.stream())
-    except svc.Gone:
-        raise HTTPException(410, "Запись больше не нужна") from None
-    except LookupError:
-        raise HTTPException(409, "Сначала пришлите участника") from None
-    except svc.SegmentTooLarge:
-        raise HTTPException(413, "Кусок записи больше 40 МБ") from None
-    await db.commit()
-    return {"sha256": digest}

@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
-from app.services.table_session import MEDIA_ROOT, utterances_of
+from app.services.table_session import MEDIA_ROOT, game_time_at, marks_for_session, moment
 
 logger = logging.getLogger(__name__)
 
@@ -68,17 +68,6 @@ def _yandex(url: str, body: dict) -> dict:
     )
     with urllib.request.urlopen(req, timeout=60) as response:
         return json.loads(response.read().decode())
-
-
-RECAP_SYSTEM = (
-    "Ты летописец настольной ролевой игры. По репликам игроков, хронике и ходам напиши "
-    "связный пересказ сыгранной сессии на русском: что произошло, кто что сделал, чем "
-    "закончилось. Пиши от третьего лица, по именам персонажей, в порядке событий, абзацами, "
-    "без заголовков и списков. Пиши только то, что прямо есть во входе: не добавляй чувств, "
-    "описаний и развязок от себя и не упоминай, чего во входе нет. Броски и числа не "
-    "перечисляй, говори об исходе: удалось, удалось с ценой, не удалось. Внеигровую "
-    "болтовню опусти."
-)
 
 
 def polish_with_model(draft: str) -> str:
@@ -150,19 +139,17 @@ def illustrate(recap_id: UUID, paragraphs: list[str]) -> list[dict]:
     return images
 
 
-async def build_recap(db: AsyncSession, table: models.TableSession) -> models.TableRecap:
-    session = await db.get(models.GameSession, table.game_session_id)
-    names = {row.id: row.display_name for row in (await db.execute(
-        select(models.TableParticipant).where(models.TableParticipant.table_session_id == table.id)
-    )).scalars().all()}
+async def build_recap(db: AsyncSession, session: models.GameSession, run: dict) -> models.TableRecap:
+    names = {row["id"]: row["display_name"] or "участник" for row in run["participants"]}
+    marks = await marks_for_session(db, session.id)
     said = [
-        (names.get(row.participant_id, "участник"), row.text, row.game_time)
-        for row in await utterances_of(db, table.id)
-        if row.text.strip()
+        (names[row["participant_id"]], row["text"], game_time_at(marks, moment(row["started_at"])))
+        for row in run["utterances"]
+        if row["text"].strip()
     ]
     chronicle_lines: list[str] = []
     move_lines: list[str] = []
-    if session is not None and session.scenario_id is not None:
+    if session.scenario_id is not None:
         rows = (await db.execute(
             select(models.ChronicleLine)
             .where(models.ChronicleLine.scenario_id == session.scenario_id)
@@ -181,7 +168,7 @@ async def build_recap(db: AsyncSession, table: models.TableSession) -> models.Ta
         moves=move_lines[-40:],
     )
     draft = await asyncio.to_thread(polish_with_model, raw)
-    recap = models.TableRecap(table_session_id=table.id, text=draft, images=[])
+    recap = models.TableRecap(game_session_id=session.id, run_id=UUID(run["id"]), text=draft, images=[])
     db.add(recap)
     await db.flush()
     recap.images = await asyncio.to_thread(illustrate, recap.id, paragraphs_of(draft))

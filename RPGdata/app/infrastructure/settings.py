@@ -25,10 +25,8 @@ class Settings(BaseSettings):
     auth_secret_core: str = os.getenv('AUTH_SECRET_CORE', 'dev-auth-core')
     # Где браузер мастера найдёт сервис стола. Путь на этом же сайте или полный адрес поддомена.
     table_public_url: str = (os.getenv('TABLE_PUBLIC_URL') or '/table').rstrip('/')
-    # Токен домашнего помощника (речь и пересказ). Пусто — помощника нет, отчёты его не ждут.
-    ai_worker_token: str = os.getenv('AI_WORKER_TOKEN', '')
-    # Сколько отчёт ждёт помощника, прежде чем собраться без него.
-    report_ai_wait_hours: float = float(os.getenv('REPORT_AI_WAIT_HOURS') or 24)
+    # Записи стола, речь и PDF с итогами: сервис go/cmd/transcript.
+    transcript_url: str = os.getenv('TRANSCRIPT_URL', 'http://transcript:8094')
     # Флаг secure на куках с токенами. В проде включён по умолчанию, локально
     # выключен: по http браузер secure-куку просто не сохранит и логин отвалится.
     cookie_secure: bool = resolve_cookie_secure(

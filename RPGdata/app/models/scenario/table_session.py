@@ -1,15 +1,11 @@
-"""Записи стола в Переговорке: кто был, файлы, реплики, черновик истории.
-
-Комнатой управляет сервис `go/cmd/table`. Здесь — копия захода, которую он присылает,
-и то, что из неё получилось: расшифровка и пересказ. id общие с сервисом.
-"""
+"""Игровое время к записям стола и черновики истории. Сами записи — в сервисе transcript."""
 
 from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, JSON, String, Text, Uuid
+from sqlalchemy import Column, DateTime, ForeignKey, JSON, String, Text, Uuid
 
 from app.infrastructure.database import Base
 
@@ -29,81 +25,13 @@ class GameTimeMark(Base):
     game_time = Column(String, nullable=False)
 
 
-class TableSession(Base):
-    __tablename__ = "table_session"
-
-    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    game_session_id = Column(Uuid, ForeignKey("game_session.id", ondelete="CASCADE"), nullable=False, index=True)
-    room_url = Column(String, nullable=False)
-    status = Column(String, nullable=False, default="joining")
-    status_detail = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
-    joined_at = Column(DateTime(timezone=True), nullable=True)
-    left_at = Column(DateTime(timezone=True), nullable=True)
-
-
-class TableParticipant(Base):
-    __tablename__ = "table_participant"
-
-    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    table_session_id = Column(Uuid, ForeignKey("table_session.id", ondelete="CASCADE"), nullable=False, index=True)
-    jitsi_id = Column(String, nullable=False)
-    display_name = Column(String, nullable=False, default="")
-    character_id = Column(Uuid, ForeignKey("player_character.id", ondelete="SET NULL"), nullable=True)
-    bind_kind = Column(String, nullable=False, default="", server_default="")
-    observer_code = Column(String, nullable=True)
-
-
-class TableSegment(Base):
-    __tablename__ = "table_segment"
-
-    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    table_session_id = Column(Uuid, ForeignKey("table_session.id", ondelete="CASCADE"), nullable=False, index=True)
-    participant_id = Column(Uuid, ForeignKey("table_participant.id", ondelete="CASCADE"), nullable=False, index=True)
-    file_path = Column(String, nullable=False)
-    real_started_at = Column(DateTime(timezone=True), nullable=False)
-    real_ended_at = Column(DateTime(timezone=True), nullable=False)
-    # pending → transcribing (взял помощник) → ready | error
-    status = Column(String, nullable=False, default="pending")
-    error = Column(Text, nullable=True)
-    claimed_at = Column(DateTime(timezone=True), nullable=True)
-    attempts = Column(Integer, nullable=False, default=0, server_default="0")
-
-
-class TableUtterance(Base):
-    __tablename__ = "table_utterance"
-
-    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    table_session_id = Column(Uuid, ForeignKey("table_session.id", ondelete="CASCADE"), nullable=False, index=True)
-    segment_id = Column(Uuid, ForeignKey("table_segment.id", ondelete="CASCADE"), nullable=False, index=True)
-    participant_id = Column(Uuid, ForeignKey("table_participant.id", ondelete="SET NULL"), nullable=True)
-    text = Column(Text, nullable=False, default="")
-    confidence = Column(Float, nullable=True)
-    real_started_at = Column(DateTime(timezone=True), nullable=False)
-    real_ended_at = Column(DateTime(timezone=True), nullable=False)
-    game_time = Column(String, nullable=True)
-    provider = Column(String, nullable=False, default="gigaam")
-
-
-class TableMusicSpan(Base):
-    """Какой файл играл в комнате и какой кусок, без копии самого трека."""
-
-    __tablename__ = "table_music_span"
-
-    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    table_session_id = Column(Uuid, ForeignKey("table_session.id", ondelete="CASCADE"), nullable=False, index=True)
-    path = Column(String, nullable=False)
-    started_at = Column(DateTime(timezone=True), nullable=False)
-    ended_at = Column(DateTime(timezone=True), nullable=False)
-    position_start = Column(Float, nullable=False, default=0)
-    position_end = Column(Float, nullable=False, default=0)
-
-
 class TableRecap(Base):
     __tablename__ = "table_recap"
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    table_session_id = Column(Uuid, ForeignKey("table_session.id", ondelete="CASCADE"), nullable=False, index=True)
+    game_session_id = Column(Uuid, ForeignKey("game_session.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Заход бота в комнату. Он хранится в transcript, поэтому без внешнего ключа.
+    run_id = Column(Uuid, nullable=False, index=True)
     text = Column(Text, nullable=False, default="")
     images = Column(JSON, nullable=False, default=list)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)

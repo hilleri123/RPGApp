@@ -25,7 +25,7 @@ class AuthClient:
         except httpx.HTTPError as exc:
             raise HTTPException(503, "Вход временно не работает, попробуйте через минуту") from exc
 
-    async def _own_token(self) -> str:
+    async def own_token(self) -> str:
         if time.monotonic() >= self._token_until:
             done = await self.send(
                 "POST", TOKEN_PATH, data={"grant_type": "client_credentials"},
@@ -37,14 +37,17 @@ class AuthClient:
             self._token_until = time.monotonic() + body["expires_in"] - 60
         return self._token
 
+    def forget_token(self) -> None:
+        self._token_until = 0.0
+
     async def call(self, method: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
         """Запрос от имени ядра. Отказ auth становится таким же ответом ядра."""
         for attempt in (1, 2):
             done = await self.send(
-                method, path, json=body, headers={"Authorization": f"Bearer {await self._own_token()}"})
+                method, path, json=body, headers={"Authorization": f"Bearer {await self.own_token()}"})
             # 401 бывает и про пароль человека, и про наш токен: у auth сменился ключ.
             if attempt == 1 and done.status_code == 401 and done.json().get("detail") == "Нужен токен сервиса":
-                self._token_until = 0.0
+                self.forget_token()
                 continue
             break
         if done.status_code >= 500:

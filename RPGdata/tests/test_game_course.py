@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import subprocess
-import sys
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
 import app.main  # noqa: F401  (resolves circular imports)
-from app.services import game_report as gr
+from app.services import game_course as gr
 
 T0 = datetime(2026, 11, 17, 16, 40, tzinfo=timezone.utc)
 
@@ -17,23 +15,12 @@ def at(seconds: float) -> datetime:
     return T0 + timedelta(seconds=seconds)
 
 
-def test_report_worker_starts_on_its_own():
-    """Сборщик — отдельный процесс: импорт не должен зависеть от того, что загрузил app.main."""
-    done = subprocess.run([sys.executable, "-c", "import app.workers.game_report"], capture_output=True, text=True)
-    assert done.returncode == 0, done.stderr[-2000:]
-
-
 # ── Лента ───────────────────────────────────────────────────────────────────
 
 
-def test_timeline_mixes_speech_moves_and_rolls_by_time():
+def test_timeline_mixes_moves_rolls_and_notes_by_time():
     who = {"u1": ("Жук", "E81111"), "gm": ("Мастер", "4A4A4A")}
     entries = gr.build_timeline(
-        utterances=[
-            (at(0), "Жук", "Я крадусь за спину орку.", None, "E81111"),
-            (at(20), "Жук", "И бью.", None, "E81111"),
-            (at(200), "Жук", "Получилось?", None, "E81111"),
-        ],
         log_lines=[
             # Бросок внутри хода — второй раз не показываем, как и подпись к нему.
             {"log_type": "roll", "dt": at(30).isoformat(), "user_id": "u1", "seed": "s1", "dice": [5, 6], "total": 13},
@@ -46,22 +33,10 @@ def test_timeline_mixes_speech_moves_and_rolls_by_time():
         notes=[(at(150), "Партия входит в лагерь", "вечер")],
         who_of_user=who,
     )
-    assert [e.kind for e in entries] == ["speech", "action", "roll", "note", "speech"]
-    assert entries[0].text == "Я крадусь за спину орку. И бью."
-    assert entries[1].text == "Удар в спину" and entries[1].who == "Жук"
-    assert entries[2].lines == ["4 = 4"]
-    assert entries[3].game_time == "вечер"
-
-
-def test_speech_is_not_glued_across_a_move():
-    entries = gr.build_timeline(
-        utterances=[(at(0), "Жук", "Раз.", None, ""), (at(10), "Жук", "Два.", None, "")],
-        log_lines=[],
-        actions=[(at(5), "Жук", "", {"title": "Ход", "lines": [], "roll_seeds": []})],
-        notes=[],
-        who_of_user={},
-    )
-    assert [e.kind for e in entries] == ["speech", "action", "speech"]
+    assert [e.kind for e in entries] == ["action", "roll", "note"]
+    assert entries[0].text == "Удар в спину" and entries[0].who == "Жук"
+    assert entries[1].lines == ["4 = 4"]
+    assert entries[2].game_time == "вечер"
 
 
 def test_actor_is_the_player_not_the_master():
@@ -75,38 +50,6 @@ def test_pale_player_colors_are_replaced_for_paper():
     assert gr.color_hex("#e81111", "1F5F8B") == "E81111"
     assert gr.color_hex("abc", "000000") == "000000"  # #aabbcc — светлый
     assert gr.color_hex("nonsense", "123456") == "123456"
-
-
-# ── LaTeX ───────────────────────────────────────────────────────────────────
-
-
-def test_tex_escapes_specials_and_drops_emoji():
-    assert gr.tex("50% & $5 #1 a_b {x} ~ ^ \\") == r"50\% \& \$5 \#1 a\_b \{x\} \textasciitilde{} \textasciicircum{} \textbackslash{}"
-    assert gr.tex("Удар 🎲 [d6]") == "Удар  {[}d6{]}"
-
-
-def test_template_renders_every_entry_kind():
-    data = gr.ReportData(
-        title="Игра & друзья",
-        scenario="Тёмный лес",
-        started_at=T0,
-        finished_at=T0 + timedelta(hours=3, minutes=5),
-        people=[gr.Person("Мастер Ми", "Мастер", color="4A4A4A"), gr.Person("Аня", "Игрок", "Жук", "E81111")],
-        recap="Первый абзац.\n\nВторой абзац.",
-        entries=[
-            gr.Entry(at=T0, kind="speech", who="Жук", text="Привет_всем", color="E81111"),
-            gr.Entry(at=T0, kind="action", who="Жук", text="Удар в спину", lines=["2d6: 5 + 6 = 13"], color="E81111"),
-            gr.Entry(at=T0, kind="roll", who="", text="1d6", lines=["4 = 4"]),
-            gr.Entry(at=T0, kind="note", text="Лагерь", game_time="вечер"),
-        ],
-        characters=[gr.CharacterCard("Жук", "Аня", "E81111", rows=[("Уровень", "4")], containers=[("Сумка", ["Верёвка", "Факел ×2"])], wallet="5 Монеты")],
-        had_speech=True,
-    )
-    source = gr.render_tex(data)
-    assert r"Игра \& друзья" in source and r"Привет\_всем" in source
-    assert "3 ч 05 мин" in source and "Удар в спину" in source and "Факел ×2" in source
-    assert source.count(r"\begin{actionbox}") == 2
-    assert r"\definecolor{who" in source
 
 
 # ── Получатели ──────────────────────────────────────────────────────────────

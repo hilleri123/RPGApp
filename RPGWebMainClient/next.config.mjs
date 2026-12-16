@@ -41,6 +41,8 @@ const nextConfig = {
       { source: '/mcp', destination: 'http://mcp:8090/mcp' },
       // Сервис переговорки: go/cmd/table. На поддомене эта дорога не нужна, см. TABLE_PUBLIC_URL.
       { source: '/table/:path*', destination: 'http://table:8092/:path*' },
+      // Помощник с домашней машины: забирает речь на распознавание. Остальные ручки transcript наружу не смотрят.
+      { source: '/transcript/helper/:path*', destination: 'http://transcript:8094/helper/:path*' },
     ]
   },
 

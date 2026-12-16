@@ -1225,9 +1225,6 @@ class CurrentSessionManager(
 
                     await detach_application_pool_from_scenario(db, gs.scenario_id)
 
-            from app.services.table_session import settle_tables
-
-            await settle_tables(db, gs.id, discard=forced)
             gs.is_active = False
             gs.status = (
                 models.GameSessionStatus.finished_forced
@@ -1236,17 +1233,12 @@ class CurrentSessionManager(
             )
             gs.finished_at = datetime.now(timezone.utc)
             launched_id = gs.launched_scenario_id
-            if not forced:
-                # PDF с итогами: запись заводится в той же транзакции, воркер найдёт её
-                # обходом, даже если сообщение в очередь не уйдёт.
-                from app.services.game_report import request_report
+            # Дальше — дело сервиса transcript: собрать итоги или стереть запись прерванной игры.
+            from app.services import outbox
 
-                await request_report(db, gs.id)
+            outbox.emit(db, outbox.SESSION_INTERRUPTED if forced else outbox.SESSION_FINISHED, gs.id)
             await db.commit()
-            if not forced:
-                from app.services.game_report import wake_worker
-
-                await wake_worker(gs.id)
+            outbox.wake()
 
         if launched_id:
             if close_launched_scenario:

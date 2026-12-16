@@ -16,8 +16,7 @@ from .location_library import router as location_library_router
 from .scenario_search import router as scenario_search_router
 from .chronicle import router as chronicle_router
 from .table_session import router as table_router, internal as table_internal_router
-from .game_report import router as game_report_router
-from .ai_worker import router as ai_worker_router
+from .game_report import router as game_report_router, internal as game_internal_router
 from .bot import router as bot_router
 from .mentions import router as mentions_router
 from .prepared_seeds import router as prepared_seeds_router
@@ -45,7 +44,7 @@ routers = [
     chronicle_router,
     table_router,
     game_report_router,
-    ai_worker_router,
+    game_internal_router,
     bot_router,
     table_internal_router,
     mentions_router,

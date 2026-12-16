@@ -13,11 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import models
 from app.services.table_session import (
     MEDIA_ROOT,
-    participants_of,
+    bind_label,
+    character_names,
+    game_time_at,
+    marks_for_session,
+    moment,
     recording_stats,
-    tables_of,
-    utterances_of,
 )
+from app.services.transcript import transcript
 
 
 PROMPT = """По этой папке напиши рассказ о сессии и короткое саммари.
@@ -88,29 +91,11 @@ def chronicle_text(lines) -> str:
     return _block("Хроника", rows)
 
 
-def _bind(row, names: dict) -> str:
-    kind = getattr(row, "bind_kind", "") or ""
-    jitsi = (row.display_name or "").strip()
-    role = ""
-    if kind == "master":
-        role = "Мастер"
-    elif kind == "observer" and row.observer_code:
-        role = f"Наблюдатель {row.observer_code}"
-    elif row.character_id and names.get(row.character_id):
-        role = names[row.character_id]
+def _who(person: dict, names: dict[UUID, str]) -> str:
+    jitsi, role = person["display_name"].strip(), bind_label(person, names)
     if jitsi and role and role != jitsi:
         return f"{jitsi} — {role}"
-    return role or jitsi or row.jitsi_id or "участник"
-
-
-async def _names(db: AsyncSession, participants) -> dict:
-    ids = [row.character_id for row in participants if row.character_id]
-    if not ids:
-        return {}
-    rows = (await db.execute(
-        select(models.PlayerCharacter).where(models.PlayerCharacter.id.in_(ids))
-    )).scalars().all()
-    return {row.id: row.name for row in rows}
+    return role or jitsi or person["jitsi_id"] or "участник"
 
 
 async def build_approach_zip(db: AsyncSession, session: models.GameSession) -> tuple[bytes, str]:
@@ -147,61 +132,48 @@ async def build_approach_zip(db: AsyncSession, session: models.GameSession) -> t
         archive.writestr("prompt.txt", PROMPT)
         archive.writestr("world.md", world_text(characters, npcs, locations, notes))
         archive.writestr("chronicle.md", chronicle_text(chronicle))
-        runs = await tables_of(db, session.id)
+        runs = (await transcript.runs([session.id])).get(session.id, [])
+        marks = await marks_for_session(db, session.id)
+        names = await character_names(db, runs)
         if not runs:
             archive.writestr("runs/README.txt", "Запусков стола у этого подхода нет.\n")
-        for index, table in enumerate(runs, start=1):
+        for index, run in enumerate(runs, start=1):
             folder = f"runs/{index:02d}"
-            participants = await participants_of(db, table.id)
-            names = await _names(db, participants)
-            labels = {row.id: _bind(row, names) for row in participants}
-            stats = await recording_stats(db, table.id, participants)
-            by_id = {item["participant_id"]: item for item in stats["participants"]}
+            labels = {row["id"]: _who(row, names) for row in run["participants"]}
             who = [
-                f"- {labels.get(row.id, row.display_name)}: {by_id.get(row.id, {}).get('bytes', 0)} байт, {by_id.get(row.id, {}).get('seconds', 0):.0f} с"
-                for row in participants
+                f"- {labels[row['participant_id']]}: {row['bytes']} байт, {row['seconds']:.0f} с"
+                for row in recording_stats(run)["participants"]
             ]
-            utterances = await utterances_of(db, table.id)
             said = []
-            for line in utterances:
-                who_name = labels.get(line.participant_id, "участник")
-                stamp = f" [{line.game_time}]" if line.game_time else ""
-                said.append(f"- {who_name}{stamp}: {line.text}")
+            for line in run["utterances"]:
+                game_time = game_time_at(marks, moment(line["started_at"]))
+                stamp = f" [{game_time}]" if game_time else ""
+                said.append(f"- {labels[line['participant_id']]}{stamp}: {line['text']}")
             archive.writestr(f"{folder}/transcript.md", _block("Кто говорил", who) + "\n" + _block("Стенограмма", said))
 
-            spans = list((await db.execute(
-                select(models.TableMusicSpan)
-                .where(models.TableMusicSpan.table_session_id == table.id)
-                .order_by(models.TableMusicSpan.started_at.asc())
-            )).scalars().all())
             music_lines = []
-            for span in spans:
-                stored = media_file(span.path)
+            for span in run["music"]:
+                stored = media_file(span["path"])
                 arc = ""
                 if stored is not None:
-                    arc_name = "music/" + safe_name(span.path.replace("/", "_"), stored.name)
+                    arc_name = "music/" + safe_name(span["path"].replace("/", "_"), stored.name)
                     if arc_name not in music_added:
                         archive.write(stored, arc_name)
                         music_added.add(arc_name)
                     arc = f" ({arc_name})"
                 music_lines.append(
-                    f"- {span.path}{arc}: {span.position_start:.1f}–{span.position_end:.1f} с"
+                    f"- {span['path']}{arc}: {span['position_start']:.1f}–{span['position_end']:.1f} с"
                 )
             archive.writestr(f"{folder}/music.md", _block("Музыка", music_lines))
 
-            segments = list((await db.execute(
-                select(models.TableSegment)
-                .where(models.TableSegment.table_session_id == table.id)
-                .order_by(models.TableSegment.real_started_at.asc())
-            )).scalars().all())
             spoken = 0
-            for segment in segments:
-                stored = media_file(segment.file_path)
-                if stored is None:
+            for segment in run["segments"]:
+                voice = await transcript.audio(segment["id"])
+                if voice is None:
                     continue
                 spoken += 1
-                person = labels.get(segment.participant_id, "участник")
-                archive.write(stored, f"{folder}/speech/{spoken:02d}-{safe_name(person, 'voice')}.ogg")
+                person = labels[segment["participant_id"]]
+                archive.writestr(f"{folder}/speech/{spoken:02d}-{safe_name(person, 'voice')}.ogg", voice)
 
     title = safe_name(session.name, "approach")
     return buffer.getvalue(), f"{title}.zip"

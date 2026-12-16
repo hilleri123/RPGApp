@@ -1,25 +1,30 @@
-"""PDF с итогами игры: скачать и пересобрать."""
+"""Итоги игры: ход партии для сервиса transcript и готовый PDF для людей."""
 
 from __future__ import annotations
 
-from urllib.parse import quote
+from dataclasses import asdict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
 from app.auth import get_current_user, require_master
+from app.auth.tokens import service
 from app.infrastructure.database import get_async_session as get_db
-from app.services import ai_jobs
-from app.services import game_report as svc
-from app.services.table_session import MEDIA_ROOT
+from app.services.game_course import collect
+from app.services.transcript import transcript
 
 router = APIRouter(tags=["game-report"])
 
+internal = APIRouter(
+    prefix="/internal/games", tags=["game-internal"], dependencies=[Depends(service("games"))],
+)
+
 STATUS_LABELS = {
+    "": "Не заказан",
     "waiting": "Ждёт распознавания речи",
     "recap": "Ждёт пересказ",
     "building": "Собирается",
@@ -45,27 +50,16 @@ async def _session_for(db: AsyncSession, session_id: UUID, user: models.User, *,
     raise HTTPException(status_code=403, detail="Только мастер и игроки этой сессии")
 
 
-async def _report(db: AsyncSession, session_id: UUID) -> models.GameReport | None:
-    return (await db.execute(
-        select(models.GameReport).where(models.GameReport.game_session_id == session_id)
-    )).scalars().first()
-
-
-async def _public(report: models.GameReport | None) -> dict:
-    worker_seen_at = await ai_jobs.last_seen()
-    if report is None:
-        return {
-            "status": None, "status_label": "Не заказан", "has_pdf": False, "error": None,
-            "worker_seen_at": worker_seen_at,
-        }
+def _public(report: dict) -> dict:
+    status = report["status"]
     return {
-        "status": report.status,
-        "status_label": STATUS_LABELS.get(report.status, report.status),
-        "has_pdf": bool(report.file_path),
-        "error": report.error,
-        "built_at": report.built_at,
-        "sent_at": report.sent_at,
-        "worker_seen_at": worker_seen_at,
+        "status": status or None,
+        "status_label": STATUS_LABELS.get(status, status),
+        "has_pdf": bool(report["file_name"]),
+        "error": report["error"] or None,
+        "built_at": report["built_at"],
+        "sent_at": report["sent_at"],
+        "worker_seen_at": report["worker_seen_at"],
     }
 
 
@@ -76,7 +70,7 @@ async def report_status(
     db: AsyncSession = Depends(get_db),
 ):
     await _session_for(db, session_id, user, master_only=False)
-    return await _public(await _report(db, session_id))
+    return _public(await transcript.report(session_id))
 
 
 @router.get("/sessions/{session_id}/report.pdf")
@@ -85,22 +79,10 @@ async def report_pdf(
     user: models.User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    gs = await _session_for(db, session_id, user, master_only=False)
-    report = await _report(db, session_id)
-    if report is None or not report.file_path:
-        raise HTTPException(status_code=404, detail="PDF ещё не собран")
-    path = (MEDIA_ROOT / report.file_path).resolve()
-    if MEDIA_ROOT.resolve() not in path.parents or not path.is_file():
-        raise HTTPException(status_code=404, detail="PDF не найден")
-    name = svc.file_name(svc.ReportData(
-        title=gs.name or "игра", scenario="", started_at=svc._aware(gs.created_at), finished_at=None,
-        people=[], recap="", entries=[], characters=[], had_speech=False,
-    ))
-    return FileResponse(
-        path,
-        media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename=\"report.pdf\"; filename*=UTF-8''{quote(name)}"},
-    )
+    await _session_for(db, session_id, user, master_only=False)
+    pdf = await transcript.report_pdf(session_id)
+    return Response(
+        pdf.content, media_type="application/pdf", headers={"Content-Disposition": pdf.headers["Content-Disposition"]})
 
 
 @router.post("/sessions/{session_id}/report")
@@ -114,7 +96,13 @@ async def rebuild_report(
     gs = await _session_for(db, session_id, user, master_only=True)
     if gs.finished_at is None:
         raise HTTPException(status_code=409, detail="Сессия ещё идёт")
-    report = await svc.request_report(db, gs.id, again=True, skip_ai=now)
-    await db.commit()
-    await svc.wake_worker(gs.id)
-    return await _public(report)
+    return _public(await transcript.order_report(session_id, now=now))
+
+
+@internal.get("/{session_id}/course")
+async def game_course(session_id: UUID, db: AsyncSession = Depends(get_db)) -> dict:
+    """Ход игры без речи. 410 — игры больше нет, записи можно стирать."""
+    gs = await db.get(models.GameSession, session_id)
+    if gs is None:
+        raise HTTPException(410, "Игры больше нет")
+    return asdict(await collect(db, gs))

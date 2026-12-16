@@ -23,10 +23,10 @@ class BotSettings:
     # Сервер игры и сервис входа внутри compose. Секретом бот получает свой короткий токен.
     api_url: str = os.getenv("API_URL", "http://app:8000").rstrip("/")
     auth_url: str = os.getenv("AUTH_URL", "http://auth:8091").rstrip("/")
+    # Отсюда бот берёт PDF с итогами игры.
+    transcript_url: str = os.getenv("TRANSCRIPT_URL", "http://transcript:8094").rstrip("/")
     auth_secret: str = os.getenv("AUTH_SECRET_BOT", "dev-auth-bot")
     forum_chat_id: str = os.getenv("TELEGRAM_FORUM_CHAT_ID", "").strip()
-    # Общий том с файлами приложения: оттуда бот берёт PDF с итогами игры.
-    media_root: str = os.getenv("MEDIA_ROOT", "/app/media")
 
     @property
     def enabled(self) -> bool:
