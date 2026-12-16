@@ -23,6 +23,7 @@ services:
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
       AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-dev-ai-worker}
       REPORT_AI_WAIT_HOURS: ${REPORT_AI_WAIT_HOURS:-24}
+      TABLE_PUBLIC_URL: ${TABLE_PUBLIC_URL:-/table}
       TZ: Europe/Moscow
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
@@ -212,8 +213,8 @@ services:
       app:
         condition: service_started
 
-  table-bridge:
-    # Потолок: разросшийся процесс перезапустится сам, а не положит сервер.
+  table:
+    # Комната Переговорки: бот, музыка, запись. На проде живёт на российском сервере, compose.table.yml.
     mem_limit: 256m
     cpus: 0.5
     build:
@@ -221,12 +222,15 @@ services:
       target: table
     restart: unless-stopped
     environment:
-      TABLE_API_URL: http://app:8000
+      CORE_URL: http://app:8000
       TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:-dev-table-bridge}
-      MEDIA_ROOT: /app/media
+      SITE_URL: http://localhost:6602
       TZ: Europe/Moscow
+    # Через сайт — /table. Прямой порт нужен, чтобы проверить работу с чужого адреса, как с поддомена.
+    ports:
+      - "127.0.0.1:6604:8092"
     volumes:
-      - media_data:/app/media
+      - table_data:/data
     depends_on:
       app:
         condition: service_started
@@ -281,3 +285,4 @@ volumes:
   redis_data:
   rabbitmq_data:
   auth_keys:
+  table_data:

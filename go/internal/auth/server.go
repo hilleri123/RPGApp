@@ -23,6 +23,7 @@ import (
 const (
 	userTokenLife    = time.Hour
 	serviceTokenLife = time.Hour
+	ticketLife       = 15 * time.Minute
 	maxBody          = 4 << 20
 )
 
@@ -74,6 +75,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /sessions", s.guarded("accounts", s.startSession))
 	mux.HandleFunc("POST /sessions/continue", s.guarded("accounts", s.continueSession))
 	mux.HandleFunc("POST /sessions/end", s.guarded("accounts", s.endSession))
+	mux.HandleFunc("POST /tickets", s.guarded("accounts", s.ticket))
 	mux.HandleFunc("POST /links", s.guarded("links", s.createLink))
 	return mux
 }
@@ -328,6 +330,26 @@ func (s *Server) endSession(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return map[string]bool{"ok": true}, s.Store.EndSession(r.Context(), in.RefreshToken)
+}
+
+// ticket — пропуск мастера к столу. Чей это стол, проверило ядро.
+func (s *Server) ticket(r *http.Request) (any, error) {
+	var in struct {
+		AccountID string `json:"account_id"`
+		Room      string `json:"room"`
+		Keep      bool   `json:"keep"`
+	}
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	if !uuidLike.MatchString(in.AccountID) || in.Room == "" || len(in.Room) > 200 {
+		return nil, failure{http.StatusUnprocessableEntity, "Нужны человек и комната"}
+	}
+	token, err := s.Signer.sign(Claims{
+		RegisteredClaims: jwt.RegisteredClaims{Subject: in.AccountID, Audience: jwt.ClaimStrings{TableAudience}},
+		Kind:             "table", Room: in.Room, Keep: in.Keep,
+	}, ticketLife, s.Now())
+	return map[string]any{"token": token, "expires_in": int(ticketLife.Seconds())}, err
 }
 
 func (s *Server) createLink(r *http.Request) (any, error) {

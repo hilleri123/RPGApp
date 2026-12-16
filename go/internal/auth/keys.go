@@ -22,6 +22,9 @@ import (
 const (
 	Issuer   = "rpg-auth"
 	Audience = "rpg"
+	// TableAudience — кому предъявляют пропуск к столу. Другой адресат, поэтому
+	// с пропуском нельзя прийти в ядро, а с входом человека — к столу.
+	TableAudience = "rpg-table"
 )
 
 // Claims — что написано в токене. Человек и сервис различаются полем kind:
@@ -31,6 +34,9 @@ type Claims struct {
 	Kind  string `json:"kind"`            // user | service
 	Name  string `json:"name,omitempty"`  // имя человека
 	Scope string `json:"scope,omitempty"` // права сервиса через пробел
+	// Пропуск к столу (kind = table): к какой комнате и оставлять ли запись.
+	Room string `json:"room,omitempty"`
+	Keep bool   `json:"keep,omitempty"`
 }
 
 // Signer подписывает токены закрытым ключом. Ключ лежит файлом, а не в базе:
@@ -84,7 +90,9 @@ func createKey(path string) ([]byte, error) {
 
 func (s *Signer) sign(claims Claims, life time.Duration, now time.Time) (string, error) {
 	claims.Issuer = Issuer
-	claims.Audience = jwt.ClaimStrings{Audience}
+	if claims.Audience == nil {
+		claims.Audience = jwt.ClaimStrings{Audience}
+	}
 	claims.IssuedAt = jwt.NewNumericDate(now)
 	claims.ExpiresAt = jwt.NewNumericDate(now.Add(life))
 	token := jwt.NewWithClaims(jwt.SigningMethodES256, claims)

@@ -28,13 +28,16 @@ async def lifespan(app: FastAPI):
     moving = asyncio.create_task(push_accounts())
     await asyncio.wait({moving}, timeout=15)
     from app.services.change_scheduler import scheduler
+    from app.services.table_room import watch_music
 
+    music = asyncio.create_task(watch_music())
     scheduler.start()
     try:
         yield
     finally:
         await scheduler.stop()
         moving.cancel()
+        music.cancel()
         await rabbitmq.close()
 
 

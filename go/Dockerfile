@@ -22,7 +22,9 @@ COPY --from=build /out/table-relay /table-relay
 ENTRYPOINT ["/table-relay"]
 
 # Стол в Переговорке. ffmpeg превращает музыку сессии в звук комнаты.
-FROM debian:bookworm-slim AS table
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates && rm -rf /var/lib/apt/lists/*
+FROM alpine:3.22 AS table
+RUN apk add --no-cache ffmpeg && adduser -D -u 65532 table && mkdir /data && chown table /data
 COPY --from=build /out/table /usr/local/bin/table
+USER table
+VOLUME /data
 ENTRYPOINT ["table"]

@@ -39,6 +39,8 @@ const nextConfig = {
       { source: '/api/:path*', destination: 'http://app:8000/api/:path*' },
       // Инструменты для ИИ: сервис go/cmd/mcp.
       { source: '/mcp', destination: 'http://mcp:8090/mcp' },
+      // Сервис переговорки: go/cmd/table. На поддомене эта дорога не нужна, см. TABLE_PUBLIC_URL.
+      { source: '/table/:path*', destination: 'http://table:8092/:path*' },
     ]
   },
 

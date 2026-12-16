@@ -158,7 +158,7 @@ async def test_each_service_can_do_only_its_job(server, name):
     as_person = {"Authorization": f"Bearer {person.http.cookies['access_token']}"}
     doors = {
         "lobbies": ("PUT", f"/bot/lobbies/{uuid.uuid4()}/topic", {"topic_id": 1}, bot),
-        "table": ("GET", "/internal/tables", None, bridge),
+        "table": ("POST", "/internal/tables/state", {"rooms": {}}, bridge),
         "ai": ("POST", "/internal/ai/recaps/claim", None, helper),
     }
     async with httpx.AsyncClient(base_url=server.http) as http:

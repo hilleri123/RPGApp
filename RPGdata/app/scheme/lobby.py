@@ -33,10 +33,9 @@ class LobbyBase(BaseModel):
     # Не хранится в Redis: присутствие считается в момент рассылки по живым сокетам
     # (id мастера, приглашённых, ожидающих и игроков, у которых сейчас есть соединение).
     online_user_ids: Optional[List[UUID]] = Field(default_factory=list)
+    # Куда звать игроков. Комнатой управляет сервис table, сюда он присылает адрес.
     jitsi_room_url: str = ""
     jitsi_password: str = ""
-    jitsi_music: bool = False
-    jitsi_auto: bool = False
     # Ветка форума конференции, которую бот создаёт при появлении лобби.
     telegram_topic_id: Optional[int] = None
     # Группа (и тема в ней), где мастер создал лобби командой бота.

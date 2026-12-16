@@ -52,13 +52,13 @@ type reel struct {
 	stop      context.CancelFunc
 }
 
-func load(ctx context.Context, state *api.Audio, from int) *reel {
+func load(ctx context.Context, open OpenFunc, state *api.Audio, from int) *reel {
 	ctx, cancel := context.WithCancel(ctx)
 	r := &reel{key: trackKey(state), path: state.Path, next: from, packets: make(chan []byte, ahead), stop: cancel}
 	go func() {
 		defer cancel()
 		defer close(r.packets)
-		file, err := mediaFile(state.Path)
+		file, err := open(ctx, state.Path)
 		if err == nil {
 			log.Printf("музыка: %s с %s", state.Path, time.Duration(from)*frame)
 			spare := min(warmUp, from)
@@ -108,7 +108,7 @@ type sampleWriter interface {
 
 var _ sampleWriter = (*webrtc.TrackLocalStaticSample)(nil)
 
-func play(ctx context.Context, track sampleWriter, audio *atomic.Pointer[api.Audio]) {
+func play(ctx context.Context, track sampleWriter, audio *atomic.Pointer[api.Audio], open OpenFunc) {
 	var current, coming *reel
 	drop := func(r **reel) {
 		if *r != nil {
@@ -146,12 +146,12 @@ func play(ctx context.Context, track sampleWriter, audio *atomic.Pointer[api.Aud
 				// A new track or a seek: start from here at once.
 				drop(&coming)
 				drop(&current)
-				current = load(ctx, state, want)
+				current = load(ctx, open, state, want)
 				starting = true
 			case current.key != key && (coming == nil || coming.key != key) && time.Since(pendingSince) >= VolumeSettle:
 				// A new volume: the old sound goes on until the new one is ready.
 				drop(&coming)
-				coming = load(ctx, state, current.next+lead)
+				coming = load(ctx, open, state, current.next+lead)
 			}
 			if coming != nil && current.next >= coming.next {
 				coming.skipTo(current.next)

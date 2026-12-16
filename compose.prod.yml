@@ -51,6 +51,7 @@ services:
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
       AI_WORKER_TOKEN: ${AI_WORKER_TOKEN:-}
       REPORT_AI_WAIT_HOURS: ${REPORT_AI_WAIT_HOURS:-24}
+      TABLE_PUBLIC_URL: ${TABLE_PUBLIC_URL:-/table}
       TZ: Europe/Moscow
     # Ровно один воркер, и это ограничение архитектуры, а не экономия: реестр
     # менеджеров сессий и кеш сущностей внутри них живут в памяти процесса и
@@ -133,6 +134,10 @@ services:
       start_period: 40s
     ports:
       - "6602:3000"
+    extra_hosts:
+      # Сервис переговорки живёт на российском сервере, сюда его порт приносит туннель.
+      # См. go/cmd/table/README.md.
+      - "table:host-gateway"
     logging:
       driver: "json-file"
       options:
@@ -245,41 +250,6 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
-      app:
-        condition: service_started
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  table-bridge:
-    # Потолок: разросшийся процесс перезапустится сам, а не положит сервер.
-    mem_limit: 256m
-    cpus: 0.5
-    build:
-      context: ./go
-      target: table
-    image: rpgzona/table-bridge:latest
-    restart: unless-stopped
-    environment:
-      TABLE_API_URL: http://app:8000
-      TABLE_BRIDGE_TOKEN: "${TABLE_BRIDGE_TOKEN:?его создаёт deploy.sh}"
-      MEDIA_ROOT: /app/media
-      TZ: Europe/Moscow
-      # Переговорка пускает только российские IP. Прокси на старом сервере,
-      # пустое значение — прямое соединение.
-      HTTP_PROXY: ${PEREGOVORKA_PROXY_URL:-}
-      HTTPS_PROXY: ${PEREGOVORKA_PROXY_URL:-}
-      NO_PROXY: app,localhost,127.0.0.1,db,rabbitmq,redis
-      # Звук прокси не носит: он идёт по UDP через table-relay на том же сервере.
-      TABLE_RELAY_URL: ${TABLE_RELAY_URL:-}
-      TABLE_RELAY_PASSWORD: ${TABLE_RELAY_PASSWORD:-}
-    extra_hosts:
-      - "peregovorka-proxy:host-gateway"
-    volumes:
-      - media_data:/app/media
-    depends_on:
       app:
         condition: service_started
     logging:

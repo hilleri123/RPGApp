@@ -82,6 +82,13 @@ async def logout(response: Response, refresh_token: str | None = Cookie(None)):
     return {"ok": True}
 
 
+@router.get("/keys")
+async def public_keys() -> Response:
+    """Открытый ключ auth: им проверяет пропуска сервис стола, который живёт на другом сервере."""
+    done = await auth_client.send("GET", "/.well-known/jwks.json")
+    return JSONResponse(done.json(), status_code=done.status_code)
+
+
 @router.post("/token")
 async def service_token(request: Request) -> Response:
     """Токен для сервиса (client_credentials). Отсюда его берут и те, кто живёт вне сервера."""

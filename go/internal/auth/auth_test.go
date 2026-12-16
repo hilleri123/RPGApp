@@ -310,3 +310,57 @@ func TestPythonHashesStillWork(t *testing.T) {
 		{"id": "33333333-3333-3333-3333-333333333333", "name": "Старый", "password_hash": hash}}})
 	b.call(200, "POST", "/sessions", b.core, m{"name": "Старый", "password": "secret"})
 }
+
+func TestTicketOpensOneRoomAndNothingElse(t *testing.T) {
+	signer, err := LoadSigner(filepath.Join(t.TempDir(), "auth.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	server := &Server{Signer: signer, Now: func() time.Time { return now }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Clients: map[string]Client{"core": {Secret: "s", Scopes: []string{"accounts"}}}}
+	site := httptest.NewServer(server.Handler())
+	defer site.Close()
+	ask := func(path, token, body string) map[string]any {
+		req, _ := http.NewRequest("POST", site.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		} else {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.SetBasicAuth("core", "s")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		out := map[string]any{"status": resp.StatusCode}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return out
+	}
+	core := ask("/oauth/token", "", "grant_type=client_credentials")["access_token"].(string)
+	body := `{"account_id":"00000000-0000-4000-8000-000000000001","room":"session:1","keep":true}`
+	ticket := ask("/tickets", core, body)["token"].(string)
+
+	keys := &Verifier{URL: site.URL + "/.well-known/jwks.json", HTTP: http.DefaultClient}
+	claims, err := keys.Ticket(context.Background(), ticket)
+	if err != nil || claims.Room != "session:1" || !claims.Keep {
+		t.Fatalf("%+v %v", claims, err)
+	}
+	if _, err := keys.Ticket(context.Background(), core); err == nil {
+		t.Error("токен сервиса сошёл за пропуск")
+	}
+	if got := ask("/tickets", ticket, body)["status"]; got != http.StatusUnauthorized {
+		t.Errorf("с пропуском пустили в auth: %v", got)
+	}
+	site.Close() // ключ уже известен
+	if _, err := keys.Ticket(context.Background(), ticket); err != nil {
+		t.Error(err)
+	}
+	now = now.Add(-time.Hour)
+	old, _ := signer.sign(Claims{Kind: "table", Room: "session:1"}, time.Minute, now)
+	if _, err := keys.Ticket(context.Background(), old); err == nil {
+		t.Error("просроченный пропуск принят")
+	}
+}

@@ -34,6 +34,7 @@ PUBLIC_ROUTES = {
     ("POST", "/auth/telegram"): "вход из бота по подписи Telegram",
     ("POST", "/auth/link"): "вход по magic-link из бота",
     ("POST", "/auth/token"): "сервис меняет свой секрет на токен, проверяет его auth",
+    ("GET", "/auth/keys"): "открытый ключ, им сервис стола проверяет пропуска",
     ("GET", "/health"): "liveness-проба для healthcheck в compose",
     ("GET", "/rulesystems"): "каталог систем правил, данных пользователей нет",
     ("GET", "/integrations/flaticon/credits"): "атрибуция авторов иконок на странице контактов",

@@ -1,11 +1,15 @@
-"""Стол в Переговорке: участники, файлы, реплики, черновик истории."""
+"""Записи стола в Переговорке: кто был, файлы, реплики, черновик истории.
+
+Комнатой управляет сервис `go/cmd/table`. Здесь — копия захода, которую он присылает,
+и то, что из неё получилось: расшифровка и пересказ. id общие с сервисом.
+"""
 
 from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, Float, ForeignKey, Integer, JSON, String, Text, Uuid
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, JSON, String, Text, Uuid
 
 from app.infrastructure.database import Base
 
@@ -29,19 +33,10 @@ class TableSession(Base):
     __tablename__ = "table_session"
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    game_session_id = Column(Uuid, ForeignKey("game_session.id", ondelete="CASCADE"), nullable=True, index=True)
-    lobby_id = Column(Uuid, nullable=True, index=True)
-    preview = Column(Boolean, nullable=False, default=False, server_default="false")
+    game_session_id = Column(Uuid, ForeignKey("game_session.id", ondelete="CASCADE"), nullable=False, index=True)
     room_url = Column(String, nullable=False)
-    domain = Column(String, nullable=False)
-    room_code = Column(String, nullable=False)
-    password = Column(String, nullable=True)
     status = Column(String, nullable=False, default="joining")
     status_detail = Column(Text, nullable=True)
-    music_enabled = Column(Boolean, nullable=False, default=False)
-    auto_connect = Column(Boolean, nullable=False, default=False, server_default="false")
-    test_requested = Column(Boolean, nullable=False, default=False)
-    test_report = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_now)
     joined_at = Column(DateTime(timezone=True), nullable=True)
     left_at = Column(DateTime(timezone=True), nullable=True)
@@ -57,8 +52,6 @@ class TableParticipant(Base):
     character_id = Column(Uuid, ForeignKey("player_character.id", ondelete="SET NULL"), nullable=True)
     bind_kind = Column(String, nullable=False, default="", server_default="")
     observer_code = Column(String, nullable=True)
-    live_bytes = Column(BigInteger, nullable=False, default=0, server_default="0")
-    live_seconds = Column(Float, nullable=False, default=0, server_default="0")
 
 
 class TableSegment(Base):

@@ -1,0 +1,16 @@
+# Поддомен сервиса переговорки. Пригодится, когда браузер мастера пойдёт к нему напрямую,
+# мимо прода. Кладётся на российский сервер, порядок — в go/cmd/table/README.md.
+server {
+    server_name table.testapp-shurik.dev;
+
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    ssl_certificate /etc/letsencrypt/live/table.testapp-shurik.dev/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/table.testapp-shurik.dev/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8092;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}

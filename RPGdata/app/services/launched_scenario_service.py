@@ -415,12 +415,12 @@ async def start_approach(
         await _resume_launched_redis(db, approach=gs_db, launched=launched, players=players)
     else:
         await _init_launched_redis(db, approach=gs_db, launched=launched, players=players)
-    from app.services.table_session import carry_lobby_table, route_session_music
+    from app.services.table_room import lobby_became_game, remember_telegram_chat
 
-    to_room = await carry_lobby_table(db, lobby, gs.id)
+    await remember_telegram_chat(db, lobby, gs.id)
 
     await db.commit()
-    await route_session_music(gs.id, to_room)
+    await lobby_became_game(lobby.id, gs.id)
     return scheme.SessionRedirect(session_id=gs.id)
 
 
@@ -531,9 +531,9 @@ async def launch_and_start_approach(
     )
     gs_db = (await db.execute(stmt)).scalar_one()
     await _init_launched_redis(db, approach=gs_db, launched=launched, players=players)
-    from app.services.table_session import carry_lobby_table, route_session_music
+    from app.services.table_room import lobby_became_game, remember_telegram_chat
 
-    to_room = await carry_lobby_table(db, lobby, gs.id)
+    await remember_telegram_chat(db, lobby, gs.id)
     if campaign_id is not None:
         await _patch_runtime_campaign_meta(
             launched.id,
@@ -543,7 +543,7 @@ async def launch_and_start_approach(
             campaign_total_steps=campaign_total_steps or 0,
         )
     await db.commit()
-    await route_session_music(gs.id, to_room)
+    await lobby_became_game(lobby.id, gs.id)
     return scheme.SessionRedirect(session_id=gs.id)
 
 

@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     # Общий вход: сервис go/cmd/auth. Сам ключ подписи есть только у него.
     auth_url: str = os.getenv('AUTH_URL', 'http://auth:8091')
     auth_secret_core: str = os.getenv('AUTH_SECRET_CORE', 'dev-auth-core')
+    # Где браузер мастера найдёт сервис стола. Путь на этом же сайте или полный адрес поддомена.
+    table_public_url: str = (os.getenv('TABLE_PUBLIC_URL') or '/table').rstrip('/')
     # Токен домашнего помощника (речь и пересказ). Пусто — помощника нет, отчёты его не ждут.
     ai_worker_token: str = os.getenv('AI_WORKER_TOKEN', '')
     # Сколько отчёт ждёт помощника, прежде чем собраться без него.

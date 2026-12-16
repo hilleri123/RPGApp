@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import models
 from app.services.table_session import (
     MEDIA_ROOT,
-    is_bridge_occupant,
     participants_of,
     recording_stats,
     tables_of,
@@ -153,7 +152,7 @@ async def build_approach_zip(db: AsyncSession, session: models.GameSession) -> t
             archive.writestr("runs/README.txt", "Запусков стола у этого подхода нет.\n")
         for index, table in enumerate(runs, start=1):
             folder = f"runs/{index:02d}"
-            participants = [row for row in await participants_of(db, table.id) if not is_bridge_occupant(row)]
+            participants = await participants_of(db, table.id)
             names = await _names(db, participants)
             labels = {row.id: _bind(row, names) for row in participants}
             stats = await recording_stats(db, table.id, participants)

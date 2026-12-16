@@ -8,9 +8,9 @@ import (
 	"io"
 	"log"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -53,6 +53,20 @@ type rtpSource interface {
 
 type ProgressFunc func(jitsiID, name string, nbytes int64, seconds float64, replaced string)
 
+// OpenFunc finds a track by the path the core knows it by and gives a local file.
+type OpenFunc func(ctx context.Context, path string) (string, error)
+
+// Call is everything the sound of one room needs from outside.
+type Call struct {
+	Audio      *atomic.Pointer[api.Audio] // what the session plays right now
+	Open       OpenFunc
+	Book       *Book
+	NewFile    NewFileFunc
+	OnChunk    ChunkFunc
+	OnProgress ProgressFunc
+	OnLink     func(up bool)
+}
+
 // iceServers adds the relay when it is set. Переговорка takes sound only from Russian
 // addresses, and the HTTP proxy does not carry it, so a server abroad needs a relay.
 func iceServers() []webrtc.ICEServer {
@@ -67,7 +81,9 @@ func iceServers() []webrtc.ICEServer {
 	return servers
 }
 
-func Answer(ctx context.Context, raw, from string, audio *atomic.Pointer[api.Audio], book *Book, newFile NewFileFunc, onChunk ChunkFunc, onProgress ProgressFunc, onLink func(up bool)) (jingle.Answer, uint32, func(), error) {
+// Answer joins the sound of the room. The returned func leaves it and waits until the last
+// chunks are handed over.
+func (c Call) Answer(ctx context.Context, raw, from string) (jingle.Answer, uint32, func(), error) {
 	offer, err := jingle.ParseOffer(raw, from)
 	if err != nil {
 		return jingle.Answer{}, 0, nil, err
@@ -92,31 +108,39 @@ func Answer(ctx context.Context, raw, from string, audio *atomic.Pointer[api.Aud
 	}
 	// Music lives as long as this call, not the whole table: a replaced call stops playing.
 	callCtx, cancel := context.WithCancel(ctx)
+	var recording sync.WaitGroup
 	closeAll := func() {
 		cancel()
 		_ = pc.Close()
+		saved := make(chan struct{})
+		go func() { recording.Wait(); close(saved) }()
+		select {
+		case <-saved:
+		case <-time.After(5 * time.Second):
+			log.Printf("запись не закрылась за 5 секунд")
+		}
 	}
-	go play(callCtx, track, audio)
-	if book == nil {
-		book = NewBook()
-	}
+	go play(callCtx, track, c.Audio, c.Open)
+	book := c.Book
 	book.Merge(raw)
 	pc.OnTrack(func(remote *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
 		if remote.Codec().MimeType != webrtc.MimeTypeOpus {
 			return
 		}
-		record(remote, book, newFile, onChunk, onProgress)
+		recording.Add(1)
+		defer recording.Done()
+		record(remote, book, c.NewFile, c.OnChunk, c.OnProgress)
 	})
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		log.Printf("звук комнаты: %s", state)
-		if onLink == nil || callCtx.Err() != nil {
+		if callCtx.Err() != nil {
 			return
 		}
 		switch state {
 		case webrtc.PeerConnectionStateConnected:
-			onLink(true)
+			c.OnLink(true)
 		case webrtc.PeerConnectionStateFailed:
-			onLink(false)
+			c.OnLink(false)
 		}
 	})
 	log.Printf("адреса видеомоста: %s", strings.Join(offer.Candidates, "; "))
@@ -152,9 +176,6 @@ func Answer(ctx context.Context, raw, from string, audio *atomic.Pointer[api.Aud
 }
 
 func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc, onProgress ProgressFunc) {
-	if onChunk == nil || book == nil || newFile == nil {
-		return
-	}
 	ssrc := uint32(remote.SSRC())
 	fallback := fmt.Sprintf("ssrc-%d", ssrc)
 	var writer *oggwriter.OggWriter
@@ -167,6 +188,7 @@ func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc
 	posted := ""
 	logged := false
 	discard := false
+	var retry time.Time // места на диске нет: пробуем снова не на каждом пакете, а раз в 10 секунд
 
 	drop := func() {
 		if writer != nil {
@@ -217,9 +239,13 @@ func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc
 		}
 		last = at
 		if writer == nil {
+			if at.Before(retry) {
+				continue
+			}
 			path, err = newFile()
 			if err != nil {
 				log.Printf("файл записи: %v", err)
+				retry = at.Add(10 * time.Second)
 				continue
 			}
 			writer, err = oggwriter.New(path, 48000, 2)
@@ -278,23 +304,6 @@ func parseMark(value string) (time.Time, error) {
 		return time.Time{}, err
 	}
 	return mark.UTC(), nil
-}
-
-func mediaFile(relative string) (string, error) {
-	root := os.Getenv("MEDIA_ROOT")
-	if root == "" {
-		root = "/app/media"
-	}
-	root = filepath.Clean(root)
-	clean := filepath.Clean(relative)
-	if clean == "." || strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
-		return "", fmt.Errorf("трек вне каталога записей")
-	}
-	full := filepath.Join(root, clean)
-	if rel, err := filepath.Rel(root, full); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("трек вне каталога записей")
-	}
-	return full, nil
 }
 
 func formatVolume(volume float64) string {

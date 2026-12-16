@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import models
 from app.infrastructure.settings import settings
 from app.services import ai_jobs
-from app.services.table_session import MEDIA_ROOT, tables_of, utterances_of
+from app.services.table_session import MEDIA_ROOT, OPEN_STATUSES, tables_of, utterances_of
 
 logger = logging.getLogger(__name__)
 
@@ -565,7 +565,7 @@ async def recipients(db: AsyncSession, gs: models.GameSession) -> dict:
 
 async def speech_pending(db: AsyncSession, game_session_id: UUID) -> bool:
     for table in await tables_of(db, game_session_id):
-        if table.status in ("joining", "live", "lobby", "stopping", "transcribing"):
+        if table.status in (*OPEN_STATUSES, "transcribing"):
             return True
         busy = (await db.execute(
             select(models.TableSegment.id).where(

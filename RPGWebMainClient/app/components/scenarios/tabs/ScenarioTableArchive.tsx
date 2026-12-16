@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-import { tableApi, type TableState } from '@/app/services/api/table';
+import { tableApi, type TableRun } from '@/app/services/api/table';
+import { formatTalk, formatWeight } from '@/app/services/utils/recording';
 
 import { GameReportControls } from './GameReportControls';
 
@@ -10,7 +11,7 @@ type Approach = {
   id: string;
   name: string;
   created_at?: string;
-  runs: TableState[];
+  runs: TableRun[];
 };
 
 function clock(value: string | null | undefined) {
@@ -18,20 +19,6 @@ function clock(value: string | null | undefined) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-}
-
-function formatWeight(bytes: number) {
-  const mb = bytes / (1024 * 1024);
-  if (mb < 0.1) return `${Math.max(bytes / 1024, 0).toFixed(0)} КБ`;
-  return `${mb.toFixed(1)} МБ`;
-}
-
-function formatTalk(seconds: number) {
-  const whole = Math.max(0, Math.round(seconds));
-  const minutes = Math.floor(whole / 60);
-  const rest = whole % 60;
-  if (minutes <= 0) return `${rest} с`;
-  return `${minutes} мин ${rest} с`;
 }
 
 export function ScenarioTableArchive({ scenarioId }: { scenarioId: string }) {

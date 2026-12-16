@@ -60,8 +60,8 @@ async def record(server, table, *lengths: int, left: bool = True) -> tuple[uuid.
     """Стол с записями: куски по lengths секунд подряд, один говорящий — мастер."""
     async with database() as db:
         stand = models.TableSession(
-            game_session_id=uuid.UUID(table.session_id), room_code="r", room_url="https://example.com/r",
-            domain="example.com", status="transcribing" if left else "live", left_at=NOW if left else None,
+            game_session_id=uuid.UUID(table.session_id), room_url="https://example.com/r",
+            status="transcribing" if left else "live", left_at=NOW if left else None,
         )
         db.add(stand)
         await db.flush()

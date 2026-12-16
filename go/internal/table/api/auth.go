@@ -32,6 +32,13 @@ func (a *Auth) Sign(req *http.Request) error {
 	return nil
 }
 
+// Drop забывает токен: ядро его не приняло.
+func (a *Auth) Drop() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.until = time.Time{}
+}
+
 func (a *Auth) refresh() error {
 	form := url.Values{"grant_type": {"client_credentials"}}
 	req, err := http.NewRequest(http.MethodPost, a.URL, strings.NewReader(form.Encode()))

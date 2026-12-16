@@ -32,14 +32,17 @@ func (r *tapeRecorder) lengths() []int {
 	return append([]int(nil), r.sent...)
 }
 
+var root string
+
+func fromRoot(_ context.Context, path string) (string, error) { return filepath.Join(root, path), nil }
+
 // noise makes a track that is never silent.
 func noise(t *testing.T, seconds string) {
 	t.Helper()
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("нет ffmpeg")
 	}
-	root := t.TempDir()
-	t.Setenv("MEDIA_ROOT", root)
+	root = t.TempDir()
 	out, err := exec.Command("ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi",
 		"-i", "anoisesrc=amplitude=0.3:duration="+seconds, filepath.Join(root, "a.mp3")).CombinedOutput()
 	if err != nil {
@@ -56,7 +59,7 @@ func start(t *testing.T, state api.Audio) (*tapeRecorder, *atomic.Pointer[api.Au
 	ctx, cancel := context.WithCancel(context.Background())
 	track := &tapeRecorder{}
 	over := make(chan struct{})
-	go func() { play(ctx, track, &audio); close(over) }()
+	go func() { play(ctx, track, &audio, fromRoot); close(over) }()
 	t.Cleanup(func() { cancel(); <-over; VolumeSettle = settle })
 	return track, &audio
 }

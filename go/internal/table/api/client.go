@@ -1,16 +1,23 @@
+// Package api — разговор с ядром: что играет, куда сдать запись, откуда взять музыку.
 package api
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 )
 
+// Audio — что сейчас играет в сессии.
 type Audio struct {
 	Path       string  `json:"path"`
 	Volume     float64 `json:"volume"`
@@ -20,268 +27,142 @@ type Audio struct {
 	PositionAt string  `json:"position_at"`
 }
 
-type Speaker struct {
-	JitsiID string  `json:"jitsi_id"`
-	Name    string  `json:"display_name"`
-	Bytes   int64   `json:"bytes"`
-	Seconds float64 `json:"seconds"`
+// State — что ядро знает о комнате.
+type State struct {
+	State   string `json:"state"` // open | closed | moved
+	MovedTo string `json:"moved_to"`
+	Audio   *Audio `json:"audio"`
 }
 
-type Table struct {
-	ID            string `json:"id"`
-	GameSessionID string `json:"game_session_id"`
-	RoomURL       string `json:"room_url"`
-	RoomCode      string `json:"room_code"`
-	Password      string `json:"password"`
-	Status        string `json:"status"`
-	MusicEnabled  bool   `json:"music_enabled"`
-	AutoConnect   bool   `json:"auto_connect"`
-	TestRequested bool   `json:"test_requested"`
-	Audio         *Audio `json:"audio"`
-}
+// ErrGone: ядру эта запись не нужна, игру прервали или удалили.
+var ErrGone = errors.New("запись больше не нужна")
 
 type Client struct {
-	Base   string
-	Auth   *Auth
-	HTTP   *http.Client
-	Upload *http.Client
+	Base string
+	Auth *Auth
+	HTTP *http.Client
 }
 
-func New() Client {
-	base := os.Getenv("TABLE_API_URL")
-	if base == "" {
-		base = "http://app:8000"
-	}
-	secret := os.Getenv("TABLE_BRIDGE_TOKEN")
-	if secret == "" {
-		secret = "dev-table-bridge"
-	}
+func New(base, secret string) Client {
+	base = strings.TrimRight(base, "/")
 	return Client{
-		Base:   base,
-		Auth:   &Auth{URL: base + "/auth/token", ID: "table-bridge", Secret: secret},
-		HTTP:   &http.Client{Timeout: 30 * time.Second},
-		Upload: &http.Client{Timeout: 5 * time.Minute},
+		Base: base, Auth: &Auth{URL: base + "/auth/token", ID: "table-bridge", Secret: secret}, HTTP: &http.Client{},
 	}
 }
 
-func (c Client) do(method, path string, body any) (*http.Response, error) {
-	var reader io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		reader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequest(method, c.Base+path, reader)
+func (c Client) do(ctx context.Context, method, path, kind string, body io.Reader, into any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, body)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	if file, ok := body.(*os.File); ok {
+		info, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		req.ContentLength = info.Size()
 	}
 	if err := c.Auth.Sign(req); err != nil {
-		return nil, err
+		return err
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	return c.HTTP.Do(req)
-}
-
-func (c Client) Active() ([]Table, error) {
-	resp, err := c.do(http.MethodGet, "/internal/tables", nil)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		raw, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("список столов: %s %s", resp.Status, raw)
-	}
-	var tables []Table
-	if err := json.NewDecoder(resp.Body).Decode(&tables); err != nil {
-		return nil, err
-	}
-	return tables, nil
-}
-
-func (c Client) Status(id, status, detail string) error {
-	resp, err := c.do(http.MethodPost, "/internal/tables/"+id+"/status", map[string]string{
-		"status": status,
-		"detail": detail,
-	})
+	req.Header.Set("Content-Type", kind)
+	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		raw, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("статус: %s %s", resp.Status, raw)
+	switch {
+	case resp.StatusCode == http.StatusGone:
+		return ErrGone
+	case resp.StatusCode == http.StatusUnauthorized:
+		c.Auth.Drop()
+		fallthrough
+	case resp.StatusCode != http.StatusOK:
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 500))
+		return fmt.Errorf("%s: %s %s", path, resp.Status, raw)
 	}
-	return nil
+	return json.NewDecoder(resp.Body).Decode(into)
 }
 
-func (c Client) Report(id, text string) error {
-	resp, err := c.do(http.MethodPost, "/internal/tables/"+id+"/test", map[string]string{
-		"text": text,
-	})
+func (c Client) json(method, path string, body, into any) error {
+	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		raw, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("отчёт: %s %s", resp.Status, raw)
-	}
-	return nil
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return c.do(ctx, method, path, "application/json", bytes.NewReader(raw), into)
 }
 
-func (c Client) Participant(id, jitsiID, name string) error {
-	resp, err := c.do(http.MethodPost, "/internal/tables/"+id+"/participants", map[string]string{
-		"jitsi_id":     jitsiID,
-		"display_name": name,
-	})
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
-	return nil
+// Room — что ядру надо знать о комнате: звучит ли в ней музыка сессии и куда звать игроков.
+type Room struct {
+	Music    bool   `json:"music"`
+	URL      string `json:"room_url"`
+	Password string `json:"password"`
 }
 
-func (c Client) Cursor(id string) (*Audio, error) {
-	resp, err := c.do(http.MethodGet, "/internal/tables/"+id+"/mix", nil)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		raw, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("микшер: %s %s", resp.Status, raw)
-	}
-	var body struct {
-		Audio *Audio `json:"audio"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return nil, err
-	}
-	return body.Audio, nil
+// States спрашивает о комнатах по меткам.
+func (c Client) States(rooms map[string]Room) (map[string]State, error) {
+	var out map[string]State
+	return out, c.json(http.MethodPost, "/internal/tables/state", map[string]any{"rooms": rooms}, &out)
 }
 
-func (c Client) Heard(id string, speakers []Speaker, drop []string) error {
-	if speakers == nil {
-		speakers = []Speaker{}
-	}
-	if drop == nil {
-		drop = []string{}
-	}
-	resp, err := c.do(http.MethodPost, "/internal/tables/"+id+"/mix", map[string]any{
-		"speakers": speakers,
-		"drop":     drop,
-	})
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("запись: %s", resp.Status)
-	}
-	return nil
+// PutRun отдаёт ядру свежую копию захода: кто был, что играло, чем кончилось.
+func (c Client) PutRun(id string, run any) error {
+	var out struct{}
+	return c.json(http.MethodPut, "/internal/tables/runs/"+id, run, &out)
 }
 
-func (c Client) Music(id, path string, started, ended time.Time, from, to float64) error {
-	resp, err := c.do(http.MethodPost, "/internal/tables/"+id+"/music", map[string]any{
-		"path":           path,
-		"started_at":     started.UTC().Format(time.RFC3339Nano),
-		"ended_at":       ended.UTC().Format(time.RFC3339Nano),
-		"position_start": from,
-		"position_end":   to,
-	})
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("отрезок музыки: %s", resp.Status)
-	}
-	return nil
-}
-
-func (c Client) Progress(id, jitsiID, name string, nbytes int64, seconds float64) error {
-	resp, err := c.do(http.MethodPost, "/internal/tables/"+id+"/progress", map[string]any{
-		"jitsi_id":     jitsiID,
-		"display_name": name,
-		"bytes":        nbytes,
-		"seconds":      seconds,
-	})
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	io.Copy(io.Discard, resp.Body)
-	if resp.StatusCode >= 300 {
-		return fmt.Errorf("прогресс: %s", resp.Status)
-	}
-	return nil
-}
-
-// HTTPError is a non-2xx answer from the server.
-type HTTPError struct {
-	Status int
-	Body   string
-}
-
-func (e *HTTPError) Error() string { return fmt.Sprintf("%d %s", e.Status, e.Body) }
-
-// UploadSegment streams a recorded chunk from disk. The file is never held in memory.
-func (c Client) UploadSegment(id, jitsiID, name string, started, ended time.Time, path string) error {
+// PutSegment отдаёт кусок записи и сверяет, что ядро сохранило ровно его.
+func (c Client) PutSegment(run, id, participant string, started, ended time.Time, path string) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	reader, writer := io.Pipe()
-	form := multipart.NewWriter(writer)
-	go func() {
-		err := func() error {
-			_ = form.WriteField("jitsi_id", jitsiID)
-			_ = form.WriteField("display_name", name)
-			_ = form.WriteField("started_at", started.UTC().Format(time.RFC3339Nano))
-			_ = form.WriteField("ended_at", ended.UTC().Format(time.RFC3339Nano))
-			part, err := form.CreateFormFile("file", "segment.ogg")
-			if err != nil {
-				return err
-			}
-			if _, err := io.Copy(part, file); err != nil {
-				return err
-			}
-			return form.Close()
-		}()
-		writer.CloseWithError(err)
-	}()
-	req, err := http.NewRequest(http.MethodPost, c.Base+"/internal/tables/"+id+"/segments", reader)
-	if err != nil {
-		reader.CloseWithError(err)
+	sum := sha256.New()
+	if _, err := io.Copy(sum, file); err != nil {
 		return err
 	}
-	if err := c.Auth.Sign(req); err != nil {
-		reader.CloseWithError(err)
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", form.FormDataContentType())
-	httpClient := c.Upload
-	if httpClient == nil {
-		httpClient = c.HTTP
+	query := url.Values{
+		"participant_id": {participant},
+		"started_at":     {started.UTC().Format(time.RFC3339Nano)},
+		"ended_at":       {ended.UTC().Format(time.RFC3339Nano)},
 	}
-	resp, err := httpClient.Do(req)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	var out struct {
+		SHA256 string `json:"sha256"`
+	}
+	if err := c.do(ctx, http.MethodPut, "/internal/tables/runs/"+run+"/segments/"+id+"?"+query.Encode(),
+		"audio/ogg", file, &out); err != nil {
+		return err
+	}
+	if want := hex.EncodeToString(sum.Sum(nil)); out.SHA256 != want {
+		return fmt.Errorf("кусок %s дошёл с ошибкой", id)
+	}
+	return nil
+}
+
+// Track скачивает песню.
+func (c Client) Track(ctx context.Context, path string, into io.Writer) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+(&url.URL{Path: "/media/" + path}).EscapedPath(), nil)
 	if err != nil {
-		reader.CloseWithError(err)
+		return err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return &HTTPError{Status: resp.StatusCode, Body: string(raw)}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("трек %s: %s", path, resp.Status)
 	}
-	return nil
+	_, err = io.Copy(into, resp.Body)
+	return err
 }
