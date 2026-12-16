@@ -182,10 +182,17 @@ async def propagate_character_photos(
         row.icon_url = icon_url
         row.img_url = img_url
         row_ids.append(row.id)
-        if row.scenario_id:
-            scenario_ids.add(row.scenario_id)
 
     if row_ids:
+        scenario_ids.update(
+            (
+                await db.execute(
+                    select(models.CharacterScenario.scenario_id).where(
+                        models.CharacterScenario.character_id.in_(row_ids)
+                    )
+                )
+            ).scalars().all()
+        )
         players = list(
             (
                 await db.execute(

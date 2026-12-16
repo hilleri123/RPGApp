@@ -133,7 +133,11 @@ async def load_template_items_for_scenario(
             models.GameItem.scenario_id.is_(None),
             _template_tag_filter(models.GameItem),
         )
-        .options(selectinload(models.GameItem.scene_exposure_template_links))
+        .options(
+            selectinload(models.GameItem.scene_exposure_template_links).selectinload(
+                models.SceneExposureTemplateItem.scene_exposure
+            ),
+        )
         .order_by(models.GameItem.name.asc())
     )
     return list((await db.execute(stmt)).scalars().all())
