@@ -1,0 +1,32 @@
+[
+  {
+    "id": "str",
+    "title": "Сила",
+    "color": "#ef4444"
+  },
+  {
+    "id": "dex",
+    "title": "Ловкость",
+    "color": "#22c55e"
+  },
+  {
+    "id": "con",
+    "title": "Телосложение",
+    "color": "#eab308"
+  },
+  {
+    "id": "int",
+    "title": "Интеллект",
+    "color": "#0400ff"
+  },
+  {
+    "id": "wis",
+    "title": "Мудрость",
+    "color": "#00d7fd"
+  },
+  {
+    "id": "cha",
+    "title": "Харизма",
+    "color": "#f408fc"
+  }
+]

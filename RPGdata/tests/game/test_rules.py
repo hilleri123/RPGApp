@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import uuid
 
 import asyncpg
@@ -192,3 +193,68 @@ async def test_all_or_nothing(village):
         await t.m.act("cancel_action_step", action_id=done["id"])
         await eventually(lambda: not active(t.m), what=f"ход отменён: {name}")
     assert not await rows("SELECT 1 FROM chronicle_line WHERE text LIKE '%не было%'")
+
+
+PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG" + b"0" * 120).decode()
+
+
+async def test_initiative_by_three_hands(village):
+    t, wolf = village, village.npc("Волк")
+    await t.m.act("make_element_public", scene_id=t.village, npc_id=wolf, public=True)
+    await t.m.act("run_scene_action", scene_id=t.village, action_key="roll_initiative")
+    action = (await eventually(lambda: active(t.a), what="бросок у игрока"))[0]["id"]
+    now = lambda: t.m.one("action", action)["workflow"]  # noqa: E731
+    for seat in (t.a, t.b, t.m):
+        await seat.act("submit_action_step", action_id=action, input={"roll_seed": PNG})
+    await eventually(lambda: now()["stageKey"] == "initiative.review", what="бросили все")
+    entries = {e["entity_id"]: e for e in now()["context"]["entries"]}
+    assert len({tuple(e["dice"]) for e in entries.values()}) > 1, "от одного рисунка у каждого свои кубы"
+    for entry in entries.values():
+        assert entry["total"] == sum(entry["dice"]) + entry["modifier"] and entry["seed_image_ref"].startswith("rolls/")
+    assert "base64" not in str(now()), "рисунок в ходе не хранится"
+
+    order = [t.hero("Искра"), wolf, t.hero("Бран")]
+    await t.m.act("patch_action_step", action_id=action, input={"order": order, "values": {wolf: 30}})
+    await t.m.act("submit_action_step", action_id=action, input={})
+    queue = lambda: t.a.scene(t.village)["data"].get("initiative") or {}  # noqa: E731
+    await eventually(lambda: queue().get("order") == order, what="очередь у игрока")
+    assert queue()["values"][wolf] == 30
+
+    await t.m.act("run_scene_action", scene_id=t.village, action_key="initiative_turn")
+    again = (await eventually(lambda: active(t.m), what="очередь ходов"))[0]["id"]
+    await t.m.act("submit_action_step", action_id=again, input={})
+    await eventually(lambda: queue()["active_index"] == 1, what="ход у волка")
+
+
+async def test_new_level(village):
+    t, bran = village, village.hero("Бран")
+    await play(t, {"op": "data.set", "kind": "character", "id": bran, "path": ["xp"], "value": 8},
+               {"op": "data.set", "kind": "character", "id": bran, "path": ["debilities"], "value": ["weak"]})
+    await t.a.act("run_scene_action", scene_id=t.village, action_key="level_up")
+    action = (await eventually(lambda: active(t.a), what="форма уровня"))[0]
+    assert not t.b.one("action", action["id"]), "черновик другим игрокам не виден"
+    move = action["workflow"]["stageData"]["moves"][0]["id"]
+    await t.a.act("submit_action_step", action_id=action["id"], input={"stat_id": "con", "move_id": move})
+    await eventually(lambda: t.m.one("action", action["id"])["workflow"]["stageKey"] == "level_up.review", what="проверка")
+    await t.m.act("submit_action_step", action_id=action["id"], input={"decision": "approve"})
+    await eventually(lambda: hero(t, "Бран")["data"]["level"] == 2, what="второй уровень")
+    data = hero(t, "Бран")["data"]
+    assert data["xp"] == 0 and data["stats"]["con"] == 16 and move in data["moves"]
+    assert data["max_hp"] == 26 and data["hp"] == 21, "здоровье выросло вместе с телосложением"
+    assert data["stat_modifiers"]["str"] == 1, "травма никуда не делась"
+
+
+async def test_spells_in_camp(village):
+    t, bran = village, village.hero("Бран")
+    spells = [{"id": "a", "spell_id": "light"}, {"id": "b", "spell_id": "charm_person", "prepared": True}]
+    await play(t, {"op": "data.set", "kind": "character", "id": bran, "path": ["spellcasting", "spells"], "value": spells},
+               {"op": "data.set", "kind": "scene", "id": t.village, "path": ["mode"], "value": "camp"})
+    await t.a.act("run_scene_action", scene_id=t.village, action_key="prepare_spells")
+    action = (await eventually(lambda: active(t.m), what="подготовка"))[0]
+    draft = action["workflow"]["context"]["entry"]["prepared_draft"]
+    assert [(s["title"], s["prepared"]) for s in draft] == [("Свет", True), ("Очаровать персону", True)]
+    draft[1]["prepared"] = False
+    await t.a.act("submit_action_step", action_id=action["id"], input={"prepared_draft": draft})
+    await t.m.act("submit_action_step", action_id=action["id"], input={"decision": "approve"})
+    known = lambda: {s["id"]: s.get("prepared") for s in hero(t, "Бран")["data"]["spellcasting"]["spells"]}  # noqa: E731
+    await eventually(lambda: known()["b"] is False, what="заклинания отмечены")

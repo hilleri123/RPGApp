@@ -1,0 +1,186 @@
+{
+  "entries": [
+    {
+      "name": "Аэлиндор",
+      "tags": ["character", "npc", "elf", "male"],
+      "description": "эльфийское мужское",
+      "part_kind": "full"
+    },
+    {
+      "name": "Галадриэль",
+      "tags": ["character", "npc", "elf", "female"],
+      "description": "эльфийское женское",
+      "part_kind": "full"
+    },
+    {
+      "name": "Тирион",
+      "tags": ["character", "npc", "elf", "male"],
+      "description": "лесной страж",
+      "part_kind": "full"
+    },
+    {
+      "name": "Мирэль",
+      "tags": ["character", "npc", "elf", "female"],
+      "description": "певица рощ",
+      "part_kind": "full"
+    },
+    {
+      "name": "Фаэнор",
+      "tags": ["character", "npc", "elf", "male"],
+      "description": "старый род",
+      "part_kind": "full"
+    },
+    {
+      "name": "Бран",
+      "tags": ["character", "npc", "human", "male"],
+      "description": "северный воин",
+      "part_kind": "full"
+    },
+    {
+      "name": "Элара",
+      "tags": ["character", "npc", "human", "female"],
+      "description": "торговка",
+      "part_kind": "full"
+    },
+    {
+      "name": "Годрик",
+      "tags": ["character", "npc", "human", "male"],
+      "description": "стражник",
+      "part_kind": "full"
+    },
+    {
+      "name": "Мира",
+      "tags": ["character", "npc", "human", "female"],
+      "description": "целительница",
+      "part_kind": "full"
+    },
+    {
+      "name": "Томас Красный",
+      "tags": ["character", "npc", "human", "male"],
+      "description": "наёмник",
+      "part_kind": "full"
+    },
+    {
+      "name": "Торин Каменная Борода",
+      "tags": ["character", "npc", "dwarf", "male"],
+      "description": "кузнец",
+      "part_kind": "full"
+    },
+    {
+      "name": "Брунна",
+      "tags": ["character", "npc", "dwarf", "female"],
+      "description": "интендант",
+      "part_kind": "full"
+    },
+    {
+      "name": "Дурин",
+      "tags": ["character", "npc", "dwarf", "male"],
+      "description": "старый клан",
+      "part_kind": "full"
+    },
+    {
+      "name": "Хельга",
+      "tags": ["character", "npc", "dwarf", "female"],
+      "description": "рунописец",
+      "part_kind": "full"
+    },
+    {
+      "name": "Грак",
+      "tags": ["npc", "orc", "male"],
+      "description": "орк-воин",
+      "part_kind": "full"
+    },
+    {
+      "name": "Шкурорез",
+      "tags": ["npc", "beast"],
+      "description": "зверь",
+      "part_kind": "full"
+    },
+    {
+      "name": "Костяной страж",
+      "tags": ["npc", "undead"],
+      "description": "нежить",
+      "part_kind": "full"
+    },
+    {
+      "name": "Клинок рассвета",
+      "tags": ["item", "weapon", "sword"],
+      "description": "меч",
+      "part_kind": "full"
+    },
+    {
+      "name": "Громовержец",
+      "tags": ["item", "weapon", "hammer"],
+      "description": "молот",
+      "part_kind": "full"
+    },
+    {
+      "name": "Тихий шёпот",
+      "tags": ["item", "weapon", "dagger"],
+      "description": "кинжал",
+      "part_kind": "full"
+    },
+    {
+      "name": "Дальний гнев",
+      "tags": ["item", "weapon", "bow"],
+      "description": "лук",
+      "part_kind": "full"
+    },
+    {
+      "name": "Щит горного клана",
+      "tags": ["item", "armor", "shield"],
+      "description": "щит",
+      "part_kind": "full"
+    },
+    {
+      "name": "Сумка путника",
+      "tags": ["item", "gear"],
+      "description": "ранец",
+      "part_kind": "full"
+    },
+    {
+      "name": "Фляга с серебряной крышкой",
+      "tags": ["item", "gear"],
+      "description": "утварь",
+      "part_kind": "full"
+    },
+    {
+      "name": "Свиток древних знаков",
+      "tags": ["item", "magic"],
+      "description": "магический свиток",
+      "part_kind": "full"
+    },
+    {
+      "name": "Зелье терпения",
+      "tags": ["item", "potion"],
+      "description": "зелье",
+      "part_kind": "full"
+    },
+    {
+      "name": "Амулет удачи",
+      "tags": ["item", "magic", "jewelry"],
+      "description": "украшение",
+      "part_kind": "full"
+    },
+    {
+      "name": "Карта забытой тропы",
+      "tags": ["item", "gear", "travel"],
+      "description": "карта",
+      "part_kind": "full"
+    },
+    {
+      "name": "Пайок странника",
+      "tags": ["item", "consumable", "travel"],
+      "description": "провизия",
+      "part_kind": "full"
+    },
+    {
+      "name": "Факел вечного пламени",
+      "tags": ["item", "gear", "camp"],
+      "description": "свет",
+      "part_kind": "full"
+    }
+  ],
+  "tags": ["armor", "beast", "bow", "camp", "character", "consumable", "dagger", "dwarf", "elf", "female", "gear", "hammer", "human", "item", "jewelry", "magic", "male", "npc", "orc", "potion", "shield", "sword", "travel", "undead", "weapon"],
+  "partKinds": ["given", "family", "nickname", "full"]
+}

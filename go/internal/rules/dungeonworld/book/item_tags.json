@@ -1,0 +1,170 @@
+[
+  {
+    "id": "hand",
+    "label": "Hand",
+    "hint": "вплотную",
+    "effect": "только вплотную",
+    "group": "range"
+  },
+  {
+    "id": "close",
+    "label": "Close",
+    "hint": "в пределах вытянутой руки",
+    "effect": "стандартная дистанция",
+    "group": "range"
+  },
+  {
+    "id": "reach",
+    "label": "Reach",
+    "hint": "длиннодревковое оружие",
+    "effect": "атака через ряд",
+    "group": "range"
+  },
+  {
+    "id": "near",
+    "label": "Near",
+    "hint": "метательное / короткий лук",
+    "effect": "ближняя дистанция Volley",
+    "group": "range"
+  },
+  {
+    "id": "far",
+    "label": "Far",
+    "hint": "длинный лук / арбалет",
+    "effect": "дальняя дистанция Volley",
+    "group": "range"
+  },
+  {
+    "id": "two-handed",
+    "label": "Two-handed",
+    "hint": "требует обе руки",
+    "effect": "нельзя использовать щит",
+    "group": "weapon_mechanic",
+    "mechanics": {
+      "no_shield": true
+    }
+  },
+  {
+    "id": "forceful",
+    "label": "Forceful",
+    "hint": "мощный удар",
+    "effect": "на 10+ можно отбросить врага",
+    "group": "weapon_mechanic",
+    "mechanics": {
+      "forceful": true
+    }
+  },
+  {
+    "id": "precise",
+    "label": "Precise",
+    "hint": "точное оружие",
+    "effect": "используй DEX вместо STR для Hack&Slash",
+    "group": "weapon_mechanic",
+    "mechanics": {
+      "use_dex_for_melee": true
+    }
+  },
+  {
+    "id": "reload",
+    "label": "Reload",
+    "hint": "нужна перезарядка",
+    "effect": "после выстрела нужно действие для перезарядки",
+    "group": "weapon_mechanic",
+    "mechanics": {
+      "requires_reload": true
+    }
+  },
+  {
+    "id": "thrown",
+    "label": "Thrown",
+    "hint": "можно метать",
+    "effect": "можно применять как near при броске",
+    "group": "weapon_mechanic"
+  },
+  {
+    "id": "messy",
+    "label": "Messy",
+    "hint": "рвёт и калечит",
+    "effect": "урон особенно жестокий и явный",
+    "group": "weapon_mechanic"
+  },
+  {
+    "id": "ignores-armor",
+    "label": "Ignores Armor",
+    "hint": "игнорирует броню",
+    "effect": "броня цели не учитывается",
+    "group": "weapon_mechanic",
+    "mechanics": {
+      "ignores_armor": true
+    }
+  },
+  {
+    "id": "worn",
+    "label": "Worn",
+    "hint": "надевается на тело",
+    "effect": "занимает слот брони",
+    "group": "armor_mechanic"
+  },
+  {
+    "id": "clumsy",
+    "label": "Clumsy",
+    "hint": "-1 ongoing пока носишь",
+    "effect": "-1 ongoing ко всем броскам пока надет",
+    "group": "armor_mechanic",
+    "mechanics": {
+      "ongoing_penalty": -1
+    }
+  },
+  {
+    "id": "shield",
+    "label": "Shield",
+    "hint": "это щит",
+    "effect": "значение стакается с бронёй (+n armor)",
+    "group": "armor_mechanic",
+    "mechanics": {
+      "armor_bonus": 1
+    }
+  },
+  {
+    "id": "magical",
+    "label": "Magical",
+    "hint": "магический предмет",
+    "effect": "взаимодействует с магическими эффектами",
+    "group": "general"
+  },
+  {
+    "id": "awkward",
+    "label": "Awkward",
+    "hint": "неудобно использовать",
+    "effect": "требует особых условий применения",
+    "group": "general"
+  },
+  {
+    "id": "dangerous",
+    "label": "Dangerous",
+    "hint": "опасен для носителя",
+    "effect": "мастер может использовать против игрока",
+    "group": "general"
+  },
+  {
+    "id": "applied",
+    "label": "Applied",
+    "hint": "наносится / поедается",
+    "effect": "нужен контакт для применения",
+    "group": "general"
+  },
+  {
+    "id": "slow",
+    "label": "Slow",
+    "hint": "медленное использование",
+    "effect": "требует время / подготовку",
+    "group": "general"
+  },
+  {
+    "id": "valuable",
+    "label": "Valuable",
+    "hint": "ценный предмет",
+    "effect": "можно продать по высокой цене",
+    "group": "general"
+  }
+]

@@ -1,0 +1,429 @@
+[
+  {
+    "id": "bard",
+    "title": "Бард",
+    "archetype": "social",
+    "summary": "Сказитель, певец и дипломат. Ты собираешь истории, живёшь ради славы и умеешь открывать двери словами, которые другим недоступны.",
+    "base_hp": 6,
+    "base_load": 9,
+    "starting_moves": ["bard_arcane_art", "bard_bardic_lore", "bard_charming_and_open", "bard_a_safe_place"],
+    "advanced_moves": ["bard_healing_song", "bard_monstrous_cacophony", "bard_volume_up", "bard_metallic_wail", "bard_helping_hands", "bard_otherworldly_music", "bard_duelist_parry", "bard_outfox", "bard_multiclass_dabbler", "bard_multiclass_devotee"],
+    "advanced_moves_6_10": ["bard_healing_choir", "bard_monstrous_chord", "bard_unforgettable_face", "bard_reputation", "bard_otherworldly_choir", "bard_magic_listening", "bard_evasion", "bard_duelist_block", "bard_outcheat", "bard_multiclass_master"],
+    "races": [
+      {
+        "id": "elf",
+        "title": "Эльф",
+        "move_id": "bard_race_elf"
+      },
+      {
+        "id": "human",
+        "title": "Человек",
+        "move_id": "bard_race_human"
+      }
+    ],
+    "alignments": [
+      {
+        "id": "good",
+        "title": "Доброе",
+        "summary": "Используйте своё искусство, чтобы помочь другим."
+      },
+      {
+        "id": "neutral",
+        "title": "Нейтральное",
+        "summary": "Уйдите от конфликта или разрядите напряжённую обстановку."
+      },
+      {
+        "id": "chaotic",
+        "title": "Хаотичное",
+        "summary": "Подтолкните других к спонтанному принятию важных решений."
+      }
+    ]
+  },
+  {
+    "id": "barbarian",
+    "title": "Варвар",
+    "archetype": "combat",
+    "summary": "Дикий воин из чужих земель. Ты живёшь аппетитами, силой и славой, и мир станет либо твоим трофеем, либо руинами.",
+    "base_hp": 8,
+    "damage_die": "d10",
+    "base_load": 8,
+    "starting_moves": ["barbarian_master_of_fate", "barbarian_mountain_of_muscle", "barbarian_what_are_you_waiting_for", "barbarian_herculean_appetites"],
+    "starting_move_choices": [
+      ["barbarian_unbowed_unbent_unbroken", "barbarian_heavy_armor"]
+    ],
+    "advanced_moves": ["barbarian_still_hungry", "barbarian_thirst_for_destruction", "barbarian_smashing_impression", "barbarian_best_in_life", "barbarian_wide_strides", "barbarian_usurper", "barbarian_khan_of_khans", "barbarian_samson", "barbarian_smack", "barbarian_insatiable_hunger", "barbarian_sniff_weakness", "barbarian_headlong_rush"],
+    "advanced_moves_6_10": ["barbarian_good_day_to_die", "barbarian_knock_them_all_down", "barbarian_battle_cry", "barbarian_symbol_of_power", "barbarian_more_more_more", "barbarian_i_am_the_one_who_knocks", "barbarian_healthy_mistrust", "barbarian_blood_for_the_blood_god"],
+    "races": [
+      {
+        "id": "elf",
+        "title": "Эльф (чужеземец)",
+        "move_id": "barbarian_outlander"
+      },
+      {
+        "id": "half_elf",
+        "title": "Полуэльф (чужеземец)",
+        "move_id": "barbarian_outlander"
+      },
+      {
+        "id": "gnome",
+        "title": "Гном (чужеземец)",
+        "move_id": "barbarian_outlander"
+      },
+      {
+        "id": "halfling",
+        "title": "Полурослик (чужеземец)",
+        "move_id": "barbarian_outlander"
+      },
+      {
+        "id": "human",
+        "title": "Человек (чужеземец)",
+        "move_id": "barbarian_outlander"
+      }
+    ],
+    "alignments": [
+      {
+        "id": "chaotic",
+        "title": "Хаотичное",
+        "summary": "Преподайте кому-нибудь урок через излишнее насилие."
+      },
+      {
+        "id": "neutral",
+        "title": "Нейтральное",
+        "summary": "Помогите кому-то или чему-то вырасти."
+      },
+      {
+        "id": "good",
+        "title": "Доброе",
+        "summary": "Пролейте кровь ради достойной цели."
+      }
+    ]
+  },
+  {
+    "id": "cleric",
+    "title": "Жрец",
+    "archetype": "mystic",
+    "summary": "Ты — голос своего бога в мире тьмы, чудовищ и греха. Твои молитвы исцеляют, изгоняют и приказывают.",
+    "base_hp": 8,
+    "starting_moves": ["cleric_deity", "cleric_divine_sign", "cleric_turn_undead", "cleric_prayer", "cleric_cast_a_spell"],
+    "advanced_moves": ["cleric_chosen_one", "cleric_inspiration", "cleric_between_life_death", "cleric_serenity", "cleric_first_aid", "cleric_divine_intervention", "cleric_penitence", "cleric_empower", "cleric_pray_for_guidance", "cleric_divine_protection", "cleric_expert_healer"],
+    "advanced_moves_6_10": ["cleric_anointed", "cleric_apotheosis", "cleric_reaper", "cleric_providence", "cleric_great_first_aid", "cleric_divine_invulnerability", "cleric_martyr", "cleric_divine_armor", "cleric_great_empowerment", "cleric_multiclass_dabbler_6"],
+    "races": [
+      {
+        "id": "dwarf",
+        "title": "Гном",
+        "move_id": "cleric_race_dwarf"
+      },
+      {
+        "id": "human",
+        "title": "Человек",
+        "move_id": "cleric_race_human"
+      }
+    ],
+    "alignments": [
+      {
+        "id": "good",
+        "title": "Доброе",
+        "summary": "Исцелите другого, несмотря на опасность."
+      },
+      {
+        "id": "lawful",
+        "title": "Законное",
+        "summary": "Следуйте заветам божества или церкви, несмотря на опасность."
+      },
+      {
+        "id": "evil",
+        "title": "Злое",
+        "summary": "Навредите другому, чтобы доказать мощь своей церкви или божества."
+      }
+    ]
+  },
+  {
+    "id": "druid",
+    "title": "Друид",
+    "archetype": "mystic",
+    "summary": "Ты принадлежишь старому миру: зверям, ветру, болотам, дубам и луне. Цивилизация приходит и уходит, а земля остаётся с тобой.",
+    "base_hp": 6,
+    "base_load": 6,
+    "starting_moves": ["druid_born_of_the_soil", "druid_by_nature_sustained", "druid_spirit_tongue", "druid_shapeshifter"],
+    "advanced_moves": ["druid_hunter_brother", "druid_teeth_and_claws", "druid_spirit_whispers", "druid_bark_skin", "druid_tigers_eye", "druid_shelter", "druid_voice_of_the_unliving", "druid_shapeshifter_master", "druid_lord_of_elements", "druid_equilibrium"],
+    "advanced_moves_6_10": ["druid_formless", "druid_doppelganger_dance", "druid_blood_and_thunder_6", "druid_druids_sleep", "druid_tongue_of_the_world", "druid_hunter_sister", "druid_shapeshifting_genius", "druid_chimera", "druid_weather_control"],
+    "races": [
+      {
+        "id": "elf",
+        "title": "Эльф",
+        "move_id": "druid_race_elf"
+      },
+      {
+        "id": "human",
+        "title": "Человек",
+        "move_id": "druid_race_human"
+      },
+      {
+        "id": "halfling",
+        "title": "Полурослик",
+        "move_id": "druid_race_halfling"
+      }
+    ],
+    "alignments": [
+      {
+        "id": "chaotic",
+        "title": "Хаотичное",
+        "summary": "Уничтожьте символ цивилизации."
+      },
+      {
+        "id": "good",
+        "title": "Доброе",
+        "summary": "Помогите кому-либо или чему-либо вырасти."
+      },
+      {
+        "id": "neutral",
+        "title": "Нейтральное",
+        "summary": "Ликвидируйте угрозу, чья сущность противна природе."
+      }
+    ]
+  },
+  {
+    "id": "fighter",
+    "title": "Воин",
+    "archetype": "combat",
+    "summary": "Закалённый боец и мастер оружия. Ты лучше всех знаешь, как ломать доспехи, кости и чужую уверенность.",
+    "base_hp": 10,
+    "damage_die": "d10",
+    "base_load": 12,
+    "starting_moves": ["fighter_bend_bars_lift_gates", "fighter_armored", "fighter_signature_weapon"],
+    "advanced_moves": ["fighter_merciless", "fighter_heirloom", "fighter_armor_mastery", "fighter_improved_weapon", "fighter_interrogation", "fighter_scent_of_blood", "fighter_killers_eye", "fighter_iron_hide", "fighter_smith", "fighter_multiclass_dabbler"],
+    "advanced_moves_6_10": ["fighter_bloodthirsty", "fighter_perfect_defense", "fighter_evil_eye", "fighter_taste_of_blood", "fighter_multiclass_initiate", "fighter_steel_hide", "fighter_eye_of_death", "fighter_weapon_expert", "fighter_great_warrior"],
+    "races": [
+      {
+        "id": "dwarf",
+        "title": "Гном",
+        "move_id": "fighter_race_dwarf"
+      },
+      {
+        "id": "elf",
+        "title": "Эльф",
+        "move_id": "fighter_race_elf"
+      },
+      {
+        "id": "halfling",
+        "title": "Полурослик",
+        "move_id": "fighter_race_halfling"
+      },
+      {
+        "id": "human",
+        "title": "Человек",
+        "move_id": "fighter_race_human"
+      }
+    ],
+    "alignments": [
+      {
+        "id": "good",
+        "title": "Доброе",
+        "summary": "Защитите того, кто слабее вас."
+      },
+      {
+        "id": "neutral",
+        "title": "Нейтральное",
+        "summary": "Победите достойного противника."
+      },
+      {
+        "id": "evil",
+        "title": "Злое",
+        "summary": "Убейте беззащитного или сдавшегося врага."
+      }
+    ]
+  },
+  {
+    "id": "immolator",
+    "title": "Испепелитель",
+    "archetype": "mystic",
+    "summary": "Живое пламя в человеческой оболочке. Ты жертвуешь, творишь из огня и заставляешь других заглянуть в собственные желания.",
+    "damage_die": "d8",
+    "base_load": 9,
+    "starting_moves": ["immolator_brand_of_fire", "immolator_clash_of_blades", "immolator_give_me_fire", "immolator_zuko_style", "immolator_hand_crafting"],
+    "advanced_moves": ["immolator_wisdom_of_flame", "immolator_burns_twice_as_bright", "immolator_burns_twice_as_fast", "immolator_all_consuming_flame", "immolator_stoke_interest", "immolator_ogdru_jahad", "immolator_moth_to_flame", "immolator_burning_bridges", "immolator_kindling", "immolator_painful_burn"],
+    "advanced_moves_6_10": ["immolator_hellfire", "immolator_blazing_ring", "immolator_play_with_fire", "immolator_burn_it_all"],
+    "races": [
+      {
+        "id": "human",
+        "title": "Человек",
+        "move_id": "immolator_race_human"
+      },
+      {
+        "id": "salamander",
+        "title": "Саламандр",
+        "move_id": "immolator_race_salamander"
+      }
+    ],
+    "alignments": [
+      {
+        "id": "evil",
+        "title": "Злое",
+        "summary": "Принесите в жертву огню кого-то, не готового к смерти или не согласного с такой участью."
+      },
+      {
+        "id": "chaotic",
+        "title": "Хаотичное",
+        "summary": "Распространяйте опасные новые идеи или взгляды."
+      },
+      {
+        "id": "neutral",
+        "title": "Нейтральное",
+        "summary": "Обменяйте добровольное пожертвование на оказанную услугу."
+      }
+    ]
+  },
+  {
+    "id": "paladin",
+    "title": "Паладин",
+    "archetype": "combat",
+    "summary": "Ты — оружие, рука и взгляд высшей силы. Твоя клятва реальна, а мир будет мериться с твоей верой.",
+    "base_hp": 10,
+    "damage_die": "d10",
+    "base_load": 12,
+    "starting_moves": ["paladin_lay_on_hands", "paladin_armored", "paladin_i_am_the_law", "paladin_quest"],
+    "advanced_moves": ["paladin_divine_patronage", "paladin_bloody_shield", "paladin_smite", "paladin_exterminatus", "paladin_charge", "paladin_steadfast_defender", "paladin_coordinated_attack", "paladin_holy_protection", "paladin_armed_with_authority", "paladin_hospitaller"],
+    "advanced_moves_6_10": ["paladin_mark_of_faith", "paladin_holy_strike", "paladin_forward_only", "paladin_unshakeable_defender", "paladin_joint_attack", "paladin_divine_armor", "paladin_armed_with_authority_supreme", "paladin_perfect_hospitaller", "paladin_indomitable", "paladin_perfect_knight"],
+    "races": [
+      {
+        "id": "human",
+        "title": "Человек",
+        "move_id": "paladin_race_human"
+      }
+    ],
+    "alignments": [
+      {
+        "id": "lawful",
+        "title": "Законное",
+        "summary": "Откажите в милосердии преступнику или неверующему."
+      },
+      {
+        "id": "good",
+        "title": "Доброе",
+        "summary": "Защищайте слабого, несмотря на опасность."
+      }
+    ]
+  },
+  {
+    "id": "ranger",
+    "title": "Следопыт",
+    "archetype": "combat",
+    "summary": "Проводник, охотник и дикий зверь. Ты знаешь тайны пустошей и ведёшь спутников сквозь кровь и мглу.",
+    "base_hp": 8,
+    "damage_die": "d8",
+    "base_load": 11,
+    "starting_moves": ["ranger_hunt_and_track", "ranger_called_shot", "ranger_animal_companion", "ranger_command"],
+    "advanced_moves": ["ranger_wild_empathy", "ranger_familiar_prey", "ranger_viper_strike", "ranger_camouflage", "ranger_friend_of_beast", "ranger_hail_of_arrows", "ranger_well_trained", "ranger_bird_of_god", "ranger_follow_me", "ranger_safe_camp"],
+    "advanced_moves_6_10": ["ranger_wild_tongue", "ranger_my_prey", "ranger_viper_fangs", "ranger_smog_scale_gap", "ranger_wanderer", "ranger_really_safe_camp", "ranger_watcher", "ranger_special_trick", "ranger_unusual_companion"],
+    "races": [
+      {
+        "id": "elf",
+        "title": "Эльф",
+        "move_id": "ranger_race_elf"
+      },
+      {
+        "id": "human",
+        "title": "Человек",
+        "move_id": "ranger_race_human"
+      }
+    ],
+    "alignments": [
+      {
+        "id": "chaotic",
+        "title": "Хаотичное",
+        "summary": "Освобождайте других из плена, реального или метафорического."
+      },
+      {
+        "id": "good",
+        "title": "Доброе",
+        "summary": "Вступайте в бой с противными природе сущностями, невзирая на очевидную опасность."
+      },
+      {
+        "id": "neutral",
+        "title": "Нейтральное",
+        "summary": "Помогайте животным или духам диких земель."
+      }
+    ]
+  },
+  {
+    "id": "thief",
+    "title": "Вор",
+    "archetype": "rogue",
+    "summary": "Ты — специалист по замкам, теням, обману и первому удару. Там, где другие видят дверь, ты видишь вход; где другие видят стражу, ты видишь бреши.",
+    "base_hp": 6,
+    "damage_die": "d8",
+    "base_load": 9,
+    "starting_moves": ["thief_tricks_of_the_trade", "thief_supple_hands", "thief_backstab", "thief_flexible_morals", "thief_poisoner"],
+    "advanced_moves": ["thief_underhanded_strike", "thief_caution", "thief_shoot_first", "thief_master_poisoner", "thief_envenom", "thief_brewer", "thief_lucky_bastard", "thief_useful_contacts", "thief_taste_for_luxury"],
+    "advanced_moves_6_10": ["thief_dirty_fighting", "thief_huge_caution", "thief_alchemist", "thief_very_lucky_bastard", "thief_dodge_and_weave", "thief_steady_hand", "thief_escape_route", "thief_disguise", "thief_heist"],
+    "races": [
+      {
+        "id": "halfling",
+        "title": "Полурослик",
+        "move_id": "thief_race_halfling"
+      },
+      {
+        "id": "human",
+        "title": "Человек",
+        "move_id": "thief_race_human"
+      }
+    ],
+    "alignments": [
+      {
+        "id": "chaotic",
+        "title": "Хаотичное",
+        "summary": "Бросьтесь навстречу опасности безо всякого плана."
+      },
+      {
+        "id": "neutral",
+        "title": "Нейтральное",
+        "summary": "Действуйте скрытно, проникайте в нужные вам места незаметно."
+      },
+      {
+        "id": "evil",
+        "title": "Злое",
+        "summary": "Если вы в опасности или вам грозит наказание, ищите козла отпущения."
+      }
+    ]
+  },
+  {
+    "id": "wizard",
+    "title": "Волшебник",
+    "archetype": "mystic",
+    "summary": "Ты изучал тайные формулы мира и научился переписывать реальность. Пусть другие молятся о чуде — ты его готовишь с утра.",
+    "damage_die": "d4",
+    "base_load": 7,
+    "starting_moves": ["wizard_spellbook", "wizard_prepare_spells", "wizard_cast_a_spell", "wizard_magic_defense", "wizard_ritual"],
+    "advanced_moves": ["wizard_talent", "wizard_empowered_magic", "wizard_pen_in_blood", "wizard_know_it_all", "wizard_expanded_spellbook", "wizard_arcanist", "wizard_logic", "wizard_wizardly_ward", "wizard_spell_deflection", "wizard_quick_study"],
+    "advanced_moves_6_10": ["wizard_master", "wizard_greater_empowerment", "wizard_soul_of_magic", "wizard_iron_logic", "wizard_arcane_armor", "wizard_reflection_field", "wizard_invisible_bond", "wizard_puppet_strings", "wizard_spell_energy", "wizard_power_of_my_own"],
+    "races": [
+      {
+        "id": "elf",
+        "title": "Эльф",
+        "move_id": "wizard_race_elf"
+      },
+      {
+        "id": "human",
+        "title": "Человек",
+        "move_id": "wizard_race_human"
+      }
+    ],
+    "alignments": [
+      {
+        "id": "good",
+        "title": "Доброе",
+        "summary": "Используйте магию для непосредственной помощи другому."
+      },
+      {
+        "id": "neutral",
+        "title": "Нейтральное",
+        "summary": "Откройте связанную с магией тайну."
+      },
+      {
+        "id": "evil",
+        "title": "Злое",
+        "summary": "Сейте ужас и панику с помощью волшебства."
+      }
+    ]
+  }
+]

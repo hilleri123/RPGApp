@@ -1,0 +1,20 @@
+[
+  {
+    "id": "forward",
+    "title": "Forward",
+    "kind": "bonus",
+    "max_amount": null,
+    "consume_on": "roll",
+    "expires_after_scene": false,
+    "description": "+X к следующему релевантному броску, после чего снимается."
+  },
+  {
+    "id": "ongoing",
+    "title": "Ongoing",
+    "kind": "bonus",
+    "max_amount": null,
+    "consume_on": "manual",
+    "expires_after_scene": false,
+    "description": "+X ко всем релевантным броскам, пока не снят вручную."
+  }
+]

@@ -1,0 +1,197 @@
+{
+  "group_tags": [
+    {
+      "id": "solitary",
+      "label": "Solitary",
+      "hint": "одно существо, опасное само по себе"
+    },
+    {
+      "id": "group",
+      "label": "Group",
+      "hint": "небольшая группа 3-6"
+    },
+    {
+      "id": "horde",
+      "label": "Horde",
+      "hint": "толпа, действуют вместе"
+    }
+  ],
+  "nature_tags": [
+    {
+      "id": "intelligent",
+      "label": "Intelligent",
+      "hint": "способно рассуждать и договариваться"
+    },
+    {
+      "id": "devious",
+      "label": "Devious",
+      "hint": "опасно не силой, а хитростью"
+    },
+    {
+      "id": "magical",
+      "label": "Magical",
+      "hint": "магической природы"
+    },
+    {
+      "id": "divine",
+      "label": "Divine",
+      "hint": "связано с богами"
+    },
+    {
+      "id": "planar",
+      "label": "Planar",
+      "hint": "из другого плана"
+    },
+    {
+      "id": "undead",
+      "label": "Undead",
+      "hint": "нежить"
+    },
+    {
+      "id": "construct",
+      "label": "Construct",
+      "hint": "создан искусственно"
+    },
+    {
+      "id": "amorphous",
+      "label": "Amorphous",
+      "hint": "не имеет фиксированной формы"
+    }
+  ],
+  "size_tags": [
+    {
+      "id": "tiny",
+      "label": "Tiny",
+      "hint": "очень маленькое"
+    },
+    {
+      "id": "small",
+      "label": "Small",
+      "hint": "меньше человека"
+    },
+    {
+      "id": "large",
+      "label": "Large",
+      "hint": "крупнее человека"
+    },
+    {
+      "id": "huge",
+      "label": "Huge",
+      "hint": "огромное, больше телеги"
+    }
+  ],
+  "behavior_tags": [
+    {
+      "id": "stealthy",
+      "label": "Stealthy",
+      "hint": "скрытное, застаёт врасплох"
+    },
+    {
+      "id": "organized",
+      "label": "Organized",
+      "hint": "действует тактически"
+    },
+    {
+      "id": "terrifying",
+      "label": "Terrifying",
+      "hint": "вызывает страх одним присутствием"
+    },
+    {
+      "id": "cautious",
+      "label": "Cautious",
+      "hint": "не бросается в бой без нужды"
+    }
+  ],
+  "special_quality_presets": [
+    {
+      "id": "burrowing",
+      "label": "Burrowing",
+      "hint": "может зарываться в землю"
+    },
+    {
+      "id": "intangible",
+      "label": "Intangible",
+      "hint": "нематериальное"
+    },
+    {
+      "id": "flying",
+      "label": "Flying",
+      "hint": "летает"
+    },
+    {
+      "id": "swimming",
+      "label": "Swimming",
+      "hint": "плавает"
+    },
+    {
+      "id": "regeneration",
+      "label": "Regeneration",
+      "hint": "восстанавливает HP"
+    },
+    {
+      "id": "venomous",
+      "label": "Venomous",
+      "hint": "яд при укусе/атаке"
+    }
+  ],
+  "attack_tags": [
+    {
+      "id": "messy",
+      "label": "Messy",
+      "hint": "рвёт и калечит"
+    },
+    {
+      "id": "forceful",
+      "label": "Forceful",
+      "hint": "отбрасывает / ломает"
+    },
+    {
+      "id": "ignores-armor",
+      "label": "Ignores Armor",
+      "hint": "игнорирует броню"
+    },
+    {
+      "id": "precise",
+      "label": "Precise",
+      "hint": "точная атака"
+    },
+    {
+      "id": "slow",
+      "label": "Slow",
+      "hint": "медленная атака"
+    },
+    {
+      "id": "reach",
+      "label": "Reach",
+      "hint": "длиннодревковая / длинная"
+    }
+  ],
+  "range_tags": [
+    {
+      "id": "hand",
+      "label": "Hand",
+      "hint": ""
+    },
+    {
+      "id": "close",
+      "label": "Close",
+      "hint": ""
+    },
+    {
+      "id": "reach",
+      "label": "Reach",
+      "hint": ""
+    },
+    {
+      "id": "near",
+      "label": "Near",
+      "hint": ""
+    },
+    {
+      "id": "far",
+      "label": "Far",
+      "hint": ""
+    }
+  ],
+  "damage_dice": ["d4", "d6", "d8", "d10", "d12", "2d4", "2d6", "2d8", "2d10", "2d12"]
+}

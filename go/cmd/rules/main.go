@@ -26,7 +26,7 @@ func main() {
 		addr = ":8095"
 	}
 	book := rules.NewBook(common.FreeRoll{}).
-		System("dungeon_world", dungeonworld.GrantXP{})
+		System("dungeon_world", dungeonworld.Actions()...)
 	server := &http.Server{Addr: addr, Handler: book.Handler(log), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

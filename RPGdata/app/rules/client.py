@@ -15,10 +15,19 @@ import httpx
 from app.infrastructure.settings import settings
 from app.logger import logger
 from app.services.gesture_materialize import is_image_data_url
+from app.services.roll_persist import store_seed_image
 from app.services.roll_service import RollSpec, roll_from_seed
 
 # Ходы, которые уже считает сервис. Остальные пока живут в `plugins/`.
-MOVED_ACTIONS = frozenset({"common.free_dice_roll", "grant_xp"})
+MOVED_COMMON = frozenset({"common.free_dice_roll"})
+MOVED_ACTIONS = {
+    "dungeon_world": frozenset({"grant_xp", "roll_initiative", "initiative_turn", "prepare_spells", "level_up"}),
+}
+
+
+def is_moved(system: str, action_key: str) -> bool:
+    return action_key in MOVED_COMMON or action_key in MOVED_ACTIONS.get(system, ())
+
 
 TURN_SECONDS = 2.0
 # Ход просит броски за один-два захода. Больше — правила зациклились.
@@ -48,16 +57,22 @@ class RulesClient:
                     if not answer.get("need"):
                         return images.show(answer)
                     for ask in answer["need"]:
-                        rolls[ask["id"]] = _roll(images.show(ask["seed"]), ask["expression"])
+                        rolls[ask["id"]] = _roll(images.show(ask["seed"]), ask)
         except (httpx.HTTPError, TimeoutError, ValueError) as exc:
             logger.warning("rules: %s %s не ответил: %r", payload.get("actionKey"), kind, exc)
             raise RulesUnavailable(str(exc) or type(exc).__name__) from exc
         raise RulesUnavailable("правила без конца просят броски")
 
 
-def _roll(seed: str, expression: str) -> dict[str, Any]:
-    done = roll_from_seed(seed, RollSpec(expression=expression))
-    return done.model_dump(include={"expression", "dice", "dice_sides", "total", "seed_hash"})
+def _roll(seed: str, ask: dict[str, Any]) -> dict[str, Any]:
+    """Бросок по рисунку. salt даёт от одного рисунка разные кубы — каждому участнику свои."""
+    salt = ask.get("salt")
+    done = roll_from_seed(f"{seed}:{salt}" if salt else seed, RollSpec(expression=ask["expression"]))
+    gesture, image = store_seed_image(seed)
+    return {
+        **done.model_dump(include={"expression", "dice", "dice_sides", "total", "seed_hash"}),
+        "gesture": gesture or "", "seed_image": image,
+    }
 
 
 class _Images:

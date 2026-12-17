@@ -14,7 +14,7 @@ const (
 
 func (t *Turn) op(name string, fields map[string]any) {
 	fields["op"] = name
-	t.ops = append(t.ops, fields)
+	t.ops = append(t.ops, noNulls(fields).(map[string]any))
 }
 
 func (t *Turn) on(name string, kind Kind, id string, fields map[string]any) {

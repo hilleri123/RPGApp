@@ -13,7 +13,7 @@ from .scene_manager import SessionSceneManager
 from app.infrastructure.database import AsyncSessionLocal
 from app.models.session_object import SessionActionRow
 from app.plugins.registry_singleton import registry
-from app.rules.client import MOVED_ACTIONS, RulesUnavailable, rules
+from app.rules.client import RulesUnavailable, is_moved, rules
 from app.rules.operations import OperationError, Operations
 from app.services.action_events import (
     broadcast_to_log,
@@ -169,7 +169,7 @@ class SessionActionManager(SessionSceneManager):
     ) -> dict[str, Any]:
         """Шаг хода: у сервиса правил, а ещё не перенесённый — у плагина."""
         body = payload.model_dump(mode="json")
-        if payload.actionKey not in MOVED_ACTIONS:
+        if not is_moved(inner.rule_id_str, payload.actionKey):
             return self._get_factory(inner).handle(kind=f"workflow.{kind}", entity="action", payload=body, context={})
         try:
             return await rules.turn(inner.rule_id_str, kind, body)
@@ -654,7 +654,7 @@ class SessionActionManager(SessionSceneManager):
         action.status = (action.workflow.get("status") if isinstance(action.workflow, dict) else None) or action.status
         action.can_close = submit_result.can_close
 
-        moved = action.actionKey in MOVED_ACTIONS
+        moved = is_moved(inner.rule_id_str, action.actionKey)
         if moved:
             operations = submit_result.operations
             if operations:

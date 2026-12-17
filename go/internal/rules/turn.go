@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 )
 
@@ -84,11 +85,16 @@ type (
 		Sides      []int  `json:"dice_sides"`
 		Total      int    `json:"total"`
 		SeedHash   string `json:"seed_hash"`
+		// Gesture — хэш самого рисунка, SeedImage — где он сохранён. Пусто, если рисунка не было.
+		Gesture   string  `json:"gesture"`
+		SeedImage *string `json:"seed_image"`
 	}
-	rollRequest struct {
+	// Ask — просьба бросить кости. Salt делает от одного рисунка разные броски: каждому участнику свой.
+	Ask struct {
 		ID         string `json:"id"`
 		Expression string `json:"expression"`
 		Seed       string `json:"seed"`
+		Salt       string `json:"salt,omitempty"`
 	}
 	Issue struct {
 		Path    string `json:"path"`
@@ -130,7 +136,7 @@ type Response struct {
 	Operations     []map[string]any `json:"operations"`
 	LogEvents      []map[string]any `json:"logEvents"`
 	CanClose       bool             `json:"can_close"`
-	Need           []rollRequest    `json:"need,omitempty"`
+	Need           []Ask            `json:"need,omitempty"`
 }
 
 // Turn — один шаг хода: запрос и то, что правила решили в ответ.
@@ -141,7 +147,7 @@ type Turn struct {
 
 	ops  []map[string]any
 	logs []map[string]any
-	need []rollRequest
+	need []Ask
 }
 
 type refusal struct{ issue Issue }
@@ -163,11 +169,21 @@ var errNeedRoll = errors.New("нужен бросок")
 //		return err
 //	}
 func (t *Turn) Roll(id, seed, expression string) (Roll, error) {
-	if roll, ok := t.Rolls[id]; ok {
-		return roll, nil
+	rolls, err := t.RollAll(Ask{ID: id, Expression: expression, Seed: seed})
+	return rolls[id], err
+}
+
+// RollAll — то же для нескольких бросков разом. Ответ — по ID просьбы.
+func (t *Turn) RollAll(asks ...Ask) (map[string]Roll, error) {
+	for _, ask := range asks {
+		if _, ok := t.Rolls[ask.ID]; !ok && !slices.Contains(t.need, ask) {
+			t.need = append(t.need, ask)
+		}
 	}
-	t.need = append(t.need, rollRequest{ID: id, Expression: expression, Seed: seed})
-	return Roll{}, errNeedRoll
+	if len(t.need) > 0 {
+		return nil, errNeedRoll
+	}
+	return t.Rolls, nil
 }
 
 // ── кто есть кто ────────────────────────────────────────────────────────────
@@ -176,6 +192,11 @@ func (t *Turn) IsGM() bool { return t.Actor != "" && t.Actor == t.Participants.G
 
 // Character — персонаж этой сцены.
 func (t *Turn) Character(id string) *Object { return find(t.Scene.Characters, id) }
+
+func (t *Turn) NPC(id string) *Object { return find(t.Scene.NPCs, id) }
+
+// PlayerOf — кто играет за персонажа. Пусто — никто.
+func (t *Turn) PlayerOf(character string) string { return t.Links.CharacterToUser[character] }
 
 // CharacterOf — персонаж, за которого в этой сцене играет человек.
 func (t *Turn) CharacterOf(user string) *Object {
@@ -215,7 +236,8 @@ func (t *Turn) Finish(stage string) {
 func (t *Turn) LoadContext(into any) error { return convert(t.Workflow.Context, into) }
 
 func (t *Turn) SaveContext(from any) {
-	if err := convert(from, &t.Workflow.Context); err != nil {
+	t.Workflow.Context = nil
+	if err := convert(noNulls(from), &t.Workflow.Context); err != nil {
 		panic(err) // структура автора правил не превращается в объект JSON
 	}
 }
@@ -225,7 +247,7 @@ func (t *Turn) Stage(key string, value any) {
 	if t.Workflow.StageData == nil {
 		t.Workflow.StageData = map[string]any{}
 	}
-	t.Workflow.StageData[key] = value
+	t.Workflow.StageData[key] = noNulls(value)
 }
 
 // ReadInput раскладывает присланное экраном в структуру.
@@ -250,3 +272,66 @@ func decode(raw []byte, into any) error {
 	d.UseNumber()
 	return d.Decode(into)
 }
+
+// noNulls заменяет nil-списки пустыми: экраны ждут [], а не null.
+func noNulls(value any) any {
+	v := reflect.ValueOf(value)
+	if !v.IsValid() {
+		return nil
+	}
+	out := reflect.New(v.Type()).Elem()
+	out.Set(v)
+	fillEmpty(out)
+	return out.Interface()
+}
+
+func fillEmpty(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Slice:
+		if v.IsNil() {
+			v.Set(reflect.MakeSlice(v.Type(), 0, 0))
+			return
+		}
+		if simple(v.Type().Elem()) {
+			return
+		}
+		list := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		reflect.Copy(list, v)
+		v.Set(list)
+		for i := range v.Len() {
+			fillEmpty(v.Index(i))
+		}
+	case reflect.Map:
+		if v.IsNil() || simple(v.Type().Elem()) {
+			return
+		}
+		out := reflect.MakeMapWithSize(v.Type(), v.Len())
+		for _, key := range v.MapKeys() {
+			item := reflect.New(v.Type().Elem()).Elem()
+			item.Set(v.MapIndex(key))
+			fillEmpty(item)
+			out.SetMapIndex(key, item)
+		}
+		v.Set(out)
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				fillEmpty(v.Field(i))
+			}
+		}
+	case reflect.Interface, reflect.Pointer:
+		if v.IsNil() {
+			return
+		}
+		inner := reflect.New(v.Elem().Type())
+		inner.Elem().Set(v.Elem())
+		fillEmpty(inner.Elem())
+		if v.Kind() == reflect.Pointer {
+			v.Set(inner)
+		} else {
+			v.Set(inner.Elem())
+		}
+	}
+}
+
+func simple(t reflect.Type) bool { return t.Kind() <= reflect.Complex128 || t.Kind() == reflect.String }
