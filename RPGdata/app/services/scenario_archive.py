@@ -696,11 +696,9 @@ async def import_scenario_archive(
 
         rule_id = scenario_raw.get("rule_id_str") or manifest.rule_id_str
         if rule_id:
-            try:
-                from app.plugins.registry_singleton import registry
+            from app.rules import systems
 
-                registry.get(str(rule_id))
-            except Exception:
+            if not systems.known(str(rule_id)):
                 report.warnings.append(f"rule plugin not found on target stand: {rule_id}")
 
         sc_data = _filter_columns(

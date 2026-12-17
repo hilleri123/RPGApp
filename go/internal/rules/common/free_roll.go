@@ -36,6 +36,10 @@ type freeOutcome struct {
 
 func (FreeRoll) Key() string { return "common.free_dice_roll" }
 
+func (FreeRoll) Offer(*rules.Scene) (rules.Offer, bool) {
+	return rules.Offer{Title: "Свободный бросок", Description: "Бросок произвольных кубов с описанием заявки и seed-рисунком"}, true
+}
+
 // Visible: заявку и рисунок видит только бросающий, итог — весь стол.
 func (FreeRoll) Visible(t *rules.Turn) []string {
 	if t.Workflow.StageKey == freeResult {

@@ -7,7 +7,8 @@ from typing import Optional, Tuple
 from app import models, scheme
 from app.logger import logger
 
-from app.plugins.registry_singleton import registry
+from app.rules import systems
+from app.rules.client import RulesUnavailable
 from plugins.common.types import *
 from .data_manager import SessionDataManager
 
@@ -28,11 +29,6 @@ def _ensure_list(xs):
 
 
 class SessionSceneManager(SessionDataManager):
-    def __init__(self, session_id: UUID | str):
-        super().__init__(str(session_id))
-        self._rules_factory_cache = None
-        self._rules_id_cache = None
-
     # --- helpers ---
     async def _save_scenes(self, scenes: list[scheme.SceneInner]) -> None:
         for scene in scenes:
@@ -79,8 +75,7 @@ class SessionSceneManager(SessionDataManager):
                 scene_name = tmp
                 break
 
-        plugin = self._get_rules_factory(inner)
-        scene_init_data = plugin.handle("init", "scene", {}, {})
+        scene_init_data = await self._new_scene_data(inner)
 
         scene_time = self.inherit_scene_game_time(inner)
 
@@ -243,7 +238,6 @@ class SessionSceneManager(SessionDataManager):
         existing_child_locs = {
             s.location_id for s in scenes if s.parent_scene_id == parent_scene.id
         }
-        plugin = self._get_rules_factory(inner)
         existing_names = {s.name for s in scenes}
         new_scenes: list[scheme.SceneInner] = []
 
@@ -262,7 +256,7 @@ class SessionSceneManager(SessionDataManager):
                 counter += 1
             existing_names.add(scene_name)
 
-            scene_init_data = plugin.handle("init", "scene", {}, {})
+            scene_init_data = await self._new_scene_data(inner)
             child_time = self.inherit_scene_game_time(inner, parent_scene=parent_scene)
             child_scene = scheme.SceneInner(
                 id=uuid4(),
@@ -823,21 +817,19 @@ class SessionSceneManager(SessionDataManager):
         )
 
 
+    async def _new_scene_data(self, inner: scheme.GameSessionInner) -> dict:
+        try:
+            return await systems.card(inner.rule_id_str, "init", "scene")
+        except RulesUnavailable:
+            return {}  # сцена откроется и без правил, умолчания они подставят сами
+
     async def _recompute_available_actions_for_scene(self, inner: scheme.GameSessionInner, scene: scheme.SceneInner) -> None:
-        # logger.info(f"??? RECOMPUTE {scene.data=}")
-        factory = self._get_rules_factory(inner)
-        payload_base = self._scene_payload_for_plugin(inner, scene)
-
-        by_role = {}
-        for role in ("gm", "player", "initiator"):
-            by_role[role] = factory.handle(
-                kind="actions.list",
-                entity="action",
-                payload={**payload_base.model_dump(mode="json"), "role": role},
-                context={},
-            )
-
-        scene.available_actions_by_role = by_role
+        payload = self._scene_payload_for_plugin(inner, scene).model_dump(mode="json")
+        try:
+            scene.available_actions_by_role = await systems.scene_actions(inner.rule_id_str, payload)
+        except RulesUnavailable:
+            # Игра идёт дальше с прежними кнопками.
+            scene.available_actions_by_role = scene.available_actions_by_role or {role: [] for role in systems.ROLES}
 
     def _location_tree_ids(self, root_id: UUID, locations) -> list[UUID]:
         children: dict[UUID | None, list[UUID]] = {}

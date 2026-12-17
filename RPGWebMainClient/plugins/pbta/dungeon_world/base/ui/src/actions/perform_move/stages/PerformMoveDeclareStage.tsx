@@ -385,13 +385,14 @@ export function PerformMoveDeclareStage({ action, value, patch, onPatch, onSubmi
   const foOptions = useMemo(() => {
     const state = actorData.state ?? {};
     const out: Array<{ id: string; spec_id: string; amount: number; description: string }> = [];
-    for (const bucket of [state.temp_bonuses, state.resources] as const) {
-      for (const raw of bucket ?? []) {
+    for (const name of ['temp_bonuses', 'resources'] as const) {
+      for (const [index, raw] of (state[name] ?? []).entries()) {
         if (!raw || (raw.spec_id !== 'forward' && raw.spec_id !== 'ongoing')) continue;
         const amount = Number(raw.amount || 0);
         if (amount <= 0) continue;
         out.push({
-          id: String(raw.id),
+          // У выданных раньше бонусов нет id, тогда правила узнают их по месту в списке.
+          id: String(raw.id || `${name}:${index}`),
           spec_id: String(raw.spec_id),
           amount,
           description: String(raw.description || raw.spec_id),

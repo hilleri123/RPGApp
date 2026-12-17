@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
+import time
 from typing import Any
 
 import httpx
@@ -18,29 +20,58 @@ from app.services.gesture_materialize import is_image_data_url
 from app.services.roll_persist import store_seed_image
 from app.services.roll_service import RollSpec, roll_from_seed
 
-# Ходы, которые уже считает сервис. Остальные пока живут в `plugins/`.
-MOVED_COMMON = frozenset({"common.free_dice_roll"})
-MOVED_ACTIONS = {
-    "dungeon_world": frozenset({"grant_xp", "roll_initiative", "initiative_turn", "prepare_spells", "level_up"}),
-}
-
-
-def is_moved(system: str, action_key: str) -> bool:
-    return action_key in MOVED_COMMON or action_key in MOVED_ACTIONS.get(system, ())
-
-
 TURN_SECONDS = 2.0
+# Кнопки сцен пересчитываются на каждое действие стола. После сбоя их не ждём столько секунд.
+REST_SECONDS = 5.0
 # Ход просит броски за один-два захода. Больше — правила зациклились.
 MAX_ROUNDS = 5
 
 
 class RulesUnavailable(RuntimeError):
-    """Сервис правил не ответил или ответил ошибкой. Ход не менялся."""
+    """Сервис правил не ответил или ответил ошибкой. Ничего не записано, можно повторить."""
+
+    detail = "Правила сейчас не отвечают, попробуйте ещё раз"
 
 
 class RulesClient:
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._http = httpx.AsyncClient(base_url=settings.rules_url, timeout=TURN_SECONDS, transport=transport)
+        self._last: dict[tuple, Any] = {}
+        self._rest_until = 0.0
+
+    async def ask(self, path: str, body: dict[str, Any]) -> Any:
+        """Вопрос без бросков: карточка, список ходов, итоги."""
+        try:
+            async with asyncio.timeout(TURN_SECONDS):
+                answer = await self._post(path, body)
+        except (httpx.HTTPError, TimeoutError, ValueError, RulesUnavailable) as exc:
+            logger.warning("rules: %s не ответил: %r", path, exc)
+            self._rest_until = time.monotonic() + REST_SECONDS
+            raise RulesUnavailable(str(exc) or type(exc).__name__) from exc
+        self._rest_until = 0.0
+        return answer
+
+    async def glance(self, path: str, body: dict[str, Any]) -> Any:
+        """Вопрос, без ответа на который стол обойдётся: зависший сервис не тормозит каждое действие."""
+        if time.monotonic() < self._rest_until:
+            raise RulesUnavailable("недавно не ответили")
+        return await self.ask(path, body)
+
+    async def remembered(self, path: str, body: dict[str, Any]) -> Any:
+        """То, что меняется только вместе с сервисом: пока он молчит, годится прошлый ответ."""
+        key = (path, *sorted(body.items()))
+        try:
+            self._last[key] = await (self.glance if key in self._last else self.ask)(path, body)
+        except RulesUnavailable:
+            if key not in self._last:
+                raise
+        return copy.deepcopy(self._last[key])
+
+    async def _post(self, path: str, body: dict[str, Any]) -> Any:
+        done = await self._http.post(path, json=body)
+        if done.status_code != 200:
+            raise RulesUnavailable(f"{done.status_code}: {done.text[:300]}")
+        return done.json()
 
     async def turn(self, system: str, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
         """Один шаг хода: kind — start, submit или patch."""
@@ -50,10 +81,7 @@ class RulesClient:
         try:
             async with asyncio.timeout(TURN_SECONDS):
                 for _ in range(MAX_ROUNDS):
-                    done = await self._http.post("/turn", json={**request, "rolls": rolls})
-                    if done.status_code != 200:
-                        raise RulesUnavailable(f"{done.status_code}: {done.text[:300]}")
-                    answer = done.json()
+                    answer = await self._post("/turn", {**request, "rolls": rolls})
                     if not answer.get("need"):
                         return images.show(answer)
                     for ask in answer["need"]:

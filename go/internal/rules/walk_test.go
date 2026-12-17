@@ -56,8 +56,15 @@ func replay(t *testing.T, file string, isFixed fixed) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var packed struct {
+		Shared []any `json:"shared"`
+		Walks  any   `json:"walks"`
+	}
+	if err := json.NewDecoder(unzip).Decode(&packed); err != nil {
+		t.Fatal(err)
+	}
 	var walks []walk
-	if err := json.NewDecoder(unzip).Decode(&walks); err != nil {
+	if err := rules.Decode(unpack(packed.Walks, packed.Shared), &walks); err != nil {
 		t.Fatal(err)
 	}
 	if len(walks) == 0 {
@@ -90,6 +97,28 @@ func replay(t *testing.T, file string, isFixed fixed) {
 			}
 		})
 	}
+}
+
+// unpack возвращает на место повторы: в файле каждый лежит один раз, а вместо него стоит {"$": номер}.
+func unpack(value any, shared []any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		if at, ok := v["$"]; ok && len(v) == 1 {
+			return unpack(shared[rules.Int(at)], shared)
+		}
+		out := make(map[string]any, len(v))
+		for key, item := range v {
+			out[key] = unpack(item, shared)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = unpack(item, shared)
+		}
+		return out
+	}
+	return value
 }
 
 func play(t *testing.T, book *rules.Book, w *walk, step *walkStep, workflow map[string]any, initiator string) rules.Response {

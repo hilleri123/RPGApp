@@ -279,8 +279,7 @@ async def test_import_creates_scenario_and_media(tmp_path, monkeypatch):
     db.flush = AsyncMock()
     db.execute = AsyncMock(return_value=MagicMock(first=MagicMock(return_value=None)))
 
-    with patch("app.plugins.registry_singleton.registry") as reg:
-        reg.get.side_effect = KeyError("missing")
+    with patch("app.rules.systems.known", return_value=False):
         report = await archive.import_scenario_archive(db, zip_bytes, owner_user_id=owner_id)
 
     assert report.imported is True

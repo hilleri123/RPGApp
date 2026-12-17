@@ -95,6 +95,8 @@ export function isActionCancelLocked(action: SessionAction | null | undefined): 
   }
 
   const sd = action.workflow?.stageData;
+  const stages = (sd as { stages?: Record<string, { lines?: Array<{ payload?: { rolled?: boolean } }> }> } | undefined)?.stages;
+  if (stages?.['perform_move.change_manifest']?.lines?.some((line) => line.payload?.rolled)) return true;
   if (sd && typeof sd === 'object') {
     for (const value of Object.values(sd)) {
       if (!value || typeof value !== 'object') continue;

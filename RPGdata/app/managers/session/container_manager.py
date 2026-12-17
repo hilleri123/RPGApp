@@ -7,6 +7,7 @@ from uuid import UUID
 
 from app import models
 from app.logger import logger
+from app.rules import systems
 from app.services import inventory_service
 from app.services.inventory_service import ContainerError
 from app.services.scenario_entities.common import with_db
@@ -129,10 +130,9 @@ class SessionContainerManager(SessionItemManager):
         return True, ["characters", "npcs", "items"]
 
     async def _validated_container_data(self, inner, data: dict[str, Any]) -> dict[str, Any]:
-        """data контейнера через плагин правил. Плагин без поддержки контейнеров — как есть."""
+        """data контейнера проверяют правила. Не ответили — сохраняется как есть."""
         try:
-            factory = self._get_rules_factory(inner)
-            res = factory.handle(kind="validate", entity="container", payload={"data": data, "tags": []}, context={})
+            res = await systems.card(inner.rule_id_str, "validate", "container", {"data": data, "tags": []})
         except Exception:
             logger.exception("container validate failed")
             return dict(data)

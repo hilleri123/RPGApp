@@ -6,7 +6,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
 
 from app.plugins.contracts import EntityPayload, ValidationResult
-from app.plugins.resolver import get_factory_by_rule_id_str, get_factory_from_db
+from app.plugins.resolver import checked_rule, rule_of
+from app.rules import systems
 from app.services.entity_data_rule import stamp_entity_payload
 from app.services.live_queue import live_queue, scenarios_of_character
 from app.infrastructure.database import get_async_session as get_db
@@ -145,18 +146,10 @@ async def validate_entity_data(
     rule_id_str: Optional[str] = None,
 ) -> ValidationResult:
     if rule_id_str:
-        factory = await get_factory_by_rule_id_str(db, rule_id_str)
+        rule_id_str = checked_rule(rule_id_str)
     else:
-        factory = await get_factory_from_db(db, scenario_id, template_set_id)
-    if not factory:
-        raise HTTPException(status_code=404, detail="Ruleset not found")
-
-    res = factory.handle(
-        kind="validate",
-        entity=entity,
-        payload=payload.model_dump(mode="json"),
-        context={},
-    )
+        rule_id_str = await rule_of(db, scenario_id=scenario_id, template_set_id=template_set_id)
+    res = await systems.card(rule_id_str, "validate", entity, payload.model_dump(mode="json"))
     if res is None:
         raise RuntimeError("validate_entity_data returned no result")
 
@@ -169,8 +162,7 @@ async def validate_entity_data(
     if entity == "location":
         res.result = res.result.model_copy(update={"data": unwrapped(res.result.data)})
 
-    rule_id_str = getattr(factory, "system_id", None)
-    if res.result and rule_id_str:
+    if res.result:
         res.result = stamp_entity_payload(res.result, rule_id_str)
 
     return res

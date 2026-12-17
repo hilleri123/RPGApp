@@ -1,49 +1,13 @@
-"""Tests for plugin schema / config split."""
+"""Описание полей карточки: отпечаток для кэша и чистый лист у старых правил."""
 
-import pytest
-
-from plugins.common.protocols.editor_dispatch import manager_config, manager_schema, manager_init
-from plugins.pbta.dungeon_world.base.backend.managers.characters_manager import CharactersManager
-from plugins.pbta.dungeon_world.base.backend.codex import FullCodex
 from app.routes.rules.schema_helpers import compute_schema_etag
+from plugins.common.protocols.editor_dispatch import manager_init
 
 
-@pytest.fixture
-def dw_characters_manager():
-    return CharactersManager(full_codex=FullCodex())
-
-
-def test_schema_excludes_initial_data(dw_characters_manager):
-    schema = manager_schema(dw_characters_manager, {})
-    assert "initialData" not in schema
-    assert "pbta" in schema
-    assert "constraints" in schema
-
-
-def test_config_includes_initial_data(dw_characters_manager):
-    cfg = manager_config(dw_characters_manager, {})
-    assert "initialData" in cfg
-    assert "pbta" in cfg
-    assert cfg["initialData"]["level"] == 1
-
-
-def test_options_for_playbook(dw_characters_manager):
-    opts = dw_characters_manager.options({"playbook_id": "fighter", "level": 1})
-    assert opts["playbook_id"] == "fighter"
-    assert isinstance(opts["allowed_move_ids"], list)
-    assert len(opts["allowed_move_ids"]) > 0
-
-
-def test_options_empty_without_playbook(dw_characters_manager):
-    assert dw_characters_manager.options({}) == {}
-
-
-def test_etag_is_stable(dw_characters_manager):
-    schema = manager_schema(dw_characters_manager, {})
-    a = compute_schema_etag(schema, "0.1.0")
-    b = compute_schema_etag(schema, "0.1.0")
-    assert a == b
-    assert a.startswith('"')
+def test_etag_follows_the_schema():
+    etag = compute_schema_etag({"a": 1, "b": 2})
+    assert etag == compute_schema_etag({"b": 2, "a": 1}) and etag.startswith('"')
+    assert etag != compute_schema_etag({"a": 1, "b": 3})
 
 
 def test_init_fallback_from_config_initial_data():

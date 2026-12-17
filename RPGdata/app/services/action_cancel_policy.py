@@ -35,6 +35,9 @@ def action_progress_locks_initiator(action: Any) -> bool:
             return True
 
     sd = wf.get("stageData") if isinstance(wf.get("stageData"), dict) else {}
+    manifest = (sd.get("stages") or {}).get("perform_move.change_manifest") or {}
+    if any((line.get("payload") or {}).get("rolled") for line in manifest.get("lines") or []):
+        return True
     for value in sd.values():
         if not isinstance(value, dict):
             continue

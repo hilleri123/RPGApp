@@ -8,37 +8,41 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"slices"
 )
 
-// Book — какие ходы есть в какой системе.
+// System — одна игра: её ходы, карточки и то, что о ней рассказать в итогах.
+type System struct {
+	ID string
+	// Actions — ходы в том порядке, в каком их кнопки стоят в сцене.
+	Actions []Action
+	// Sheets — карточки по виду: character, npc, item, scene, wallet.
+	Sheets        map[string]Sheet
+	TellAction    func(Played) *Entry
+	TellCharacter func(Object) []Row
+}
+
+// Book — все системы. common — ходы, которые есть в каждой.
 type Book struct {
-	common  map[string]Action
-	systems map[string]map[string]Action
+	common  []Action
+	systems map[string]System
 }
 
-// NewBook заводит книгу. common — ходы, которые есть в каждой системе.
-func NewBook(common ...Action) *Book {
-	return &Book{common: byKey(common), systems: map[string]map[string]Action{}}
-}
-
-func (b *Book) System(id string, actions ...Action) *Book {
-	b.systems[id] = byKey(actions)
+func NewBook(common []Action, systems ...System) *Book {
+	b := &Book{common: common, systems: map[string]System{}}
+	for _, system := range systems {
+		b.systems[system.ID] = system
+	}
 	return b
 }
 
-func byKey(actions []Action) map[string]Action {
-	out := map[string]Action{}
-	for _, action := range actions {
-		out[action.Key()] = action
-	}
-	return out
-}
-
 func (b *Book) find(system, key string) Action {
-	if action := b.systems[system][key]; action != nil {
-		return action
+	for _, action := range append(slices.Clone(b.systems[system].Actions), b.common...) {
+		if action.Key() == key {
+			return action
+		}
 	}
-	return b.common[key]
+	return nil
 }
 
 // ErrUnknown — такого хода в системе нет: ядро и сервис разной версии.
@@ -140,35 +144,48 @@ func (b *Book) Handler(log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, http.StatusOK, map[string]bool{"ok": true})
 	})
-	mux.HandleFunc("POST /turn", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /turn", answer(log, b.Run))
+	mux.HandleFunc("POST /card", answer(log, b.Card))
+	mux.HandleFunc("POST /report", answer(log, b.Tell))
+	mux.HandleFunc("POST /scene", answer(log, func(ask struct {
+		System string `json:"system"`
+		Scene  Scene  `json:"scene"`
+	}) (map[string][]map[string]any, error) {
+		return b.Offered(ask.System, &ask.Scene)
+	}))
+	return mux
+}
+
+// answer разбирает запрос, вызывает правила и отдаёт их ответ.
+func answer[In, Out any](log *slog.Logger, do func(In) (Out, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		// Ошибка в одном ходе не должна ронять правила остальным столам.
 		defer func() {
 			if broken := recover(); broken != nil {
-				log.Error("ход упал", "err", broken, "stack", string(debug.Stack()))
+				log.Error("правила упали", "path", r.URL.Path, "err", broken, "stack", string(debug.Stack()))
 				reply(w, http.StatusInternalServerError, map[string]string{"detail": "Ошибка в правилах"})
 			}
 		}()
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
-		var request Request
+		var in In
 		if err == nil {
-			err = decode(raw, &request)
+			err = decode(raw, &in)
 		}
 		if err != nil {
 			reply(w, http.StatusUnprocessableEntity, map[string]string{"detail": "Запрос не разобран: " + err.Error()})
 			return
 		}
-		response, err := b.Run(request)
+		out, err := do(in)
 		switch {
 		case errors.Is(err, ErrUnknown):
 			reply(w, http.StatusNotFound, map[string]string{"detail": err.Error()})
 		case err != nil:
-			log.Error("ход не выполнен", "action", request.ActionKey, "kind", request.Kind, "err", err)
+			log.Error("правила не ответили", "path", r.URL.Path, "err", err)
 			reply(w, http.StatusInternalServerError, map[string]string{"detail": "Ошибка в правилах"})
 		default:
-			reply(w, http.StatusOK, response)
+			reply(w, http.StatusOK, out)
 		}
-	})
-	return mux
+	}
 }
 
 func reply(w http.ResponseWriter, status int, body any) {

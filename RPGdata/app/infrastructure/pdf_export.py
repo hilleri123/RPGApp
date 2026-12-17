@@ -31,10 +31,10 @@ class ScenarioPDFExporter:
         rule_id = getattr(scenario, "rule_id_str", None)
         if not rule_id:
             return None
-        plugin = registry.get(rule_id)
-        if not plugin:
+        try:
+            return registry.get(rule_id).get_factory()
+        except KeyError:  # у правил из сервиса своих блоков в PDF сценария нет
             return None
-        return plugin.get_factory()
 
     def _dump_html(self, factory, entity: str, obj) -> str:
         if not factory:

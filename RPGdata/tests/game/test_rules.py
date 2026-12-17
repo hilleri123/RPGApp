@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import uuid
 
 import asyncpg
@@ -13,6 +14,7 @@ from stand import TEST_DB, eventually, pg_dsn
 pytestmark = pytest.mark.asyncio
 
 GRANT = "grant_xp"
+CHANGES = "perform_move.change_manifest"
 
 
 @pytest_asyncio.fixture
@@ -105,6 +107,30 @@ async def test_rules_are_down(village):
     t.server.rules.down = False
     await t.m.act("submit_action_step", action_id=action, input=give)
     await eventually(lambda: hero(t, "Бран")["data"]["xp"] == 1, what="тот же ход прошёл со второго раза")
+
+
+async def test_cards_and_buttons_without_rules(village):
+    """Пока правила молчат, стол живёт: сцены открываются, редактор помнит поля, а карточка честно не сохраняется."""
+    t, base = village, f"/scenarios/{village.launched_id}"
+    buttons = lambda scene: [a["key"] for a in t.m.scene(scene)["available_actions_by_role"]["gm"]]
+    had = buttons(t.village)
+    assert "perform_move" in had and GRANT in had
+    fields = await t.gm.get(f"{base}/character/schema")
+    card = {"name": "Сторож", "description_for_master": "", "description_for_players": "", "data": {"hp": 3, "max_hp": 3}}
+
+    t.server.rules.down = True
+    assert await t.gm.get(f"{base}/character/schema") == fields
+    refused = await t.gm.http.post(f"{base}/npcs", data={"data": json.dumps({**card, "force": True})})
+    assert refused.status_code == 503 and "не отвечают" in refused.json()["detail"]
+    forest = await t.open_scene("Лес")
+    await t.m.act("make_element_public", scene_id=t.village, npc_id=t.npc("Волк"), public=True)
+    await t.settle()
+    assert buttons(t.village) == had, "кнопки ходов остались на месте"
+
+    t.server.rules.down = False
+    await t.gm.post(f"{base}/npcs", form=card)
+    await t.m.act("move_character_to_scene", scene_id=forest, character_id=t.hero("Искра"))
+    await eventually(lambda: "perform_move" in buttons(forest), what="кнопки в новой сцене вернулись")
 
 
 async def test_every_operation(village):
@@ -258,3 +284,65 @@ async def test_spells_in_camp(village):
     await t.m.act("submit_action_step", action_id=action["id"], input={"decision": "approve"})
     known = lambda: {s["id"]: s.get("prepared") for s in hero(t, "Бран")["data"]["spellcasting"]["spells"]}  # noqa: E731
     await eventually(lambda: known()["b"] is False, what="заклинания отмечены")
+
+async def test_whole_move(village):
+    """Ход игрока целиком: forward, бросок, урон от двух людей, и всё это на листах у всех."""
+    t, bran, spark, wolf = village, village.hero("Бран"), village.hero("Искра"), village.npc("Волк")
+    await t.m.act("make_element_public", scene_id=t.village, npc_id=wolf, public=True)
+    await play(t, {"op": "data.set", "kind": "character", "id": bran, "path": ["state", "resources"],
+                   "value": [{"spec_id": "forward", "amount": 1}]})
+    await t.a.act("run_scene_action", scene_id=t.village, action_key="perform_move")
+    action = (await eventually(lambda: active(t.a), what="форма хода"))[0]["id"]
+    now = lambda seat=t.m: seat.one("action", action)["workflow"]  # noqa: E731
+    stage = lambda key: eventually(lambda: now()["stageData"]["wizard"]["currentKey"] == key, what=key)  # noqa: E731
+
+    await t.a.act("submit_action_step", action_id=action, input={
+        "_stageKey": "perform_move.declare", "move_ids": ["go_aggro"], "stat_id": "str", "consume_bonus_ids": ["resources:0"]})
+    await stage("perform_move.aid")
+    await t.a.act("submit_action_step", action_id=action, input={"_stageKey": "perform_move.aid", "request_aid": False})
+    await stage("perform_move.roll")
+    await t.a.act("submit_action_step", action_id=action, input={"_stageKey": "perform_move.roll", "roll_seed": PNG})
+    await stage(CHANGES)
+    roll = now()["context"]["entry"]["roll"]
+    assert len(roll["dice"]) == 2 and roll["total"] == sum(roll["dice"]) + roll["base_modifier"] + 1, "forward вошёл в сумму"
+    assert hero(t, "Бран")["data"]["state"]["resources"] == [], "и сгорел"
+
+    def line(key: str, source: str, target: tuple[str, str], formula: str) -> dict:
+        return {"id": key, "kind": "damage", "status": "needs_roll", "label": "", "target": {"kind": target[0], "id": target[1], "name": ""},
+                "payload": {"source_kind": "character" if source == bran else "npc", "source_id": source, "damage_expr": formula}}
+
+    grant = {"id": "c", "kind": "resource_grant", "status": "draft", "label": "", "target": {"kind": "character", "id": spark, "name": ""},
+             "payload": {"spec_id": "forward", "amount": 1}}
+    lines = [line("a", bran, ("npc", wolf), "к4+1"), line("b", wolf, ("character", spark), "2"), grant]
+    await t.m.act("patch_action_step", action_id=action, input={"_stageKey": CHANGES, "lines": lines})
+    found = lambda seat, key: next((row for row in now(seat)["stageData"]["stages"][CHANGES]["lines"] if row["id"] == key), None)  # noqa: E731
+    await eventually(lambda: t.b.one("action", action) and found(t.b, "b"), what="Искре бросать урон по себе")
+    assert not found(t.a, "b"), "чужой бросок до времени не виден"
+    for seat, key in ((t.a, "a"), (t.b, "b")):
+        await seat.act("patch_action_step", action_id=action, input={"_stageKey": CHANGES, "commit_roll": {"id": key, "roll_seed": PNG}})
+    await eventually(lambda: all(found(t.m, key)["status"] == "rolled" for key in "ab"), what="бросили оба")
+    hurt = {key: found(t.m, key)["payload"]["total_final"] for key in "ab"}
+    before = t.m.one("npc", wolf)["data"]
+
+    await t.m.act("submit_action_step", action_id=action, input={"_stageKey": CHANGES})
+    await eventually(lambda: t.m.one("action", action)["status"] == "completed", what="ход закончен")
+    await eventually(lambda: t.b.one("player_character", spark)["data"]["hp"] == 20 - hurt["b"], what="рана Искры у неё самой")
+    assert t.m.one("npc", wolf)["data"]["hp_current"] == max(0, before["hp"] - hurt["a"])
+    given = t.m.one("player_character", spark)["data"]["state"]["resources"]
+    assert [(r["spec_id"], r["amount"], bool(r["id"])) for r in given] == [("forward", 1, True)]
+    assert "base64" not in str(now()), "рисунок в ходе не хранится"
+
+
+async def test_master_hands_out_damage(village):
+    t, bran = village, village.hero("Бран")
+    await t.m.act("run_scene_action", scene_id=t.village, action_key="issue_changes")
+    action = (await eventually(lambda: active(t.m), what="заявки"))[0]["id"]
+    line = {"id": "a", "kind": "damage", "status": "needs_roll", "label": "", "target": {"kind": "character", "id": bran, "name": ""},
+            "payload": {"source_kind": "world", "source_id": "", "damage_expr": "к6", "ignore_armor": True}}
+    await t.m.act("submit_action_step", action_id=action, input={"_stageKey": CHANGES, "lines": [line]})
+    await eventually(lambda: "Сначала бросок" in str(t.m.one("action", action)["issues"]), what="без броска не закончить")
+    await t.m.act("patch_action_step", action_id=action, input={"_stageKey": CHANGES, "lines": [line]})
+    await eventually(lambda: t.a.one("action", action), what="бросок у игрока")
+    await t.a.act("patch_action_step", action_id=action, input={"_stageKey": CHANGES, "commit_roll": {"id": "a", "roll_seed": PNG}})
+    await t.m.act("submit_action_step", action_id=action, input={"_stageKey": CHANGES})
+    await eventually(lambda: hero(t, "Бран")["data"]["hp"] < 20, what="урон прошёл")

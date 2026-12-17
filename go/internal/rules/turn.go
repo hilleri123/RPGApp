@@ -25,6 +25,8 @@ type Action interface {
 	Submit(*Turn) error
 	// Patch сохраняет черновик: стадия хода не меняется.
 	Patch(*Turn) error
+	// Offer — кнопка хода в сцене. false — сейчас он недоступен никому.
+	Offer(*Scene) (Offer, bool)
 	// Visible — кому показать ход в нынешнем состоянии. Пусто — всем за столом.
 	Visible(*Turn) []string
 }
@@ -315,7 +317,7 @@ func fillEmpty(v reflect.Value) {
 		v.Set(out)
 	case reflect.Struct:
 		for i := range v.NumField() {
-			if v.Type().Field(i).IsExported() {
+			if f := v.Type().Field(i); f.IsExported() || f.Anonymous {
 				fillEmpty(v.Field(i))
 			}
 		}

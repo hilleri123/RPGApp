@@ -1,4 +1,3 @@
-// Package dungeonworld — правила Dungeon World.
 package dungeonworld
 
 import "rpg/internal/rules"

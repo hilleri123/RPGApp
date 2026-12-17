@@ -34,14 +34,6 @@ def test_mixed_dice_keep_each_die_size():
     assert len(plain.dice) == 2
 
 
-def test_appetite_consequence_when_d6_is_higher():
-    from plugins.pbta.dungeon_world.base.backend.debilities import appetite_consequence
-
-    assert appetite_consequence(6, 5) is True
-    assert appetite_consequence(3, 3) is False
-    assert appetite_consequence(2, 8) is False
-
-
 def test_roll_from_seed_with_modifiers():
     spec = RollSpec(
         expression="2d6",

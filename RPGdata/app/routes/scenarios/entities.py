@@ -14,7 +14,6 @@ from app.infrastructure.database import get_async_session as get_db
 from app.auth import require_master
 from app.auth.permissions import PERM_EDIT_PARTIAL, PERM_READ
 from app import models
-from app.plugins.resolver import get_factory_for_scenario
 from app.scheme.universal_entity import UniversalUpsertPayload, UniversalResult
 from app.routes._helpers import require_scenario_by_id, validate_entity_data  # твоя функция, она уже умеет validate/enrich
 from app.services.character_membership import ORIGIN_NATIVE, first_scenario_id, link_character, scope_clause

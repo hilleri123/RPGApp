@@ -11,6 +11,7 @@ from app.infrastructure.database import AsyncSessionLocal
 from app.models.inventory import Inventory, InventoryItem, InventoryParticipant
 from app.models.roll_gesture import RollGesture
 from app.scheme.session.ws_messages import hide_private_fields
+from app.services.damage_roll_visibility import hide_unrolled_damage
 from app.services.roll_persist import seed_image_url
 from app.services.visibility_service import character_ids_for_user, load_visible_keys
 
@@ -211,6 +212,8 @@ async def project_objects(session_id: UUID, user, pairs: list[tuple[str, UUID]])
         )
         if body is None:
             continue
+        if object_type == "action" and not is_master:
+            hide_unrolled_damage(body, user.id)
         out.append({"object_type": object_type, "object_id": str(object_id), "body": body})
     return out
 

@@ -86,31 +86,7 @@ async def test_private_messages_to_master_and_players():
     assert await gr.recipients(_Db(["p1", None], [222, 111, 111]), gs) == {"telegram_ids": [111, 222]}
 
 
-# ── Плагин DW ───────────────────────────────────────────────────────────────
-
-
-def test_dw_move_shows_roll_outcome_text_and_damage():
-    from plugins.pbta.dungeon_world.base.backend.plugin import RulesFactory
-
-    factory = RulesFactory()
-    action = {
-        "actionKey": "perform_move",
-        "workflow": {"stageData": {
-            "moves": [{"id": "hack_and_slash", "title": "Руби и кромсай", "effect_10_plus": "На 10+: урон и уход.", "effect": "общий"}],
-            "stages": {
-                "perform_move.declare": {"move_id": "hack_and_slash", "move_ids": ["hack_and_slash"]},
-                "perform_move.roll": {"dice": [5, 6], "total": 13, "outcome": "hit_10_plus", "expression": "2d6", "roll_seed": "s1"},
-                "perform_move.change_manifest": {"lines": [
-                    {"label": "Жук: Урон d8 → [//npc:11111111-1111-1111-1111-111111111111]", "payload": {}},
-                    {"label": "Жук: Урон d8 → [//npc:11111111-1111-1111-1111-111111111111]", "payload": {"dice": [6], "total_raw": 6}},
-                ]},
-            },
-        }},
-    }
-    described = factory.report_action(action, {"11111111-1111-1111-1111-111111111111": "Орк"})
-    assert described["title"] == "Руби и кромсай"
-    assert described["lines"] == ["2d6: 5 + 6 = 13 — 10+, полный успех", "На 10+: урон и уход.", "Жук: Урон d8 → Орк: 6 = 6"]
-    assert described["roll_seeds"] == ["s1"]
+# ── Общие ходы ──────────────────────────────────────────────────────────────
 
 
 def test_grant_xp_resolves_links():

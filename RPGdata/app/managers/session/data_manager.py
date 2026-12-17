@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app.services.character_membership import in_scenario
 from app.infrastructure.redis_service import redis_client
 from app.infrastructure.database import AsyncSessionLocal
-from app.plugins.registry_singleton import registry
+from app.rules import systems
 from app.logger import logger
 from app import scheme, models
 from app.scheme.session.runtime import SessionRuntimeState
@@ -62,12 +62,6 @@ class SessionDataManager:
     def _m_path(self, field: str) -> Path:
         assert field in _RUNTIME_FIELDS, f"Поле {field} отсутствует в SessionRuntimeState"
         return Path(f".{field}")
-
-    def _get_rules_factory(self, runtime: SessionRuntimeState):
-        plugin = registry.get(runtime.rule_id_str)
-        if not plugin:
-            raise RuntimeError(f"rules plugin not found: {runtime.rule_id_str}")
-        return plugin.get_factory()
 
     async def session_exists(self) -> bool:
         return await redis_client.exists(self._session_key()) == 1
@@ -412,13 +406,8 @@ class SessionDataManager:
 
     async def validate_data(self, entity: str, data: dict[str, Any], tags: list[str], context: dict[str, Any]):
         runtime = await self.get_runtime()
-        plugin = registry.get(runtime.rule_id_str)
-        factory = plugin.get_factory()
-        payload = {
-            "data": data,
-            "tags": tags
-        }
-        res = factory.handle(kind="validate", entity=entity, payload=payload, context=context)
-        res = ValidateResult.model_validate(res)
-
+        res = ValidateResult.model_validate(
+            await systems.card(runtime.rule_id_str, "validate", entity, {"data": data, "tags": tags}, context))
+        if res.result is None:  # не разобрать: через силу сохраняется то, что прислали
+            return res.ok, res.issues, data, tags
         return res.ok, res.issues, res.result.data, res.result.tags

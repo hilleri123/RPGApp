@@ -19,6 +19,7 @@ from app.auth.permissions import PERM_READ, get_scenario_permission, has_at_leas
 from app.infrastructure import s3_service
 from app.infrastructure.database import get_async_session as get_db
 from app.managers.session.locks import SessionLockTimeout
+from app.rules.client import RulesUnavailable
 from app.services import scenario_objects as objects
 from app.services import todo_links
 from app.services.api_tokens import Caller, resolve
@@ -68,6 +69,11 @@ api = FastAPI(title="НРИ: API мастера", version="1", description=GUIDE
 @api.exception_handler(SessionLockTimeout)
 async def _table_is_busy(_request, _exc) -> JSONResponse:
     return JSONResponse({"detail": "За столом сейчас много действий. Повторите через пару секунд."}, status_code=503)
+
+
+@api.exception_handler(RulesUnavailable)
+async def _rules_are_down(_request, exc) -> JSONResponse:
+    return JSONResponse({"detail": exc.detail}, status_code=503)
 
 
 KindName = Literal["locations", "npcs", "items", "characters", "notes", "expositions"]
@@ -205,11 +211,9 @@ async def schema(
     out: dict[str, Any] = {"kind": kind, "rules": row.rule_id_str, "fields": sorted(spec.writable),
                            "images": list(spec.images), "data": None, "data_example": None}
     if spec.rule_entity:
-        from app.routes.rules.schema_helpers import factory_handle
+        from app.routes.rules.schema_helpers import checked_rule, rule_card
 
-        where = {"db": db, "scenario_id": scenario_id, "template_set_id": None, "rule_id_str": None,
-                 "entity": spec.rule_entity, "context": {}}
-        shape = await factory_handle(kind="schema", **where)
+        shape = await rule_card(checked_rule(row.rule_id_str), "schema", spec.rule_entity)
         out["data"] = await enrich_editor_schema_with_name_packs(db, shape, scenario_id=scenario_id)
         filled = (await db.execute(
             select(spec.model).where(objects.scope_clause(spec.model, scenario_id), spec.model.data.isnot(None)).limit(20)

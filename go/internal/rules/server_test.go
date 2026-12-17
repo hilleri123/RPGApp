@@ -79,7 +79,7 @@ func (broken) Key() string             { return "broken" }
 func (broken) Start(*rules.Turn) error { panic("ой") }
 
 func TestBadRequests(t *testing.T) {
-	b := rules.NewBook(broken{})
+	b := rules.NewBook([]rules.Action{broken{}})
 	for name, c := range map[string]struct {
 		body any
 		code int

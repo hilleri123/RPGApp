@@ -13,6 +13,7 @@ from app.infrastructure.settings import settings
 from app.routes import routers
 from app.infrastructure.redis_service import redis_listener
 from app.managers.session.locks import SessionLockTimeout
+from app.rules.client import RulesUnavailable
 from app.services.card_version import StaleCard
 from app.logger import LOG_CONFIG
 
@@ -58,6 +59,11 @@ app = FastAPI(
 async def _table_is_busy(_request, _exc):
     """Очередь стола не дошла за отведённое время: ничего не записано, можно повторить."""
     return JSONResponse({"detail": "За столом сейчас много действий. Повторите через пару секунд."}, status_code=503)
+
+
+@app.exception_handler(RulesUnavailable)
+async def _rules_are_down(_request, exc):
+    return JSONResponse({"detail": exc.detail}, status_code=503)
 
 
 @app.exception_handler(StaleCard)

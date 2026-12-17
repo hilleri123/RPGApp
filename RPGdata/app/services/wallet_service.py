@@ -45,7 +45,7 @@ def merge_currencies(plugin_rows: list[dict], scenario_rows: list[dict] | None) 
 
 
 async def currencies_for_scenario(db: AsyncSession, scenario_id: UUID | None) -> list[dict]:
-    from app.plugins.resolver import get_factory_from_db
+    from app.rules import systems
 
     plugin_rows: list[dict] = []
     scenario_rows: list[dict] = []
@@ -53,9 +53,7 @@ async def currencies_for_scenario(db: AsyncSession, scenario_id: UUID | None) ->
         scenario = await db.get(models.Scenario, scenario_id)
         scenario_rows = list(((scenario.data or {}) if scenario else {}).get("currencies") or [])
         try:
-            factory = await get_factory_from_db(db, scenario_id, None)
-            cfg = factory.handle(kind="config", entity="wallet", payload={}, context={}) if factory else {}
-            plugin_rows = list((cfg or {}).get("currencies") or [])
+            plugin_rows = list((await systems.card(scenario.rule_id_str, "schema", "wallet")).get("currencies") or [])
         except Exception:
             plugin_rows = []
     if not plugin_rows:

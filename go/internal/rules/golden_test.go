@@ -13,7 +13,7 @@ import (
 )
 
 func book() *rules.Book {
-	return rules.NewBook(common.FreeRoll{}).System("dungeon_world", dungeonworld.Actions()...)
+	return rules.NewBook([]rules.Action{common.FreeRoll{}}, dungeonworld.System())
 }
 
 // Ответы прежних правил на Python сняты до удаления их кода. Новые обязаны ответить так же.

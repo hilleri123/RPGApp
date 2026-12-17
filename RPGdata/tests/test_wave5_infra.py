@@ -30,8 +30,7 @@ def _repo_root() -> pathlib.Path:
 
 
 def test_first_load_does_not_purge_imported_modules():
-    """`plugins.pbta.base.backend.types` — общая библиотека производных
-    плагинов. Её пересоздание оставляет всем, кто уже импортировал типы,
+    """Типы базового плагина — общая библиотека производных плагинов. Её пересоздание оставляет всем, кто уже импортировал типы,
     устаревшие классы, и isinstance через границу плагина молча ломается."""
     loader = _module("app.plugins.dir_loader")
 
@@ -46,45 +45,6 @@ def test_reload_still_purges():
     src = inspect.getsource(loader.DirPluginRegistry.reload)
 
     assert "purge=True" in src
-
-
-def test_move_grants_survive_class_identity_mismatch():
-    """Раньше ход с нераспознанным классом молча выдавал ноль ресурсов."""
-    from plugins.pbta.dungeon_world.base.backend.workflows.perform_move.helpers import (
-        iter_move_grants,
-    )
-
-    class _AlienGrant:
-        """Двойник MoveGrantResource из другой копии модуля типов."""
-
-        def model_dump(self):
-            return {
-                "spec_id": "forward",
-                "amount": 1,
-                "on_tier": ["10_plus"],
-                "target": "self",
-            }
-
-    class _Move:
-        id = "probe_move"
-        grant_resources = [_AlienGrant()]
-
-    grants = iter_move_grants(_Move())
-    assert len(grants) == 1
-    assert grants[0].spec_id == "forward"
-
-
-def test_move_grants_forward_after_plugin_load():
-    """Награда хода читается и после загрузки всех плагинов (раньше зависело от порядка)."""
-    from plugins.pbta.dungeon_world.base.backend.codex import FullCodex
-    from plugins.pbta.dungeon_world.base.backend.workflows.perform_move.helpers import (
-        iter_move_grants,
-    )
-
-    move = FullCodex().playbooks.moves_map()["paladin_i_am_the_law"]
-    grants = iter_move_grants(move)
-
-    assert [g.spec_id for g in grants] == ["forward"]
 
 
 # --- INF-03: healthcheck --------------------------------------------------

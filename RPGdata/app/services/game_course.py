@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -248,14 +249,15 @@ async def _wallet_of(db: AsyncSession, character_id: UUID, currencies: list[dict
 
 
 async def collect(db: AsyncSession, gs: models.GameSession) -> Course:
-    from app.plugins.resolver import get_factory_from_db
+    from app.plugins.resolver import rule_of
+    from app.rules import systems
     from app.services.wallet_service import currencies_for_scenario
 
-    factory = None
+    rule = None
     try:
-        factory = await get_factory_from_db(db, gs.scenario_id, None)
-    except Exception:
-        logger.exception("game course: no plugin for session %s", gs.id)
+        rule = await rule_of(db, scenario_id=gs.scenario_id)
+    except HTTPException:
+        logger.exception("game course: no rules for session %s", gs.id)
     heroes, names = await _names_of_session(db, gs)
 
     master = await db.get(models.User, gs.master_id) if gs.master_id else None
@@ -296,18 +298,20 @@ async def collect(db: AsyncSession, gs: models.GameSession) -> Course:
             if at:
                 roll_time[str(body["seed"])] = at
 
-    actions: list[tuple[datetime, str, str, dict]] = []
-    for row in (await db.execute(
+    snapshots = [player.finished_with_character_data or player.character_snapshot or {} for player in players]
+    played = [row for row in (await db.execute(
         select(models.SessionActionRow).where(models.SessionActionRow.session_id == gs.id)
-    )).scalars().all():
-        body = row.body if isinstance(row.body, dict) else {}
-        if body.get("status") != "completed" or factory is None:
-            continue
-        try:
-            described = factory.report_action(body, names)
-        except Exception:
-            logger.exception("game course: plugin could not describe action %s", body.get("id"))
-            described = None
+    )).scalars().all() if isinstance(row.body, dict) and row.body.get("status") == "completed"]
+    told_actions: list[dict | None] = [None] * len(played)
+    told_characters: list[list[tuple[str, str]]] = [[] for _ in snapshots]
+    if rule:
+        # Молчание сервиса правил не глотаем: transcript получит 503 и придёт за ходом игры ещё раз.
+        told_actions, told_characters = await systems.report(
+            rule, actions=[row.body for row in played], characters=snapshots, names=names)
+
+    actions: list[tuple[datetime, str, str, dict]] = []
+    for row, described in zip(played, told_actions):
+        body = row.body
         if not described:
             continue
         seeds = [s for s in described.get("roll_seeds") or [] if s in roll_time]
@@ -342,20 +346,14 @@ async def collect(db: AsyncSession, gs: models.GameSession) -> Course:
         logger.exception("game course: currencies")
     characters: list[CharacterCard] = []
     for index, player in enumerate(players):
-        snapshot = player.finished_with_character_data or player.character_snapshot or {}
+        snapshot = snapshots[index]
         if not snapshot.get("name"):
             continue
-        rows: list[tuple[str, str]] = []
-        if factory is not None:
-            try:
-                rows = [(str(label), str(value)) for label, value in factory.report_character(snapshot)]
-            except Exception:
-                logger.exception("game course: plugin could not describe character")
         card = CharacterCard(
             name=str(snapshot["name"]),
             player=next((p.name for p in people[1:] if p.character == snapshot["name"]), ""),
             color=color_hex(player.color, PALETTE[index % len(PALETTE)]),
-            rows=rows,
+            rows=told_characters[index],
         )
         if player.character_id:
             card.containers = await _containers_of(db, player.character_id)

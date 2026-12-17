@@ -13,7 +13,8 @@ from .scene_manager import SessionSceneManager
 from app.infrastructure.database import AsyncSessionLocal
 from app.models.session_object import SessionActionRow
 from app.plugins.registry_singleton import registry
-from app.rules.client import RulesUnavailable, is_moved, rules
+from app.rules.client import RulesUnavailable, rules
+from app.rules.systems import is_moved
 from app.rules.operations import OperationError, Operations
 from app.services.action_events import (
     broadcast_to_log,
@@ -155,29 +156,21 @@ class SessionActionManager(SessionSceneManager):
     async def _get_state(self) -> scheme.GameSessionInner:
         return await self.get_inner()
 
-    def _get_factory(self, inner: scheme.GameSessionInner):
-        rule_id = getattr(inner, "rule_id_str", None)
-        if not rule_id:
-            raise RuntimeError("rule_id_str is not set on session inner")
-        plugin = registry.get(rule_id)
-        if not plugin:
-            raise RuntimeError(f"rules plugin not found: {rule_id}")
-        return plugin.get_factory()
-
     async def _rules_turn(
         self, inner: scheme.GameSessionInner, kind: str, payload: ActionContext, seen_by: Iterable[UUID] = (),
     ) -> dict[str, Any]:
         """Шаг хода: у сервиса правил, а ещё не перенесённый — у плагина."""
         body = payload.model_dump(mode="json")
         if not is_moved(inner.rule_id_str, payload.actionKey):
-            return self._get_factory(inner).handle(kind=f"workflow.{kind}", entity="action", payload=body, context={})
+            factory = registry.get(inner.rule_id_str).get_factory()
+            return factory.handle(kind=f"workflow.{kind}", entity="action", payload=body, context={})
         try:
             return await rules.turn(inner.rule_id_str, kind, body)
-        except RulesUnavailable:
+        except RulesUnavailable as exc:
             # Ход остаётся, каким был: экран покажет причину, шаг можно повторить.
             return {
                 "ok": False,
-                "issues": [{"path": "", "level": "error", "message": "Правила сейчас не отвечают, попробуйте ещё раз"}],
+                "issues": [{"path": "", "level": "error", "message": exc.detail}],
                 "workflow": body.get("workflow") or {"actionKey": payload.actionKey, "stageKey": ""},
                 "participantIds": [str(user_id) for user_id in seen_by],
             }

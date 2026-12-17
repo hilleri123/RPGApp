@@ -217,6 +217,9 @@ var (
 	playbooks  = read[[]Playbook]("playbooks")
 	spells     = read[[]Spell]("spells")
 	spellBooks = read[[]SpellBook]("spell_books")
+	itemTags   = read[[]itemTag]("item_tags")
+	npcTags    = read[map[string]any]("npc_tags")
+	nameTables = read[map[string]any]("names")
 
 	moveByID     = index(moveList, func(m Move) string { return m.ID })
 	playbookByID = index(playbooks, func(p Playbook) string { return p.ID })

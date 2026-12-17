@@ -154,7 +154,7 @@ class Rules:
 
     def __init__(self) -> None:
         self.down = False
-        # Ответ вместо сервиса: получает запрос ядра, None — пропустить к сервису.
+        # Ответ на ход вместо сервиса: получает запрос ядра, None — пропустить к сервису.
         self.answer: Callable[[dict], dict | None] = lambda _request: None
         rules = self
 
@@ -164,7 +164,7 @@ class Rules:
                 if rules.down:
                     self.send_error(503)
                     return
-                own = rules.answer(json.loads(raw))
+                own = rules.answer(json.loads(raw)) if self.path == "/turn" else None
                 code, body = (200, json.dumps(own).encode()) if own is not None else self._pass(raw)
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json")

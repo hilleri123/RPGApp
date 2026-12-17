@@ -63,3 +63,26 @@ async def test_silent_rules(monkeypatch):
     monkeypatch.setattr(module, "TURN_SECONDS", 0.05)
     with pytest.raises(RulesUnavailable):
         await RulesClient(httpx.MockTransport(hang)).turn("dungeon_world", "start", {"input": None})
+
+
+async def test_remembered_answer_outlives_the_service():
+    replies = [httpx.Response(200, json={"fields": ["hp"]}), httpx.Response(502)]
+    rules, seen = client(lambda _request: replies[min(len(seen), 2) - 1])
+    first = await rules.remembered("/card", {"system": "dungeon_world", "kind": "schema", "entity": "npc"})
+    first["fields"].append("чужая правка")
+    again = await rules.remembered("/card", {"entity": "npc", "kind": "schema", "system": "dungeon_world"})
+    assert again == {"fields": ["hp"]} and len(seen) == 2
+    with pytest.raises(RulesUnavailable):
+        await rules.remembered("/card", {"system": "dungeon_world", "kind": "schema", "entity": "item"})
+
+
+async def test_buttons_do_not_wait_for_a_stuck_service():
+    broken = True
+    rules, seen = client(lambda _request: httpx.Response(502) if broken else httpx.Response(200, json={"gm": []}))
+    for _ in range(3):
+        with pytest.raises(RulesUnavailable):
+            await rules.glance("/scene", {})
+    assert len(seen) == 1, "после сбоя кнопки не переспрашивают"
+    broken = False
+    await rules.ask("/card", {})
+    assert await rules.glance("/scene", {}) == {"gm": []}, "ответил — снова спрашиваем"
