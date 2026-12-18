@@ -29,8 +29,11 @@ import redis as sync_redis
 import websockets
 
 APP_ROOT = Path(__file__).resolve().parents[2]
-TEST_DB = "rpg_test"
-REDIS_DB = 9
+# Набор можно гнать частями одновременно (run-tests.sh): у каждой своя база, Redis и порт.
+# Схемы auth-test и transcript-test общие, чистит их часть 0, и тесты transcript живут только в ней.
+PART = int(os.getenv("GAME_TESTS_PART") or 0)
+TEST_DB = f"rpg_test_{PART}" if PART else "rpg_test"
+REDIS_DB = 9 + PART
 PG_USER = os.getenv("POSTGRES_USER", "postgres")
 PG_PASSWORD = os.getenv("POSTGRES_PASSWORD") or "postgres"
 PG_HOST = "db"
@@ -41,7 +44,7 @@ AUTH_URL = f"http://{AUTH_HOST}:{AUTH_PORT}"
 # И сервис transcript-test. Он сам ходит в ядро стенда, поэтому порт стенда известен заранее.
 TRANSCRIPT_HOST, TRANSCRIPT_PORT, TRANSCRIPT_SCHEMA = "transcript-test", 8094, "transcript_test"
 TRANSCRIPT_URL = f"http://{TRANSCRIPT_HOST}:{TRANSCRIPT_PORT}"
-CORE_PORT = 6699
+CORE_PORT = 6699 - PART
 # Правила — настоящий сервис rules, но через посредника: тест может его «уронить» или ответить за него.
 RULES_HOST, RULES_PORT = "rules", 8095
 
@@ -61,13 +64,15 @@ def services_available() -> bool:
 
 
 async def _recreate_database() -> None:
-    assert TEST_DB == "rpg_test", "стенд работает только с базой rpg_test"
+    assert TEST_DB.startswith("rpg_test"), "стенд работает только со своими базами"
     conn = await asyncpg.connect(pg_dsn("postgres"))
     try:
         await conn.execute(f'DROP DATABASE IF EXISTS "{TEST_DB}" WITH (FORCE)')
         await conn.execute(f'CREATE DATABASE "{TEST_DB}"')
     finally:
         await conn.close()
+    if PART:
+        return
     conn = await asyncpg.connect(pg_dsn(os.getenv("POSTGRES_DB") or "rpg_sessions"))
     try:
         await conn.execute(f"TRUNCATE {AUTH_SCHEMA}.account, {AUTH_SCHEMA}.login_link CASCADE")

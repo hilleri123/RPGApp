@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from uuid import UUID
+from weakref import WeakValueDictionary
 
 from fastapi import WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
@@ -94,27 +95,16 @@ class ConnectionManager:
         return any(_is_connected(ws) for ws in bucket)
 
 
-    def is_empty(self) -> bool:
-        return not self.active_connections
+# Комната живёт, пока её держит хоть один обработчик сокета. Удалять её руками нельзя:
+# последний выходит, следующий в этот миг входит — и остался бы в комнате, куда ничего не шлют.
+_rooms: WeakValueDictionary[str, ConnectionManager] = WeakValueDictionary()
 
 
-class MasterConnectionManager:
-    def __init__(self):
-        self.managers = {}
-
-    def __getitem__(self, tag: str) -> ConnectionManager:
-        if tag not in self.managers:
-            self.managers[tag] = ConnectionManager()
-        return self.managers[tag]
-
-    def release(self, tag: str) -> None:
-        """Забыть комнату, в которой не осталось сокетов."""
-        bucket = self.managers.get(tag)
-        if bucket is not None and bucket.is_empty():
-            self.managers.pop(tag, None)
-
-
-manager = MasterConnectionManager()
+def _room(tag: str) -> ConnectionManager:
+    room = _rooms.get(tag)
+    if room is None:
+        room = _rooms[tag] = ConnectionManager()
+    return room
 
 
 # Сокеты держим по комнате, а не по пользователю целиком: у одного человека
@@ -129,17 +119,9 @@ def _room_key(raw) -> str:
         return text.lower()
 
 
-def lobby_tag(lobby_id) -> str:
-    return f"lobby:{_room_key(lobby_id)}"
-
-
-def session_tag(session_id) -> str:
-    return f"session:{_room_key(session_id)}"
-
-
 def lobby_sockets(lobby_id) -> ConnectionManager:
-    return manager[lobby_tag(lobby_id)]
+    return _room(f"lobby:{_room_key(lobby_id)}")
 
 
 def session_sockets(session_id) -> ConnectionManager:
-    return manager[session_tag(session_id)]
+    return _room(f"session:{_room_key(session_id)}")

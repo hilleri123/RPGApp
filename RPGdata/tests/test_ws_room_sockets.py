@@ -8,13 +8,7 @@ import pytest
 from starlette.websockets import WebSocketState
 
 import app.main  # noqa: F401  (resolves circular imports)
-from app.managers.connection_manager import (
-    lobby_sockets,
-    lobby_tag,
-    manager,
-    session_sockets,
-    session_tag,
-)
+from app.managers.connection_manager import lobby_sockets, session_sockets
 from app.services.change_scheduler import ChangeScheduler
 
 
@@ -34,32 +28,36 @@ class _FakeSocket:
 @pytest.mark.asyncio
 async def test_lobby_broadcast_stays_in_its_lobby():
     user = uuid.uuid4()
-    lobby_a, lobby_b = str(uuid.uuid4()), str(uuid.uuid4())
+    room_a, room_b = lobby_sockets(uuid.uuid4()), lobby_sockets(uuid.uuid4())
     ws_a, ws_b = _FakeSocket(), _FakeSocket()
-    await lobby_sockets(lobby_a).connect(user, ws_a)
-    await lobby_sockets(lobby_b).connect(user, ws_b)
-    try:
-        await lobby_sockets(lobby_a).send_json(user, {"msg_type": "lobby_closed"})
-        assert ws_a.sent == [{"msg_type": "lobby_closed"}]
-        assert ws_b.sent == []
-    finally:
-        await lobby_sockets(lobby_a).disconnect(user, ws_a)
-        await lobby_sockets(lobby_b).disconnect(user, ws_b)
-        manager.release(lobby_tag(lobby_a))
-        manager.release(lobby_tag(lobby_b))
+    await room_a.connect(user, ws_a)
+    await room_b.connect(user, ws_b)
+    await room_a.send_json(user, {"msg_type": "lobby_closed"})
+    assert ws_a.sent == [{"msg_type": "lobby_closed"}]
+    assert ws_b.sent == []
 
 
 @pytest.mark.asyncio
-async def test_session_room_key_ignores_id_spelling_and_releases():
-    sid = uuid.uuid4()
-    user = uuid.uuid4()
-    ws = _FakeSocket()
-    await session_sockets(str(sid).upper()).connect(user, ws)
+async def test_session_room_ignores_id_spelling():
+    sid, user = uuid.uuid4(), uuid.uuid4()
+    room = session_sockets(str(sid).upper())
+    await room.connect(user, _FakeSocket())
     assert session_sockets(sid).is_online(user)
 
-    await session_sockets(sid).disconnect(user, ws)
-    manager.release(session_tag(sid))
-    assert session_tag(sid) not in manager.managers
+
+@pytest.mark.asyncio
+async def test_newcomer_hears_everyone_after_the_last_one_left():
+    sid, ws = uuid.uuid4(), _FakeSocket()
+    leaving, coming = session_sockets(sid), session_sockets(sid)
+    gone, user = uuid.uuid4(), uuid.uuid4()
+    old = _FakeSocket()
+    await leaving.connect(gone, old)
+    # Обработчик новичка уже взял комнату, но ещё проверяет вход, а последний как раз выходит.
+    await leaving.disconnect(gone, old)
+    del leaving
+    await coming.connect(user, ws)
+    await session_sockets(sid).send_json(user, {"msg_type": "session_update"})
+    assert ws.sent == [{"msg_type": "session_update"}]
 
 
 def test_second_tab_keeps_earlier_cursor():

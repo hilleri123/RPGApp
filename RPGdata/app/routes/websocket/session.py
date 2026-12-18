@@ -4,8 +4,8 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, get_current_user_ws
-from app.managers import observer_channels, ChannelKey, session_manager, master_connection_manager
-from app.managers.connection_manager import is_websocket_gone, session_sockets, session_tag
+from app.managers import observer_channels, ChannelKey, session_manager
+from app.managers.connection_manager import is_websocket_gone, session_sockets
 from app.managers.session import JOURNAL_FIELDS, expand_dependent_fields
 from app.managers.session.locks import SessionLockTimeout
 from app.infrastructure.database import AsyncSessionLocal
@@ -672,7 +672,6 @@ async def websocket_endpoint(
             # основное окно): снимаем её только вместе с последним сокетом.
             if not connection_manager.is_online(current_user.id):
                 scheduler.unwatch(session_id, current_user.id)
-        master_connection_manager.release(session_tag(session_id))
 
 
 @router.get("/{session_id}/objects")

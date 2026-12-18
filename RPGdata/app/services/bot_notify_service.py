@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Iterable
+from typing import Coroutine, Iterable
 from uuid import UUID
 
 from sqlalchemy import select
@@ -13,6 +13,21 @@ from app import models
 from app.infrastructure.database import get_async_session as get_db
 
 logger = logging.getLogger(__name__)
+
+_sending: set[asyncio.Task] = set()
+
+
+def _in_background(notice: Coroutine) -> None:
+    """Отправить, никого не задерживая. На задачу нужна ссылка, иначе её убьёт сборщик мусора."""
+    task = asyncio.create_task(notice)
+    _sending.add(task)
+    task.add_done_callback(_done)
+
+
+def _done(task: asyncio.Task) -> None:
+    _sending.discard(task)
+    if not task.cancelled() and task.exception():
+        logger.error("уведомление бота не ушло", exc_info=task.exception())
 
 
 async def _telegram_ids(user_ids: Iterable[UUID]) -> list[int]:
@@ -96,9 +111,7 @@ async def notify_session_started(
 
 
 def schedule_session_started(**kwargs) -> None:
-    """Run notify in the background so session start latency is unaffected."""
-    task = asyncio.create_task(notify_session_started(**kwargs))
-    task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
+    _in_background(notify_session_started(**kwargs))
 
 
 def build_lobby_invited_event(
@@ -145,8 +158,7 @@ async def notify_lobby_invited(
 
 
 def schedule_lobby_invited(**kwargs) -> None:
-    task = asyncio.create_task(notify_lobby_invited(**kwargs))
-    task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
+    _in_background(notify_lobby_invited(**kwargs))
 
 
 def build_lobby_created_event(
@@ -182,8 +194,7 @@ async def notify_lobby_created(
 
 
 def schedule_lobby_created(**kwargs) -> None:
-    task = asyncio.create_task(notify_lobby_created(**kwargs))
-    task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
+    _in_background(notify_lobby_created(**kwargs))
 
 
 def build_application_requested_event(
@@ -230,5 +241,4 @@ async def notify_application_requested(
 
 
 def schedule_application_requested(**kwargs) -> None:
-    task = asyncio.create_task(notify_application_requested(**kwargs))
-    task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
+    _in_background(notify_application_requested(**kwargs))

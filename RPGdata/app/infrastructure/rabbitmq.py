@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -21,14 +22,19 @@ EVENTS_ROUTING_KEY = "bot.notify"
 
 _connection: AbstractRobustConnection | AbstractConnection | None = None
 _channel: AbstractChannel | None = None
+_connecting = asyncio.Lock()
 
 
 async def connect(retries: int = 10, delay_sec: float = 1.5) -> AbstractChannel:
+    # По одному: два первых сообщения сразу открыли бы два соединения, и одно потерялось бы.
+    async with _connecting:
+        return await _connect(retries, delay_sec)
+
+
+async def _connect(retries: int, delay_sec: float) -> AbstractChannel:
     global _connection, _channel
     if _channel and not _channel.is_closed:
         return _channel
-
-    import asyncio
 
     last_err: Exception | None = None
     for attempt in range(1, retries + 1):

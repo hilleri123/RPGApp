@@ -20,7 +20,7 @@ from app.logger import LOG_CONFIG
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    asyncio.create_task(redis_listener())
+    listener = asyncio.create_task(redis_listener())
 
     from app.auth.accounts import push_accounts
     from app.infrastructure import rabbitmq
@@ -39,6 +39,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         await scheduler.stop()
+        listener.cancel()
         moving.cancel()
         music.cancel()
         events.cancel()

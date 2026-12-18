@@ -421,10 +421,13 @@ function applyBodies(
     if (!body) continue;
     next[field] = upsertById(list, body);
     if (change.object_type === 'player_character') {
-      next.players = (next.players ?? []).map((player: any) => {
+      const refreshed = (player: any) => {
         const same = String(player?.character?.id ?? player?.character_id ?? '') === String(body.id);
         return same ? { ...player, character: { ...(player.character ?? {}), ...body }, character_id: body.id } : player;
-      });
+      };
+      next.players = (next.players ?? []).map(refreshed);
+      // Вкладка «Герой» берёт персонажа отсюда, а оболочка сессии приходит с ним один раз.
+      if (next.self_player) next.self_player = refreshed(next.self_player);
     }
   }
   return hydrateSessionObjects(next, role);

@@ -11,8 +11,7 @@ from fastapi import HTTPException
 from starlette.websockets import WebSocketState
 
 import app.main  # noqa: F401  (resolves circular imports)
-from app.managers import master_connection_manager
-from app.managers.connection_manager import session_sockets, session_tag
+from app.managers.connection_manager import session_sockets
 from app.routes.websocket import session as session_routes
 from app.services.change_scheduler import scheduler
 
@@ -90,7 +89,6 @@ async def test_finish_closes_player_sockets_but_not_master(monkeypatch):
         assert sockets.is_online(master)
     finally:
         await sockets.disconnect(master)
-        master_connection_manager.release(session_tag(sid))
 
 
 @pytest.mark.asyncio
@@ -98,16 +96,15 @@ async def test_drop_from_session_tells_and_closes_only_that_session():
     sid, other_sid = uuid.uuid4(), uuid.uuid4()
     user = uuid.uuid4()
     here, there = _FakeSocket(), _FakeSocket()
-    await session_sockets(sid).connect(user, here)
-    await session_sockets(other_sid).connect(user, there)
+    room, other = session_sockets(sid), session_sockets(other_sid)
+    await room.connect(user, here)
+    await other.connect(user, there)
     try:
         msg = session_routes._forbidden_message(sid, "kicked")
         await session_routes._drop_from_session(sid, user, msg)
         assert here.sent == [msg]
         assert here.client_state == WebSocketState.DISCONNECTED
         assert there.sent == []
-        assert session_sockets(other_sid).is_online(user)
+        assert other.is_online(user)
     finally:
-        await session_sockets(other_sid).disconnect(user)
-        master_connection_manager.release(session_tag(sid))
-        master_connection_manager.release(session_tag(other_sid))
+        await other.disconnect(user)
