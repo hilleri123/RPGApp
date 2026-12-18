@@ -126,13 +126,13 @@ class Table:
         self.people: list[Person] = []
         self.seats: list[Seat] = []
 
-    async def gather(self, *, extras: bool = False) -> "Table":
+    async def gather(self, *, extras: bool = False, build=build_scenario) -> "Table":
         tail = uuid.uuid4().hex[:8]
         self.gm = await Person(self.server, f"Мастер {tail}").sign_up(master=True)
         self.p1 = await Person(self.server, f"Первый {tail}").sign_up()
         self.p2 = await Person(self.server, f"Вторая {tail}").sign_up()
         self.people = [self.gm, self.p1, self.p2]
-        self.prep = await build_scenario(self.gm)
+        self.prep = await build(self.gm)
         if extras:
             await add_extras(self.gm, self.prep)
         return self

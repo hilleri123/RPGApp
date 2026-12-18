@@ -11,6 +11,10 @@ export function CompletedStage({ action, setSubmitEnabled }: any) {
     setSubmitEnabled(false);
   }, []);
 
+  if (!entry?.decision) {
+    return <div className="rounded border border-white/15 px-3 py-2 text-sm text-white/50">Закрыто без запроса</div>;
+  }
+
   return (
     <div className={`
       rounded border px-3 py-2 text-sm flex items-center gap-2

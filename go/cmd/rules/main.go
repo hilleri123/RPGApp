@@ -17,6 +17,7 @@ import (
 	"rpg/internal/rules"
 	"rpg/internal/rules/common"
 	"rpg/internal/rules/dungeonworld"
+	"rpg/internal/rules/gumshoe"
 )
 
 func main() {
@@ -25,7 +26,7 @@ func main() {
 	if addr == "" {
 		addr = ":8095"
 	}
-	book := rules.NewBook([]rules.Action{common.FreeRoll{}}, dungeonworld.System())
+	book := rules.NewBook([]rules.Action{common.FreeRoll{}}, append(gumshoe.Systems(), dungeonworld.System())...)
 	server := &http.Server{Addr: addr, Handler: book.Handler(log), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

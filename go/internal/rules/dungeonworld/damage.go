@@ -3,53 +3,17 @@ package dungeonworld
 import (
 	"cmp"
 	"fmt"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"rpg/internal/rules"
 )
 
-// damageFormula — «d8+2+2к4»: отдельно кубики, отдельно прибавка. Игроки пишут и «к», и «d».
-type damageFormula struct {
-	Dice string // как просить у ядра: 1d8+2d4
-	Flat int
-}
-
-var (
-	damageShape = regexp.MustCompile(`^[+-]?(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$`)
-	damageTerm  = regexp.MustCompile(`([+-]?)(?:(\d*)d(\d+)|(\d+))`)
-)
-
-func parseDamage(text string) (damageFormula, error) {
-	plain := strings.NewReplacer("к", "d", "К", "d", "D", "d", "−", "-", "–", "-").Replace(strings.Join(strings.Fields(text), ""))
-	bad := rules.Refuse("lines", "Не понимаю формулу «%s». Напишите, например, к8+2 или 2к6", text)
-	if !damageShape.MatchString(plain) {
-		return damageFormula{}, bad
+func parseDamage(text string) (rules.Formula, error) {
+	f, ok := rules.ParseFormula(text)
+	if !ok {
+		return f, rules.Refuse("lines", "Не понимаю формулу «%s». Напишите, например, к8+2 или 2к6", text)
 	}
-	f, dice := damageFormula{}, []string{}
-	for _, term := range damageTerm.FindAllStringSubmatch(plain, -1) {
-		minus, sides, flat := term[1] == "-", term[3], term[4]
-		if sides == "" {
-			n, err := strconv.Atoi(flat)
-			if err != nil || n > 1000 {
-				return damageFormula{}, bad
-			}
-			if minus {
-				n = -n
-			}
-			f.Flat += n
-			continue
-		}
-		count, _ := strconv.Atoi(cmp.Or(term[2], "1"))
-		faces, _ := strconv.Atoi(sides)
-		if minus || count < 1 || count > 50 || faces < 2 || faces > 1000 {
-			return damageFormula{}, bad
-		}
-		dice = append(dice, fmt.Sprintf("%dd%d", count, faces))
-	}
-	f.Dice = strings.Join(dice, "+")
 	return f, nil
 }
 

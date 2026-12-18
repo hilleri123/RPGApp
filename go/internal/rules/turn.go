@@ -197,6 +197,8 @@ func (t *Turn) Character(id string) *Object { return find(t.Scene.Characters, id
 
 func (t *Turn) NPC(id string) *Object { return find(t.Scene.NPCs, id) }
 
+func (t *Turn) Obstacle(id string) *Object { return find(t.Scene.Obstacles, id) }
+
 // PlayerOf — кто играет за персонажа. Пусто — никто.
 func (t *Turn) PlayerOf(character string) string { return t.Links.CharacterToUser[character] }
 

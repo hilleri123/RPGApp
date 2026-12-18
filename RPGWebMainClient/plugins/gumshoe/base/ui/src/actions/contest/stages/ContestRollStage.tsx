@@ -41,14 +41,10 @@ export function ContestRollStage({ user_id, action, value, patch, onSubmit, setS
 
   // ── Определяем свою сторону (как в SpendStage) ────────────────────────────
   const mySideKey: 'a' | 'b' | null = useMemo(() => {
-    if (!isGm) {
-      if (sideA?.userId && String(sideA.userId) === String(user_id) && sideA?.roll_total == null) return 'a';
-      if (sideB?.userId && String(sideB.userId) === String(user_id) && sideB?.roll_total == null) return 'b';
-      return null;
-    }
-    if (sideA?.roll_total == null && (sideA?.npcId || (!sideA?.characterId && !sideA?.npcId))) return 'a';
-    if (sideB?.roll_total == null && (sideB?.npcId || (!sideB?.characterId && !sideB?.npcId))) return 'b';
-    return null;
+    // Сторона без игрока — NPC, никто или ничей персонаж — за мастером.
+    const mine = (side: any) =>
+      side?.roll_total == null && (side?.userId ? String(side.userId) === String(user_id) : isGm);
+    return mine(sideA) ? 'a' : mine(sideB) ? 'b' : null;
   }, [isGm, sideA, sideB, user_id]);
 
   const [seed, setSeed] = useState<string | null>(null);

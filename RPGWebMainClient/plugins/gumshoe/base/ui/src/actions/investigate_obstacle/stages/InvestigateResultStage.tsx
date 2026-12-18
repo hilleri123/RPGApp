@@ -10,11 +10,12 @@ export function InvestigateResultStage({ user_id, action, onSubmit, setSubmitEna
   const ctx       = wf?.context ?? {};
   const entry     = ctx?.entry ?? {};
   const obstacle  = ctx?.obstacle ?? {};
-  const isDone    = wf?.stageKey === 'done';
+  const isDone    = wf?.stageKey === 'completed';
 
   const spendRecords: any[] = entry?.spend_records ?? [];
   const confirmed = spendRecords.filter((r: any) => r.confirmed);
 
+  const skillTitle = (id: string) => obstacle?.skill_titles?.[id] ?? id;
   const isGm = asStr(action?.participants?.gmUserId) === asStr(user_id);
 
   // GM должен нажать Submit чтобы закрыть и применить sessionPatch
@@ -53,7 +54,7 @@ export function InvestigateResultStage({ user_id, action, onSubmit, setSubmitEna
               <div className="font-semibold text-green-200">{r.clue_spend_name}</div>
               {r.info && <div className="text-white/70 mt-0.5">{r.info}</div>}
               <div className="text-xs text-white/40 mt-0.5">
-                {r.skill_name} · {r.cost} pts
+                {skillTitle(r.skill_name)} · {r.cost} pts
               </div>
             </div>
           ))}
@@ -70,7 +71,7 @@ export function InvestigateResultStage({ user_id, action, onSubmit, setSubmitEna
           </div>
           {Object.entries(spentBySkill).map(([skill, pts]) => (
             <div key={skill} className="flex justify-between">
-              <span className="text-white/70">{skill}</span>
+              <span className="text-white/70">{skillTitle(skill)}</span>
               <span className="text-red-300 font-semibold tabular-nums">−{pts} pts</span>
             </div>
           ))}

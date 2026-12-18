@@ -16,9 +16,7 @@ export function GmConfirmStage({ user_id, action, value, patch, onSubmit, setSub
 
   // последний pending-запрос (confirmed=false)
   const pending = [...spendRecords].reverse().find((r: any) => !r.confirmed);
-
-  // находим определение ClueSpend в снимке obstacle, чтобы показать info
-  const spendDef = (obstacle?.spends ?? []).find((s: any) => s.name === pending?.clue_spend_name);
+  const skillTitle = (id: string) => obstacle?.skill_titles?.[id] ?? id;
 
   useEffect(() => {
     setSubmitEnabled(false); // GM жмёт руками
@@ -42,12 +40,12 @@ export function GmConfirmStage({ user_id, action, value, patch, onSubmit, setSub
               Улика: <span className="font-semibold text-yellow-200">{pending.clue_spend_name}</span>
             </div>
             <div className="text-white/60">
-              Навык: <span className="text-white/80">{pending.skill_name}</span>
+              Навык: <span className="text-white/80">{skillTitle(pending.skill_name)}</span>
               {' '}· Стоимость: <span className="text-white/80">{pending.cost} pts</span>
             </div>
-            {spendDef?.info && (
+            {pending.info && (
               <div className="text-xs text-white/40 italic mt-1">
-                Игрок получит: «{spendDef.info}»
+                Игрок получит: «{pending.info}»
               </div>
             )}
           </div>
@@ -60,7 +58,7 @@ export function GmConfirmStage({ user_id, action, value, patch, onSubmit, setSub
                 .filter((r: any) => r.confirmed)
                 .map((r: any, i: number) => (
                   <div key={i}>
-                    ✓ {r.clue_spend_name} ({r.skill_name}, {r.cost} pts)
+                    ✓ {r.clue_spend_name} ({skillTitle(r.skill_name)}, {r.cost} pts)
                   </div>
                 ))}
             </div>

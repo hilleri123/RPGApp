@@ -3,7 +3,7 @@
 import React, { useEffect } from 'react';
 import { CheckCircle, XCircle, Sword, Skull } from 'lucide-react';
 import { DiceRollDisplay } from '@/plugins/common/ui';
-import { gumshoeAttackInterpreter } from './AttackRollStage';
+import { attackInterpreter, targetName, weaponName } from './AttackRollStage';
 import { damageInterpreter } from './AttackDamageStage';
 
 
@@ -54,12 +54,12 @@ export function AttackResultStage({ user_id, action, setSubmitEnabled, onSubmit 
           Атакующий: <span className="text-white/80">{asStr(entry.attackerCharacterName, '—')}</span>
         </div>
         <div>
-          Цель: <span className="text-white/80">{asStr(entry.targetNpcName, '—')}</span>
+          Цель: <span className="text-white/80">{targetName(entry)}</span>
         </div>
         <div>
           Оружие:{' '}
           <span className="text-white/80">
-            {asStr(entry.weaponName, '—')} ({entry.weaponMode || '—'})
+            {weaponName(entry)} ({entry.weaponMode || '—'})
           </span>
         </div>
       </div>
@@ -76,21 +76,7 @@ export function AttackResultStage({ user_id, action, setSubmitEnabled, onSubmit 
             dice={entry?.dice}
             total={total}
             rollLabel={`1d6 + ${pts} pts`}
-            interpreter={
-              ({ dice }) => {
-                if (!dice.length) {
-                  return { dieColors: [], outcome: null };
-                }
-                const v = dice[0];
-                const color = entry?.result_hit ? 'good' : 'bad';
-                const label = entry?.result_hit ? 'Попадание' : 'Промах';
-                const effect = entry?.result_text || '';
-                return {
-                  dieColors: [color],
-                  outcome: { label, color, effect },
-                };
-              }
-            }
+            interpreter={attackInterpreter(entry)}
             canvasSeed={entry?.canvas_seed ?? null}
             animKey={animKey}
           />

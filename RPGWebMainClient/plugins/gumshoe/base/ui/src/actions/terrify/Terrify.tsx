@@ -1,4 +1,4 @@
-// plugins/gumshoe/investigate_obstacle/InvestigateObstacleStage.tsx
+// plugins/gumshoe/terrify/Terrify.tsx
 'use client';
 import type { ActionHandlerProps } from '@/app/plugins/pluginTypes';
 import { TerrifySetupStage } from './stages/TerrifySetupStage';
@@ -8,7 +8,7 @@ import { TerrifyResultStage } from './stages/TerrifyResultStage';
 export default function Terrify(props: ActionHandlerProps) {
   const { action, user_id, value, onChange, onSubmit, setSubmitEnabled } = props;
   const patch = (p: any) => onChange({ ...(value ?? {}), ...(p ?? {}) });
-  const stageKey = String(action?.workflow?.stageKey ?? 'done');
+  const stageKey = String(action?.workflow?.stageKey ?? 'completed');
 
   const stageProps = { user_id, action, value, patch, onSubmit, setSubmitEnabled };
 
@@ -16,7 +16,7 @@ export default function Terrify(props: ActionHandlerProps) {
     return <TerrifySetupStage {...stageProps} />;
   if (stageKey === 'gumshoe.terrify.roll')
     return <TerrifyRollStage {...stageProps} />;
-  if (stageKey === 'gumshoe.terrify.result' || stageKey === 'done')
+  if (stageKey === 'gumshoe.terrify.result' || stageKey === 'completed')
     return <TerrifyResultStage {...stageProps} />;
 
   return <div className="text-sm text-white/60">Стадия: {stageKey}</div>;

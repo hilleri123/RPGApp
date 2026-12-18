@@ -44,10 +44,7 @@ func sheets() map[string]rules.Sheet {
 			Blank:  rules.Fields(map[string]any{"mode": "action", "initiative": queueOf(&rules.Scene{})}),
 			Check:  checkScene,
 		},
-		"wallet": {
-			Fields: rules.Fields(map[string]any{"currencies": []any{map[string]any{"id": "coin", "title": "Монеты", "rate": 1}}}),
-			Blank:  rules.Fields(map[string]any{"balances": map[string]any{}}),
-		},
+		"wallet": rules.Wallet(),
 	}
 }
 

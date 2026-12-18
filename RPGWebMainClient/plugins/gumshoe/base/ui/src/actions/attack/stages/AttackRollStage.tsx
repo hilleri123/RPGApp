@@ -6,18 +6,16 @@ import { CanvasSeed, DiceInterpreter, DiceRollDisplay } from '@/plugins/common/u
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
-// простой интерпретатор для GUMSHOE-атаки: 4+ — успех
-export const gumshoeAttackInterpreter: DiceInterpreter = ({ dice }) => {
-  if (!dice.length) {
-    return { dieColors: [], outcome: null };
-  }
-  const v = dice[0];
-  const color = v >= 4 ? 'good' : 'bad';
-  const label = v >= 4 ? 'Попадание' : 'Промах';
-  const effect = v >= 4 ? 'Ты попадаешь по цели.' : 'Твоя атака не наносит урона.';
+export const targetName = (entry: any) => asStr(entry?.targetNpcName || entry?.targetCharacterName, '—');
+export const weaponName = (entry: any) => asStr(entry?.weaponName || entry?.attackName, '—');
+
+// Попал или нет, решают правила: у цели может быть своя сложность.
+export const attackInterpreter = (entry: any): DiceInterpreter => ({ dice }) => {
+  if (!dice.length) return { dieColors: [], outcome: null };
+  const color = entry?.result_hit ? 'good' : 'bad';
   return {
     dieColors: [color],
-    outcome: { label, color, effect },
+    outcome: { label: entry?.result_hit ? 'Попадание' : 'Промах', color, effect: entry?.result_text || '' },
   };
 };
 
@@ -55,12 +53,12 @@ export function AttackRollStage({ user_id, action, value, patch, onSubmit, setSu
       {/* Контекст */}
       <div className="rounded border px-3 py-2 bg-zinc-950/30 text-sm space-y-0.5">
         <div>
-          Цель: <span className="text-white/80">{asStr(entry.targetNpcName, '—')}</span>
+          Цель: <span className="text-white/80">{targetName(entry)}</span>
         </div>
         <div>
           Оружие:{' '}
           <span className="text-white/80">
-            {asStr(entry.weaponName, '—')} ({entry.weaponMode || '—'})
+            {weaponName(entry)} ({entry.weaponMode || '—'})
           </span>
         </div>
       </div>
@@ -91,7 +89,7 @@ export function AttackRollStage({ user_id, action, value, patch, onSubmit, setSu
           dice={dice}
           total={dice[0]}
           rollLabel="Атака: 1d6"
-          interpreter={gumshoeAttackInterpreter}
+          interpreter={attackInterpreter(entry)}
         />
       )}
     </div>

@@ -5,16 +5,11 @@ import { Input } from '@/components/ui/input';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
-function attackSkillId(mode: string): string {
-  if (mode === 'melee')  return 'scuffling';
-  if (mode === 'ranged') return 'shooting';
-  return 'scuffling';
-}
-
 export function AttackSetupStage({ user_id, action, value, patch, onSubmit, setSubmitEnabled }: any) {
   const wf    = action?.workflow ?? {};
   const ctx   = wf?.context ?? {};
   const entry = ctx?.entry ?? {};
+  const attackSkillId = (mode: string): string => ctx?.attack_skills?.[mode] ?? '';
   const scene = action?.scene?.scene ?? {};
   const links = action?.scene?.links ?? {};
 
@@ -91,12 +86,6 @@ export function AttackSetupStage({ user_id, action, value, patch, onSubmit, setS
   const weaponForcedMode: string | null = selectedWeapon?.data?.weapon?.type ?? null;
   const [manualWeaponMode, setManualWeaponMode] = useState<string>(value?.weapon_mode ?? '');
   const weaponMode = weaponForcedMode ?? manualWeaponMode;
-
-  const availableSkillPoints: number | null = useMemo(() => {
-    if (!attackerChar || !weaponMode) return null;
-    const skills: Record<string, number> = attackerChar?.data?.skills ?? {};
-    return skills[attackSkillId(weaponMode)] ?? 0;
-  }, [attackerChar, weaponMode]);
 
   // ── Валидация ──────────────────────────────────────────────────────────────
   const hasAttacker = !!(attackerCharId || attackerNpcId);
@@ -364,7 +353,7 @@ export function AttackSetupStage({ user_id, action, value, patch, onSubmit, setS
                 min={0}
                 max={availablePts}
                 value={skillPoints}
-                onChange={(e) => setSkillPoints(Math.min(Number(e.target.value), availablePts))}
+                onChange={(e) => setSkillPoints(Math.max(0, Math.min(Number(e.target.value), availablePts)))}
                 className="w-20 h-6 text-xs"
               />
             </div>

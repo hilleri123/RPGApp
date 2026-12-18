@@ -3,6 +3,8 @@
 import React, { useEffect } from 'react';
 import { CheckCircle, Coins } from 'lucide-react';
 
+import { skillTitle } from '../skillTitle';
+
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
 export function DialogResultStage({ user_id, action, onSubmit, setSubmitEnabled }: any) {
@@ -66,7 +68,7 @@ export function DialogResultStage({ user_id, action, onSubmit, setSubmitEnabled 
               <div key={i} className="rounded border border-green-500/25 bg-green-500/5 px-3 py-2 text-sm">
                 <div className="flex justify-between items-start gap-2">
                   <div>
-                    <span className="font-semibold text-green-200">{r.skill_name}</span>
+                    <span className="font-semibold text-green-200">{skillTitle(action, r.skill_name)}</span>
                     {' '}
                     <span className="text-white/40 text-xs">({asStr(ch?.name, r.character_id)})</span>
                   </div>
@@ -96,7 +98,7 @@ export function DialogResultStage({ user_id, action, onSubmit, setSubmitEnabled 
                 <div className="text-white/50 text-xs mb-0.5">{asStr(ch?.name, charId)}</div>
                 {Object.entries(skills).map(([skill, pts]) => (
                   <div key={skill} className="flex justify-between pl-2">
-                    <span className="text-white/70">{skill}</span>
+                    <span className="text-white/70">{skillTitle(action, skill)}</span>
                     <span className="text-red-300 font-semibold tabular-nums">−{pts} pts</span>
                   </div>
                 ))}

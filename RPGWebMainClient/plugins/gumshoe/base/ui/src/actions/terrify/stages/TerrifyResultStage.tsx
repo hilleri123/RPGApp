@@ -29,15 +29,15 @@ export function TerrifyResultStage({ user_id, action, value, onSubmit, setSubmit
     ({ dice: d, total: tot }) => {
       if (!d.length) return { dieColors: [], outcome: null };
       const total = tot ?? d[0];
-      const ok = total > 4;
+      const ok = !!t.passed;
       return {
         dieColors: [ok ? 'good' : 'bad'],
         outcome: {
           label: ok ? 'Устоял' : 'Провал',
           color: ok ? 'good' : 'bad',
           effect: ok
-            ? `${d[0]} + ${t.sanity_points} pts = ${total}`
-            : `${d[0]} + ${t.sanity_points} pts = ${total} — -${damage} к стабильности`,
+            ? `${d[0]} + ${t.spent_stability ?? 0} pts = ${total}`
+            : `${d[0]} + ${t.spent_stability ?? 0} pts = ${total} — -${damage} к стабильности`,
         },
       };
     };
@@ -66,7 +66,7 @@ export function TerrifyResultStage({ user_id, action, value, onSubmit, setSubmit
                 <DiceRollDisplay
                   dice={t.dice}
                   total={t.total}
-                  rollLabel={`1d6 + ${t.sanity_points} pts`}
+                  rollLabel={`1d6 + ${t.spent_stability ?? 0} pts`}
                   interpreter={interpreter(t)}
                   canvasSeed={t.canvas_seed ?? null}
                   animKey={`result-${t.characterId}`}
@@ -93,7 +93,7 @@ export function TerrifyResultStage({ user_id, action, value, onSubmit, setSubmit
                 <DiceRollDisplay
                   dice={t.dice}
                   total={t.total}
-                  rollLabel={`1d6 + ${t.sanity_points} pts`}
+                  rollLabel={`1d6 + ${t.spent_stability ?? 0} pts`}
                   interpreter={interpreter(t)}
                   canvasSeed={t.canvas_seed ?? null}
                   animKey={`result-${t.characterId}`}

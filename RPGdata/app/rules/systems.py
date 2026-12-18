@@ -1,6 +1,6 @@
 """Правила систем для остального ядра: карточки, кнопки ходов в сцене, итоги игры.
 
-Dungeon World считает сервис правил, остальные системы пока живут в `plugins/`.
+Dungeon World и Gumshoe считает сервис правил, остальные системы пока живут в `plugins/`.
 """
 
 from __future__ import annotations
@@ -9,10 +9,16 @@ from typing import Any
 
 from app.logger import logger
 from app.plugins.registry_singleton import registry
-from app.rules.client import rules
+from app.rules.client import RulesUnavailable, rules
 
 # Системы, целиком переехавшие в сервис.
-MOVED = {"dungeon_world": "Dungeon World"}
+MOVED = {
+    "dungeon_world": "Dungeon World",
+    "gumshoe": "GUMSHOE",
+    "gumshoe_with_tasks": "GUMSHOE_WITH_TASKS",
+    "ezoterrorists": "Ezoterrorists",
+    "trail_of_cthulhu": "Trail of Cthulhu",
+}
 # Ходы, которые сервис считает и для остальных систем.
 MOVED_ACTIONS = frozenset({"common.free_dice_roll"})
 ROLES = ("gm", "player", "initiator")
@@ -56,6 +62,20 @@ async def scene_actions(system: str, payload: dict[str, Any]) -> dict[str, list[
         role: factory.handle(kind="actions.list", entity="action", payload={**payload, "role": role}, context={})
         for role in ROLES
     }
+
+
+async def printed(system: str | None, cards: list[tuple[str, dict]]) -> list[str]:
+    """Блоки карточек для PDF сценария, в порядке вопросов. Пусто — показать нечего.
+
+    Без блоков PDF тоже годится, поэтому молчание сервиса его не срывает.
+    """
+    if system not in MOVED or not cards:
+        return [""] * len(cards)
+    try:
+        return await rules.ask("/print", {
+            "system": system, "cards": [{"entity": entity, "data": data} for entity, data in cards]})
+    except RulesUnavailable:
+        return [""] * len(cards)
 
 
 async def report(

@@ -33,8 +33,8 @@ export function ContestResultStage({ user_id, action, value, patch, onSubmit, se
     const tb = sideB?.roll_total ?? null;
     if (ta == null || tb == null) return 'draw';
 
-    const aHit = ta >= 4;
-    const bHit = tb >= 4;
+    const aHit = !!sideA?.passed;
+    const bHit = !!sideB?.passed;
 
     if (aHit && bHit) return 'draw';
     if (!aHit && bHit) return 'b';
@@ -47,8 +47,8 @@ export function ContestResultStage({ user_id, action, value, patch, onSubmit, se
     const tb = sideB?.roll_total ?? null;
     if (ta == null || tb == null) return 'next_round';
 
-    const aHit = ta >= 4;
-    const bHit = tb >= 4;
+    const aHit = !!sideA?.passed;
+    const bHit = !!sideB?.passed;
 
     return aHit && bHit ? 'next_round' : 'finish';
   }, [sideA, sideB]);
@@ -58,8 +58,8 @@ export function ContestResultStage({ user_id, action, value, patch, onSubmit, se
     const tb = sideB?.roll_total ?? null;
     if (ta == null || tb == null) return 'draw';
 
-    const aHit = ta >= 4;
-    const bHit = tb >= 4;
+    const aHit = !!sideA?.passed;
+    const bHit = !!sideB?.passed;
 
     if (aHit && bHit) return 'draw';
     if (!aHit && bHit) return 'b';
@@ -72,8 +72,8 @@ export function ContestResultStage({ user_id, action, value, patch, onSubmit, se
     const tb = sideB?.roll_total ?? null;
     if (ta == null || tb == null) return null;
 
-    const aHit = ta >= 4;
-    const bHit = tb >= 4;
+    const aHit = !!sideA?.passed;
+    const bHit = !!sideB?.passed;
 
     if (aHit && bHit) return `Оба успех (${ta} и ${tb}) — нужен ещё раунд`;
     if (!aHit && bHit) return `A провал (${ta}), B успех (${tb}) — победила B`;

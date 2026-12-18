@@ -10,6 +10,7 @@ export function SpendLoopStage({ user_id, action, value, patch, onSubmit, setSub
   const ctx        = wf?.context ?? {};
   const entry      = ctx?.entry ?? {};
   const obstacle   = ctx?.obstacle ?? {};
+  const skillTitle = (id: string) => obstacle?.skill_titles?.[id] ?? id;
   const spends: any[] = obstacle?.spends ?? [];
   const spendRecords: any[] = entry?.spend_records ?? [];
 
@@ -105,7 +106,7 @@ export function SpendLoopStage({ user_id, action, value, patch, onSubmit, setSub
                       : 'border-white/20 hover:border-white/40 text-white/70'}
                   `}
                 >
-                  {s}
+                  {skillTitle(s)}
                   <span className="ml-1.5 text-xs text-white/40">
                     ({left}/{total} pts)
                   </span>
@@ -120,7 +121,7 @@ export function SpendLoopStage({ user_id, action, value, patch, onSubmit, setSub
       {selectedSkill && (
         <div className="rounded border px-3 py-2 bg-zinc-950/30 text-sm space-y-0.5">
           <div>
-            Навык: <span className="font-semibold text-blue-200">{selectedSkill}</span>
+            Навык: <span className="font-semibold text-blue-200">{skillTitle(selectedSkill)}</span>
           </div>
           <div className="text-white/60">
             Доступно очков:{' '}
@@ -183,7 +184,7 @@ export function SpendLoopStage({ user_id, action, value, patch, onSubmit, setSub
                     <div className="text-xs text-white/40 mt-0.5">
                       Стоимость:{' '}
                       <span className="text-white/60">
-                        {cost} очк. ({selectedSkill || '—'})
+                        {cost} очк. ({skillTitle(selectedSkill) || '—'})
                       </span>
                     </div>
                   </div>

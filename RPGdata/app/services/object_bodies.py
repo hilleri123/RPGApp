@@ -70,10 +70,20 @@ def _in_session_order(inner: Any, pairs: list[tuple[str, UUID]]) -> list[tuple[s
     return sorted(pairs, key=lambda pair: (place.get((pair[0], str(pair[1])), last), str(pair[1])))
 
 
+def _player_side(side: dict) -> dict:
+    """Открытая сторона сцены. Препятствие лежит в ней целиком, а улики внутри знает только мастер."""
+    obstacles = [
+        {**obstacle, "data": {}}
+        for obstacle in side.get("obstacles") or [] if "hidden" not in (obstacle.get("tags") or [])
+    ]
+    return {**side, "obstacles": obstacles}
+
+
 def _player_scene(body: dict) -> dict:
     empty = {"npc_ids": [], "item_ids": [], "obstacle_ids": [], "obstacles": []}
     out = dict(body)
     out["private"] = empty
+    out["public"] = _player_side(out.get("public") or {})
     public_ids = set()
     for side in [out.get("public") or {}, *(bucket.get("public") or {} for bucket in out.get("containers") or [])]:
         public_ids.update(str(item) for item in (side.get("npc_ids") or []))
@@ -83,6 +93,7 @@ def _player_scene(body: dict) -> dict:
     for bucket in out.get("containers") or []:
         hidden = dict(bucket)
         hidden["private"] = empty
+        hidden["public"] = _player_side(bucket.get("public") or {})
         containers.append(hidden)
     out["containers"] = containers
     canvases = []

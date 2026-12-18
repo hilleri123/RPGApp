@@ -59,11 +59,11 @@ export function PlayerRequestStage({ user_id, action, onSubmit, setSubmitEnabled
         </button>
       </div>
 
-      {/* комментарий от мастре */}
+      {/* комментарий мастера */}
       {entry?.comment && (
         <div className="rounded border border-yellow-500/30 bg-red-500/5 px-3 py-2 text-sm">
-          <div className="text-xs text-white/50 uppercase tracking-wide mb-1">Итого бонусов</div>
-          <div className="text-2xl font-bold text-red-200 tabular-nums">
+          <div className="text-xs text-white/50 uppercase tracking-wide mb-1">Комментарий мастера</div>
+          <div className="text-red-200">
             {entry.comment}
           </div>
         </div>

@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"cmp"
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 
 type walk struct {
 	Name    string          `json:"name"`
+	System  string          `json:"system"` // пусто — Dungeon World
 	Action  string          `json:"action"`
 	Scene   map[string]any  `json:"scene"`
 	Players json.RawMessage `json:"players"`
@@ -125,7 +127,7 @@ func play(t *testing.T, book *rules.Book, w *walk, step *walkStep, workflow map[
 	t.Helper()
 	var request rules.Request
 	err := rules.Decode(map[string]any{
-		"system": "dungeon_world", "kind": step.Kind, "actionKey": w.Action, "actorUserId": step.Actor,
+		"system": cmp.Or(w.System, "dungeon_world"), "kind": step.Kind, "actionKey": w.Action, "actorUserId": step.Actor,
 		"participants": map[string]any{"gmUserId": master, "initiatorUserId": initiator},
 		"scene":        w.Scene, "players": w.Players, "links": w.Links, "workflow": workflow, "input": step.Input,
 	}, &request)
@@ -189,6 +191,9 @@ func compare(t *testing.T, w *walk, step *walkStep, i int, got rules.Response, i
 		})
 	}
 	was, now = plain(t, was), plain(t, now)
+	if !got.OK && step.OK {
+		now["отказ"] = got.Issues[0].Message
+	}
 	// Журналу ход приписывает ядро.
 	for _, line := range rules.List(was["журнал"]) {
 		delete(line.(map[string]any), "action_key")

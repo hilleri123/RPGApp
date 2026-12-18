@@ -3,6 +3,8 @@
 import React, { useEffect } from 'react';
 import { CheckCircle, ShoppingCart, XCircle } from 'lucide-react';
 
+import { skillTitle } from '../skillTitle';
+
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
 export function GmConfirmSpendStage({ user_id, action, onSubmit, setSubmitEnabled }: any) {
@@ -18,7 +20,10 @@ export function GmConfirmSpendStage({ user_id, action, onSubmit, setSubmitEnable
   const pending = [...spendRecords].reverse().find((r: any) => !r.confirmed);
   const ch = characters.find((c: any) => String(c.id) === pending?.character_id);
 
-  // Игрок всегда может нажать (он видит эту стадию по _visible_ids)
+  // Соглашается или отказывается игрок этого персонажа, остальные только смотрят.
+  const owner = action?.scene?.links?.characterToUserId?.[pending?.character_id];
+  const isMine = String(owner ?? '') === String(user_id);
+
   useEffect(() => { setSubmitEnabled(false); }, []);
 
   return (
@@ -42,7 +47,7 @@ export function GmConfirmSpendStage({ user_id, action, onSubmit, setSubmitEnable
             <div className="flex items-center gap-3 text-white/70">
               <span>
                 Навык:{' '}
-                <span className="text-white font-semibold">{pending.skill_name}</span>
+                <span className="text-white font-semibold">{skillTitle(action, pending.skill_name)}</span>
               </span>
               <span>
                 Стоимость:{' '}
@@ -64,7 +69,7 @@ export function GmConfirmSpendStage({ user_id, action, onSubmit, setSubmitEnable
                 const c = characters.find((x: any) => String(x.id) === r.character_id);
                 return (
                   <div key={i}>
-                    ✓ {asStr(c?.name, '—')} · {r.skill_name} −{r.cost} pts
+                    ✓ {asStr(c?.name, '—')} · {skillTitle(action, r.skill_name)} −{r.cost} pts
                     {r.note && <span className="text-white/30"> ({r.note})</span>}
                   </div>
                 );
@@ -72,6 +77,9 @@ export function GmConfirmSpendStage({ user_id, action, onSubmit, setSubmitEnable
             </div>
           )}
 
+          {!isMine ? (
+            <div className="text-sm text-white/40 italic">Ожидаем решения игрока…</div>
+          ) : (
           <div className="flex gap-2">
             <button
               type="button"
@@ -88,6 +96,7 @@ export function GmConfirmSpendStage({ user_id, action, onSubmit, setSubmitEnable
               <XCircle className="w-4 h-4" /> Отказаться
             </button>
           </div>
+          )}
         </>
       )}
     </div>

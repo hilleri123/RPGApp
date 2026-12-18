@@ -27,16 +27,10 @@ export function ContestSpendStage({ user_id, action, value, patch, onSubmit, set
 
   // ── Определяем свою сторону ───────────────────────────────────────────────
   const mySideKey: 'a' | 'b' | null = useMemo(() => {
-    // Игрок — ищем по userId
-    if (!isGm) {
-      if (sideA?.userId && String(sideA.userId) === String(user_id) && !sideA.points_set) return 'a';
-      if (sideB?.userId && String(sideB.userId) === String(user_id) && !sideB.points_set) return 'b';
-      return null;
-    }
-    // GM управляет NPC и пустыми сторонами
-    if (!sideA.points_set && (sideA?.npcId || (!sideA?.characterId && !sideA?.npcId))) return 'a';
-    if (!sideB.points_set && (sideB?.npcId || (!sideB?.characterId && !sideB?.npcId))) return 'b';
-    return null;
+    // Сторона без игрока — NPC, никто или ничей персонаж — за мастером.
+    const mine = (side: any) =>
+      !side?.points_set && (side?.userId ? String(side.userId) === String(user_id) : isGm);
+    return mine(sideA) ? 'a' : mine(sideB) ? 'b' : null;
   }, [isGm, sideA, sideB, user_id]);
 
   // ── Доступные поинты у своей стороны ─────────────────────────────────────

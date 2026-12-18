@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { MessageCircle, ShoppingCart, LogOut, Bot, ChevronDown, ChevronRight } from 'lucide-react';
 
+import { skillTitle } from '../skillTitle';
+
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
 export function DialogLoopStage({ user_id, action, value, patch, onSubmit, setSubmitEnabled }: any) {
@@ -167,7 +169,7 @@ export function DialogLoopStage({ user_id, action, value, patch, onSubmit, setSu
                           ? 'border-red-500/30 bg-red-500/5 text-red-200'
                           : 'border-white/10 text-white/50'}`}
                     >
-                      {skillId}: {avail}/{total}
+                      {skillTitle(action, skillId)}: {avail}/{total}
                       {spent > 0 && <span className="ml-1 text-red-400">−{spent}</span>}
                     </span>
                   );
@@ -304,7 +306,7 @@ export function DialogLoopStage({ user_id, action, value, patch, onSubmit, setSu
               <div key={i} className="rounded border border-green-500/25 bg-green-500/5 px-3 py-2 text-sm">
                 <div className="flex justify-between items-start gap-2">
                   <div>
-                    <span className="font-semibold text-green-200">{r.skill_name}</span>
+                    <span className="font-semibold text-green-200">{skillTitle(action, r.skill_name)}</span>
                     {' '}
                     <span className="text-white/50 text-xs">({asStr(ch?.name, r.character_id)})</span>
                   </div>

@@ -14,6 +14,7 @@ import (
 )
 
 type oldCard struct {
+	System  string         `json:"system"` // пусто — Dungeon World
 	Kind    string         `json:"kind"`
 	Entity  string         `json:"entity"`
 	Payload map[string]any `json:"payload"`
@@ -21,9 +22,9 @@ type oldCard struct {
 	Was     any            `json:"was"`
 }
 
-func oldCards(t *testing.T) (out []oldCard) {
+func oldCards(t *testing.T, name string) (out []oldCard) {
 	t.Helper()
-	file, err := os.Open("testdata/dungeon_world_cards.json.gz")
+	file, err := os.Open("testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +53,7 @@ func oldCards(t *testing.T) (out []oldCard) {
 // Карточки, списки ходов и строки итогов — такие же, как отвечали прежние правила.
 func TestCardsOfDungeonWorld(t *testing.T) {
 	b := book()
-	for i, c := range oldCards(t) {
+	for i, c := range oldCards(t, "dungeon_world_cards.json.gz") {
 		t.Run(fmt.Sprintf("%s-%s-%d", c.Kind, c.Entity, i), func(t *testing.T) {
 			was, now := c.Was, any(nil)
 			data := dig(c.Payload, "data")

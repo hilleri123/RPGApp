@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Zap } from 'lucide-react';
 import { CanvasSeed, DiceInterpreter, DiceRollDisplay } from '@/plugins/common/ui';
-import { gumshoeAttackInterpreter } from './AttackRollStage';
+import { attackInterpreter, targetName, weaponName } from './AttackRollStage';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
@@ -55,12 +55,12 @@ export function AttackDamageStage({ user_id, action, value, patch, onSubmit, set
       {/* Контекст */}
       <div className="rounded border px-3 py-2 bg-zinc-950/30 text-sm space-y-0.5">
         <div>
-          Цель: <span className="text-white/80">{asStr(entry.targetNpcName, '—')}</span>
+          Цель: <span className="text-white/80">{targetName(entry)}</span>
         </div>
         <div>
           Оружие:{' '}
           <span className="text-white/80">
-            {asStr(entry.weaponName, '—')} ({entry.weaponMode || '—'})
+            {weaponName(entry)} ({entry.weaponMode || '—'})
           </span>
         </div>
         <DiceRollDisplay
@@ -68,7 +68,7 @@ export function AttackDamageStage({ user_id, action, value, patch, onSubmit, set
           dice={entry?.dice}
           total={total}
           rollLabel={`1d6 + ${pts} pts`}
-          interpreter={gumshoeAttackInterpreter}
+          interpreter={attackInterpreter(entry)}
           canvasSeed={entry?.canvas_seed ?? null}
           animKey={animKey}
         />

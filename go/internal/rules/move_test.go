@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -19,7 +20,9 @@ type desk struct {
 	scene map[string]any
 	turn  map[string]any
 	key   string
-	total int // что выпадет в следующем броске
+	// system — правила стола, пусто — Dungeon World.
+	system string
+	total  int // что выпадет в следующем броске
 }
 
 func newDesk(t *testing.T, key string) *desk {
@@ -46,7 +49,7 @@ func (d *desk) try(kind, actor string, input map[string]any) rules.Response {
 	d.Helper()
 	var request rules.Request
 	err := rules.Decode(map[string]any{
-		"system": "dungeon_world", "kind": kind, "actionKey": d.key, "actorUserId": actor, "input": input,
+		"system": cmp.Or(d.system, "dungeon_world"), "kind": kind, "actionKey": d.key, "actorUserId": actor, "input": input,
 		"participants": map[string]any{"gmUserId": gm, "initiatorUserId": gm}, "scene": d.scene, "workflow": d.turn,
 		"links": map[string]any{"characterToUserId": map[string]any{hero: player, friend: "friend"}},
 	}, &request)
