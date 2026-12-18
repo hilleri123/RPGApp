@@ -8,7 +8,7 @@ import (
 
 // Investigate — «Расследовать»: мастер назначает сыщика, тот покупает улики за очки навыков, мастер подтверждает.
 type Investigate struct {
-	noDraft
+	rules.NoDraft
 	skills *Skills
 }
 
@@ -70,7 +70,7 @@ func (Investigate) Visible(t *rules.Turn) []string {
 }
 
 func (Investigate) Start(t *rules.Turn) error {
-	if err := onlyGM(t, "Начать расследование"); err != nil {
+	if err := t.OnlyGM("Начать расследование"); err != nil {
 		return err
 	}
 	if len(t.Scene.Obstacles) == 0 {
@@ -95,12 +95,12 @@ func (i Investigate) Submit(t *rules.Turn) error {
 	case investigateConfirm:
 		err = confirmClue(t, &c.Entry)
 	case investigateResult:
-		if err = onlyGM(t, "Закончить расследование"); err == nil {
+		if err = t.OnlyGM("Закончить расследование"); err == nil {
 			c.Entry.apply(t)
 			t.Finish(done)
 		}
 	default:
-		err = errStage
+		err = rules.ErrStage
 	}
 	if err == nil {
 		t.SaveContext(c)
@@ -109,7 +109,7 @@ func (i Investigate) Submit(t *rules.Turn) error {
 }
 
 func (i Investigate) assign(t *rules.Turn, c *investigateContext) error {
-	if err := onlyGM(t, "Назначить расследование"); err != nil {
+	if err := t.OnlyGM("Назначить расследование"); err != nil {
 		return err
 	}
 	hero := t.Character(rules.Text(t.Input["character_id"]))
@@ -199,7 +199,7 @@ func (i Investigate) buy(t *rules.Turn, e *investigateEntry) error {
 }
 
 func confirmClue(t *rules.Turn, e *investigateEntry) error {
-	if err := onlyGM(t, "Подтвердить улику"); err != nil {
+	if err := t.OnlyGM("Подтвердить улику"); err != nil {
 		return err
 	}
 	last := len(e.Bought) - 1

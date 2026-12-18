@@ -8,7 +8,7 @@ import (
 )
 
 // Terrify — «Terrify»: мастер пугает, каждый бросает за своего персонажа, провал отнимает самообладание.
-type Terrify struct{ noDraft }
+type Terrify struct{ rules.NoDraft }
 
 const (
 	terrifySetup  = "gumshoe.terrify.setup"
@@ -53,7 +53,7 @@ func (Terrify) Visible(t *rules.Turn) []string {
 }
 
 func (Terrify) Start(t *rules.Turn) error {
-	if err := onlyGM(t, "Напугать"); err != nil {
+	if err := t.OnlyGM("Напугать"); err != nil {
 		return err
 	}
 	t.Begin(terrifySetup, terrifyContext{SceneID: t.Scene.ID})
@@ -72,14 +72,14 @@ func (Terrify) Submit(t *rules.Turn) error {
 	case terrifyRoll:
 		err = c.roll(t)
 	case terrifyResult:
-		if err = onlyGM(t, "Закончить проверку"); err == nil {
+		if err = t.OnlyGM("Закончить проверку"); err == nil {
 			for _, target := range c.Targets {
 				add(t, rules.Character, t.Character(target.Character), stability, -target.Loss-target.Spent)
 			}
 			t.Finish(done)
 		}
 	default:
-		err = errStage
+		err = rules.ErrStage
 	}
 	if err == nil {
 		t.SaveContext(c)
@@ -88,7 +88,7 @@ func (Terrify) Submit(t *rules.Turn) error {
 }
 
 func (c *terrifyContext) setup(t *rules.Turn) error {
-	if err := onlyGM(t, "Настроить проверку"); err != nil {
+	if err := t.OnlyGM("Настроить проверку"); err != nil {
 		return err
 	}
 	if c.Damage = rules.Int(t.Input["damage"]); c.Damage <= 0 {

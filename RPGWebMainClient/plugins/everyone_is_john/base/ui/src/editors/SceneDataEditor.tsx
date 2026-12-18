@@ -4,10 +4,10 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Input } from '@/components/ui/input';
 
 import type { ValidationIssue, SceneConfig, SceneData } from '../types';
-import { Button } from '@/components/ui/button';
 
 type Props = {
   data: Record<string, any>;
+  scene?: { characters?: Array<{ id: string; name: string }> };
   config?: SceneConfig;
   issues?: ValidationIssue[];
   onChange: (next: Record<string, any>) => void;
@@ -39,7 +39,7 @@ function clampInt(n: number, min?: number, max?: number) {
   return v;
 }
 
-export default function SceneDataEditor({ data, config, issues, onChange }: Props) {
+export default function SceneDataEditor({ data, scene, config, issues, onChange }: Props) {
   const initKeyRef = useRef<string | null>(null);
 
   // init from config.initialData if editor is empty
@@ -118,39 +118,25 @@ export default function SceneDataEditor({ data, config, issues, onChange }: Prop
 
   return (
     <div className="space-y-4">
-      {/* character_id */}
-      <div className="space-y-1">
-        <div className="text-sm text-white/80">character_id (UUID или пусто)</div>
-
-        {/* инпут + кнопка сброса */}
-        <div className="flex gap-2">
-          <Input
-            value={value.character_id ?? ''}
-            onChange={(e) => {
-              const s = e.target.value.trim();
-              setPatch({ character_id: s ? s : null });
-            }}
-            placeholder="Например: 92ac0fcf-f0ad-4005-8246-c961531c6002"
-            className={err('character_id') ? 'border-red-500 focus-visible:ring-red-500/30' : undefined}
-          />
-
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setPatch({ character_id: null })}
-            disabled={value.character_id == null}
-            title="Сбросить победителя инициативы"
-          >
-            Сброс
-          </Button>
-        </div>
-
+      <label className="block space-y-1">
+        <div className="text-sm text-white/80">Джоном управляет</div>
+        <select
+          className="w-full rounded border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-white"
+          value={value.character_id ?? ''}
+          onChange={(e) => setPatch({ character_id: e.target.value || null })}
+        >
+          <option value="">Никто: нужна инициатива</option>
+          {value.character_id && !scene?.characters?.some((c) => c.id === value.character_id) ? (
+            <option value={value.character_id}>Персонаж не из этой сцены</option>
+          ) : null}
+          {(scene?.characters ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
         {err('character_id') ? <div className="text-xs text-red-400">{err('character_id')}</div> : null}
-      </div>
+      </label>
 
       {/* buff */}
       <div className="space-y-1">
-        <div className="text-sm text-white/80">buff</div>
+        <div className="text-sm text-white/80">Перевес ставки</div>
         <Input
           type="number"
           value={String(value.buff ?? 0)}

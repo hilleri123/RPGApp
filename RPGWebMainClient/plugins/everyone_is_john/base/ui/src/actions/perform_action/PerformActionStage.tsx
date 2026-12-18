@@ -8,7 +8,7 @@ import { ActionResultStage }    from './stages/ActionResultStage';
 export default function PerformActionStage(props: ActionHandlerProps) {
   const { action, user_id, value, onChange, onSubmit, setSubmitEnabled } = props;
   const patch = (p: any) => onChange({ ...(value ?? {}), ...(p ?? {}) });
-  const stageKey = String(action?.workflow?.stageKey ?? 'done');
+  const stageKey = String(action?.workflow?.stageKey ?? 'completed');
 
   const stageProps = { user_id, action, value, patch, onSubmit, setSubmitEnabled };
 
@@ -18,7 +18,7 @@ export default function PerformActionStage(props: ActionHandlerProps) {
     return <ActionGmReviewStage {...stageProps} />;
   if (stageKey === 'john.action.canvas')
     return <ActionCanvasStage {...stageProps} />;
-  if (stageKey === 'john.action.result' || stageKey === 'done')
+  if (stageKey === 'john.action.result' || stageKey === 'completed')
     return <ActionResultStage {...stageProps} />;
 
   return <div className="text-sm text-white/60">Стадия: {stageKey}</div>;

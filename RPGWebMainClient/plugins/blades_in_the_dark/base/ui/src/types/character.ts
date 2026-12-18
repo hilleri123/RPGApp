@@ -58,7 +58,7 @@ export type CharacterConfig = {
   actions: { id: ActionId; title: string; attribute: AttributeId }[];
 
   traumas: { id: TraumaId; title: string }[];
-  loads: { id: LoadId; value: number }[];
+  loads: { id: LoadId; title?: string; value: number }[];
 
   playbooks: {
     id: PlaybookId;

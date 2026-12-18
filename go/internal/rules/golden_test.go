@@ -8,13 +8,15 @@ import (
 	"testing"
 
 	"rpg/internal/rules"
+	"rpg/internal/rules/blades"
 	"rpg/internal/rules/common"
 	"rpg/internal/rules/dungeonworld"
 	"rpg/internal/rules/gumshoe"
+	"rpg/internal/rules/john"
 )
 
 func book() *rules.Book {
-	return rules.NewBook([]rules.Action{common.FreeRoll{}}, append(gumshoe.Systems(), dungeonworld.System())...)
+	return rules.NewBook([]rules.Action{common.FreeRoll{}}, append(gumshoe.Systems(), dungeonworld.System(), blades.System(), john.System())...)
 }
 
 // Ответы прежних правил на Python сняты до удаления их кода. Новые обязаны ответить так же.

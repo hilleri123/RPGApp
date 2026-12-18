@@ -14,7 +14,7 @@ export default function ItemDataView({ data }: Props) {
   return (
     <div className="flex flex-col gap-2">
       <div className="text-sm">
-        <span className="text-muted-foreground">Quality:</span> {item.quality ?? '—'}
+        <span className="text-muted-foreground">Качество:</span> {item.quality ?? '—'}
       </div>
 
       {tags.length ? (

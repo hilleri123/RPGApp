@@ -161,6 +161,16 @@ func Refuse(path, format string, args ...any) error {
 	return refusal{Issue{Path: path, Message: fmt.Sprintf(format, args...), Level: "error"}}
 }
 
+// ErrStage — на такой стадии ход ничего не ждёт.
+var ErrStage = Refuse("", "Неизвестная стадия хода")
+
+// NoDraft — ход без черновиков: экран присылает решение целиком. Встраивается в Action.
+type NoDraft struct{}
+
+func (NoDraft) Patch(*Turn) error {
+	return Refuse("", "У этого хода черновик не сохраняется")
+}
+
 var errNeedRoll = errors.New("нужен бросок")
 
 // Roll бросает кости по рисунку игрока. Бросает ядро, поэтому в первый раз приходит ошибка:
@@ -191,6 +201,14 @@ func (t *Turn) RollAll(asks ...Ask) (map[string]Roll, error) {
 // ── кто есть кто ────────────────────────────────────────────────────────────
 
 func (t *Turn) IsGM() bool { return t.Actor != "" && t.Actor == t.Participants.GM }
+
+// OnlyGM отказывает всем, кроме мастера. what — начало фразы: «Начать состязание».
+func (t *Turn) OnlyGM(what string) error {
+	if !t.IsGM() {
+		return Refuse("", "%s может только мастер", what)
+	}
+	return nil
+}
 
 // Character — персонаж этой сцены.
 func (t *Turn) Character(id string) *Object { return find(t.Scene.Characters, id) }

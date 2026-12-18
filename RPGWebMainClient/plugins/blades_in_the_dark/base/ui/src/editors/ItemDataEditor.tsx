@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { ValidationIssue, ItemData, ItemConfig } from '../types';
 
@@ -63,12 +63,19 @@ export default function ItemDataEditor({ data, config, issues, onChange }: Props
     onChange({ ...(structuredClone(value) as any), ...(patch as any) });
   };
 
-  const tagsCsv = (value.tags ?? []).join(', ');
+  const splitTags = (text: string) => text.split(',').map((x) => x.trim()).filter(Boolean);
+  // Набранный текст держим отдельно: иначе запятая исчезает раньше, чем за ней появится слово.
+  const [tagsText, setTagsText] = useState((value.tags ?? []).join(', '));
+  const saved = (value.tags ?? []).join(',');
+  useEffect(() => {
+    setTagsText((text) => (splitTags(text).join(',') === saved ? text : (value.tags ?? []).join(', ')));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saved]);
 
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <div className="text-sm text-muted-foreground">Quality</div>
+        <div className="text-sm text-muted-foreground">Качество</div>
         <Input
           type="number"
           value={value.quality ?? ''}
@@ -80,23 +87,16 @@ export default function ItemDataEditor({ data, config, issues, onChange }: Props
           className={err('quality') ? 'border-red-500 focus-visible:ring-red-500/30' : undefined}
         />
         {err('quality') ? <div className="text-xs text-red-500 mt-1">{err('quality')}</div> : null}
-        <div className="text-xs text-muted-foreground mt-1">
-          Можно оставить пустым — бэк подставит автоматически при валидации персонажа.
-        </div>
       </div>
 
       <div>
         <div className="text-sm text-muted-foreground">Теги (через запятую)</div>
         <Input
-          value={tagsCsv}
-          onChange={(e) =>
-            set({
-              tags: e.target.value
-                .split(',')
-                .map((x) => x.trim())
-                .filter(Boolean),
-            })
-          }
+          value={tagsText}
+          onChange={(e) => {
+            setTagsText(e.target.value);
+            set({ tags: splitTags(e.target.value) });
+          }}
           className={err('tags') ? 'border-red-500 focus-visible:ring-red-500/30' : undefined}
         />
       </div>

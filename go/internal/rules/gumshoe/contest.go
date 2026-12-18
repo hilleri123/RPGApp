@@ -9,7 +9,7 @@ import (
 
 // Contest — «Состязание»: двое бросают один навык раунд за раундом, пока мастер не назовёт победителя.
 type Contest struct {
-	noDraft
+	rules.NoDraft
 	skills *Skills
 }
 
@@ -70,7 +70,7 @@ func (Contest) Visible(t *rules.Turn) []string {
 }
 
 func (c Contest) Start(t *rules.Turn) error {
-	if err := onlyGM(t, "Начать состязание"); err != nil {
+	if err := t.OnlyGM("Начать состязание"); err != nil {
 		return err
 	}
 	t.Begin(contestSetup, contestContext{
@@ -96,7 +96,7 @@ func (c Contest) Submit(t *rules.Turn) error {
 	case contestResult:
 		err = c.result(t, e)
 	default:
-		err = errStage
+		err = rules.ErrStage
 	}
 	if err == nil {
 		t.SaveContext(context)
@@ -105,7 +105,7 @@ func (c Contest) Submit(t *rules.Turn) error {
 }
 
 func (c Contest) setup(t *rules.Turn, e *contestEntry) error {
-	if err := onlyGM(t, "Настроить состязание"); err != nil {
+	if err := t.OnlyGM("Настроить состязание"); err != nil {
 		return err
 	}
 	var in struct {
@@ -222,7 +222,7 @@ func (c Contest) roll(t *rules.Turn, e *contestEntry) error {
 }
 
 func (c Contest) result(t *rules.Turn, e *contestEntry) error {
-	if err := onlyGM(t, "Подвести итог состязания"); err != nil {
+	if err := t.OnlyGM("Подвести итог состязания"); err != nil {
 		return err
 	}
 	verdicts := map[string]string{"a": e.A.Name, "b": e.B.Name, "draw": "Ничья"}

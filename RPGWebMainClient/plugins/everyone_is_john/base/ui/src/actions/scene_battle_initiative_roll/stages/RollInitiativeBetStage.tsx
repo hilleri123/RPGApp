@@ -36,9 +36,11 @@ export function RollInitiativeBetStage({
   const order: any[] = Array.isArray(ctx?.order) ? ctx.order : [];
 
   const myEntry = useMemo(() => {
-    if (!user_id) return null;
-    return order.find((e) => isPlainObject(e) && asStr(e.ownerUserId) === asStr(user_id)) ?? null;
-  }, [order, user_id]);
+    // За голос без игрока ставит мастер. Голосов может быть несколько: сначала тот, за который ещё не ставили.
+    const isGm = asStr(action?.participants?.gmUserId) === asStr(user_id);
+    const mine = order.filter((e) => (asStr(e.ownerUserId) ? asStr(e.ownerUserId) === asStr(user_id) : isGm));
+    return mine.find((e) => e.spend_tokens == null) ?? mine[0] ?? null;
+  }, [order, user_id, action?.participants?.gmUserId]);
 
   const myName = asStr(myEntry?.name, asStr(myEntry?.entityId, '—'));
   const available = clampInt(myEntry?.available_tokens, 0, 999999, 0);
@@ -142,7 +144,7 @@ export function RollInitiativeBetStage({
         </>
       ) : (
         <div className="text-sm text-white/70">
-          У тебя нет персонажа в этой сцене (или не найден ownerUserId).
+          У тебя нет голоса в этой сцене: ждём ставки остальных.
         </div>
       )}
 

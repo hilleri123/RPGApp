@@ -123,19 +123,3 @@ func add(t *rules.Turn, kind rules.Kind, who *rules.Object, skill string, by int
 func spend(t *rules.Turn, kind rules.Kind, who *rules.Object, skill string, n int) {
 	add(t, kind, who, skill, -min(n, max(0, points(who, skill))))
 }
-
-// noDraft — у ходов Gumshoe черновиков нет: экран присылает решение целиком.
-type noDraft struct{}
-
-func (noDraft) Patch(*rules.Turn) error {
-	return rules.Refuse("", "У этого хода черновик не сохраняется")
-}
-
-func onlyGM(t *rules.Turn, what string) error {
-	if !t.IsGM() {
-		return rules.Refuse("", "%s может только мастер", what)
-	}
-	return nil
-}
-
-var errStage = rules.Refuse("", "Неизвестная стадия хода")

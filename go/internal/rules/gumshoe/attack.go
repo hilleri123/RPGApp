@@ -11,7 +11,7 @@ import (
 
 // Attack — «Атаковать»: кто, кого и чем, бросок на попадание, бросок урона, решение мастера.
 type Attack struct {
-	noDraft
+	rules.NoDraft
 	skills *Skills
 }
 
@@ -107,12 +107,12 @@ func (a Attack) Submit(t *rules.Turn) error {
 	case attackDamage:
 		err = a.damage(t, &c.Entry)
 	case attackResult:
-		if err = onlyGM(t, "Закрыть атаку"); err == nil {
+		if err = t.OnlyGM("Закрыть атаку"); err == nil {
 			a.apply(t, &c.Entry)
 			t.Finish(done)
 		}
 	default:
-		err = errStage
+		err = rules.ErrStage
 	}
 	if err == nil {
 		t.SaveContext(c)

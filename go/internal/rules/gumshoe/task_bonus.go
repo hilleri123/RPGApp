@@ -9,7 +9,7 @@ import (
 
 // TaskBonus — «Выполнить задание»: игрок просит бонус за личное задание, мастер подтверждает.
 // Задания тайные, поэтому в итоги игры ход не попадает.
-type TaskBonus struct{ noDraft }
+type TaskBonus struct{ rules.NoDraft }
 
 const (
 	taskRequest = "gumshoe.task_bonus.request"
@@ -75,7 +75,7 @@ func (TaskBonus) Submit(t *rules.Turn) error {
 	case taskConfirm:
 		err = e.confirm(t)
 	default:
-		err = errStage
+		err = rules.ErrStage
 	}
 	if err == nil {
 		t.SaveContext(c)
@@ -103,7 +103,7 @@ func (e *taskEntry) request(t *rules.Turn) error {
 }
 
 func (e *taskEntry) confirm(t *rules.Turn) error {
-	if err := onlyGM(t, "Подтвердить задание"); err != nil {
+	if err := t.OnlyGM("Подтвердить задание"); err != nil {
 		return err
 	}
 	decision := rules.Text(t.Input["decision"])

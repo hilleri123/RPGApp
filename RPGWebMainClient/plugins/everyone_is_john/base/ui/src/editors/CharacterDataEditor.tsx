@@ -129,7 +129,7 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
 
       {/* tokens */}
       <div className="space-y-1">
-        <div className="text-sm text-white/80">Жетоны (tokens)</div>
+        <div className="text-sm text-white/80">Жетоны</div>
 
         <Input
           type="number"

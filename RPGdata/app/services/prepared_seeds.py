@@ -30,6 +30,7 @@ SINGLE_SEED_FIELDS = {
     "gumshoe.contest.roll": "canvas_seed",
     "john.action.canvas": "canvas_seed",
     "initiative.tie_canvas": "canvas_seed",
+    "prerollconfirm": "canvas_seed",
 }
 
 SEED_STAGES = set(SINGLE_SEED_FIELDS) | {

@@ -159,9 +159,9 @@ export default function CharacterDataView({ data, config }: Props) {
 
   const loadBadge = (x: LoadId | null) => {
     if (!x) return '—';
-    if (x === 'light') return 'Light';
-    if (x === 'normal') return 'Normal';
-    if (x === 'heavy') return 'Heavy';
+    if (x === 'light') return 'Лёгкая';
+    if (x === 'normal') return 'Обычная';
+    if (x === 'heavy') return 'Тяжёлая';
     return String(x);
   };
 
@@ -179,23 +179,11 @@ export default function CharacterDataView({ data, config }: Props) {
             Плейбук: <span className="ml-1 text-white">{playbook ? playbook.title : playbookId ?? '—'}</span>
           </span>
           <span className={pillBase}>
-            Stress: <span className="ml-1 text-white">{stress}</span>
+            Стресс: <span className="ml-1 text-white">{stress}</span>
           </span>
           <span className={pillBase}>
-            Load: <span className="ml-1 text-white">{loadBadge(load)}</span>
+            Нагрузка: <span className="ml-1 text-white">{loadBadge(load)}</span>
           </span>
-
-          {playbook ? (
-            <span className={`${pillBase} border-white/15`}>
-              Default actions включены
-            </span>
-          ) : null}
-        </div>
-
-        <div className="mt-2 text-xs text-white/60">
-          {playbook
-            ? 'Подсветка: (def) — стартовые точки плейбука; “Потрачено вручную” считается поверх них.'
-            : 'Плейбук не выбран — считаем только текущие значения.'}
         </div>
       </div>
 
@@ -205,18 +193,6 @@ export default function CharacterDataView({ data, config }: Props) {
           <div className="flex items-center justify-between">
             <div className="font-medium">Способности</div>
             <span className={pillBase}>Выбрано: {selectedAbilities.length}</span>
-          </div>
-
-          <div className="mt-2 flex flex-wrap gap-2">
-            {selectedAbilities.length ? (
-              selectedAbilities.map((id) => (
-                <span key={id} className={pillBase}>
-                  {id}
-                </span>
-              ))
-            ) : (
-              <span className="text-sm text-white/60">—</span>
-            )}
           </div>
 
           {Array.isArray(playbook.abilities) && playbook.abilities.length ? (
@@ -237,7 +213,7 @@ export default function CharacterDataView({ data, config }: Props) {
       {/* Actions */}
       <div className="rounded-lg border border-white/10 bg-white/5 p-3">
         <div className="flex items-center justify-between gap-3">
-          <div className="font-medium">Навыки (actions)</div>
+          <div className="font-medium">Действия</div>
           {playbook ? (
             <span
               className={pillBase}
@@ -259,10 +235,10 @@ export default function CharacterDataView({ data, config }: Props) {
               <div key={aid} className="rounded-lg border border-white/10 bg-black/20 overflow-hidden">
                 <div className="h-1" style={{ backgroundColor: color }} />
                 <div className="p-3" title={hasDefaults ? defaultTooltipAttr(aid) : undefined}>
-                  <div className="flex items-baseline justify-between gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                     <div className="font-medium">{ATTR_RU[aid] ?? aid}</div>
                     <span className={pillBase} style={{ borderColor: `${color}55` }}>
-                      Resistance: {attrs[aid]}
+                      Сопротивление: {attrs[aid]}
                     </span>
                   </div>
 
@@ -278,7 +254,7 @@ export default function CharacterDataView({ data, config }: Props) {
                           className={`flex items-center justify-between rounded-md px-2 py-1 text-sm border ${
                             isDefaultAction ? 'border-white/10 bg-white/5' : 'border-transparent'
                           }`}
-                          title={isDefaultAction ? `Default: ${def}` : undefined}
+                          title={isDefaultAction ? `От плейбука: ${def}` : undefined}
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             <span
@@ -287,7 +263,7 @@ export default function CharacterDataView({ data, config }: Props) {
                             />
                             <span className="truncate">
                               {ACTION_RU[a.id] ?? a.title}
-                              {isDefaultAction ? <span className="text-xs text-white/60"> (def {def})</span> : null}
+                              {isDefaultAction ? <span className="text-xs text-white/60"> (от плейбука {def})</span> : null}
                             </span>
                           </div>
 
@@ -324,7 +300,6 @@ export default function CharacterDataView({ data, config }: Props) {
                 >
                   <div className="flex items-baseline justify-between gap-2">
                     <div className="text-sm font-medium">{title}</div>
-                    <span className="text-xs text-white/60">{t}</span>
                   </div>
                   {desc ? <div className="text-xs text-white/60 mt-1">{desc}</div> : null}
                 </div>
@@ -339,36 +314,25 @@ export default function CharacterDataView({ data, config }: Props) {
 
       {/* Harm */}
       <div className="rounded-lg border border-white/10 bg-white/5 p-3">
-        <div className="font-medium">Ранения (Harm)</div>
+        <div className="font-medium">Раны</div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-2 text-sm">
           <div className="rounded-md border border-white/10 bg-black/20 p-2">
-            <div className="text-xs text-white/60 mb-1">Уровень 1</div>
+            <div className="text-xs text-white/60 mb-1">Лёгкие</div>
             <div>{harmCell(l1[0])}</div>
             <div>{harmCell(l1[1])}</div>
           </div>
           <div className="rounded-md border border-white/10 bg-black/20 p-2">
-            <div className="text-xs text-white/60 mb-1">Уровень 2</div>
+            <div className="text-xs text-white/60 mb-1">Средние</div>
             <div>{harmCell(l2[0])}</div>
             <div>{harmCell(l2[1])}</div>
           </div>
           <div className="rounded-md border border-white/10 bg-black/20 p-2">
-            <div className="text-xs text-white/60 mb-1">Уровень 3</div>
+            <div className="text-xs text-white/60 mb-1">Тяжёлая</div>
             <div>{harmCell(harm.l3)}</div>
           </div>
         </div>
       </div>
 
-      {/* Items (raw) */}
-      <div className="rounded-lg border border-white/10 bg-white/5 p-3">
-        <div className="font-medium">Предметы (items)</div>
-        <div className="text-sm mt-2">
-          {Array.isArray(value.items) && value.items.length ? (
-            <pre className="text-xs whitespace-pre-wrap text-white/80">{JSON.stringify(value.items, null, 2)}</pre>
-          ) : (
-            <span className="text-white/60">—</span>
-          )}
-        </div>
-      </div>
     </div>
   );
 }

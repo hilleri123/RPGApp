@@ -48,6 +48,12 @@ export function ActionDeclareStage({ user_id, action, value, patch }: any) {
         <div>Жетонов: <span className="text-white/80 tabular-nums">{available}</span></div>
       </div>
 
+      {entry.gm_comment && (
+        <div className="rounded border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-200">
+          Мастер вернул заявку: «{entry.gm_comment}»
+        </div>
+      )}
+
       {/* Описание */}
       <textarea
         className="w-full rounded border bg-zinc-950/30 px-3 py-2 text-sm resize-none"

@@ -218,10 +218,7 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
   const toggleAbility = (aid: string) => {
     const cur = new Set<string>(selectedAbilities);
     if (cur.has(aid)) cur.delete(aid);
-    else {
-      if (cur.size >= abilitiesMax) return;
-      cur.add(aid);
-    }
+    else cur.add(aid);
     setPatch({ abilities: Array.from(cur) });
   };
 
@@ -309,8 +306,7 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
   const setHarmCell = (level: 'l1' | 'l2' | 'l3', idx: number | null, text: string) => {
     const next = structuredClone(value ?? {}) as any;
     next.harm = ensureHarmShape(next.harm);
-    const v = text.trim();
-    const cell = v.length ? v : null;
+    const cell = text.length ? text : null; // пробелы по краям уберут правила, а здесь их ещё набирают
 
     if (level === 'l3') next.harm.l3 = cell;
     if (level === 'l2' && idx != null) next.harm.l2[idx] = cell;
@@ -347,27 +343,23 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
 
         <div className="mt-4">
           <div className="text-sm text-muted-foreground">
-            Способности ({selectedAbilities.length}/{abilitiesMax})
+            Способности: {selectedAbilities.length} (у нового персонажа {abilitiesMax})
           </div>
 
           {playbook ? (
             <div className="flex flex-col gap-2 mt-2">
               {(playbook.abilities ?? []).map((a) => {
                 const checked = selectedAbilities.includes(a.id);
-                const disabled = !checked && selectedAbilities.length >= abilitiesMax;
 
                 return (
                   <label
                     key={a.id}
-                    className={`rounded border px-2 py-2 text-sm cursor-pointer ${checked ? 'bg-muted' : ''} ${
-                      disabled ? 'opacity-50 cursor-not-allowed' : ''
-                    }`}
+                    className={`rounded border px-2 py-2 text-sm cursor-pointer ${checked ? 'bg-muted' : ''}`}
                   >
                     <input
                       type="checkbox"
                       className="mr-2"
                       checked={checked}
-                      disabled={disabled}
                       onChange={() => toggleAbility(a.id)}
                     />
                     <span className="font-medium">{a.title}</span>
@@ -387,7 +379,7 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
       {/* ACTIONS header + summary */}
       <div className="rounded border p-3">
         <div className="flex items-center justify-between gap-3">
-          <div className="font-medium">Навыки (actions)</div>
+          <div className="font-medium">Действия</div>
           <div
             className="text-xs text-muted-foreground"
             title="Ручные очки = сумма max(0, текущее - значение по умолчанию плейбука)."
@@ -407,7 +399,7 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
                 <div className="font-medium">
                   {ATTR_RU[aid] ?? config.attributes?.find((x) => x.id === aid)?.title ?? aid}
                 </div>
-                <div className="text-xs text-muted-foreground">Атрибут (для resistance): {attrs[aid]}</div>
+                <div className="text-xs text-muted-foreground">Кубиков на сопротивление: {attrs[aid]}</div>
 
                 <div className="mt-3 flex flex-col gap-2">
                   {(actionsByAttr[aid] ?? []).map((a) => {
@@ -426,7 +418,7 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
                         <div className="w-28 text-sm">
                           {ACTION_RU[a.id] ?? a.title}
                           {isDefaultAction ? (
-                            <span className="text-xs text-muted-foreground"> (def {def})</span>
+                            <span className="text-xs text-muted-foreground"> (от плейбука {def})</span>
                           ) : null}
                         </div>
                         <Input
@@ -449,7 +441,7 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
       {/* Stress / Load */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div>
-          <div className="text-sm text-muted-foreground">Stress</div>
+          <div className="text-sm text-muted-foreground">Стресс</div>
           <Input
             type="number"
             value={value.stress ?? 0}
@@ -459,16 +451,16 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
         </div>
 
         <div>
-          <div className="text-sm text-muted-foreground">Load</div>
+          <div className="text-sm text-muted-foreground">Нагрузка</div>
           <select
-            className="w-full text-black border rounded px-3 py-2 text-sm bg-background"
+            className="w-full border border-gray-600 rounded px-3 py-2 text-sm text-white bg-gray-800"
             value={(value.load ?? '') as any}
             onChange={(e) => setPatch({ load: e.target.value ? (e.target.value as LoadId) : null })}
           >
             <option value="">—</option>
             {(config.loads ?? []).map((l) => (
               <option key={l.id} value={l.id}>
-                {l.id} ({l.value})
+                {l.title ?? l.id} ({l.value})
               </option>
             ))}
           </select>
@@ -478,7 +470,7 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
       </div>
       <div className="rounded border p-3">
         <div className="text-sm text-muted-foreground">
-          Traumas ({selectedTraumas.length}/{traumaMax})
+          Травмы ({selectedTraumas.length}/{traumaMax})
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
@@ -507,7 +499,6 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
                     onChange={() => toggleTrauma(t.id)}
                   />
                   <span className="font-medium">{title}</span>
-                  <span className="text-xs text-muted-foreground">({t.id})</span>
                 </div>
 
                 {desc ? <div className="text-xs text-muted-foreground mt-1">{desc}</div> : null}
@@ -521,11 +512,11 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
 
       {/* Harm 2/2/1 */}
       <div className="rounded border p-3">
-        <div className="font-medium">Harm</div>
+        <div className="font-medium">Раны</div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
           <div>
-            <div className="text-sm text-muted-foreground">Level 1 (2)</div>
+            <div className="text-sm text-muted-foreground">Лёгкие</div>
             <div className="flex flex-col gap-2">
               {[0, 1].map((i) => (
                 <Input
@@ -539,7 +530,7 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
           </div>
 
           <div>
-            <div className="text-sm text-muted-foreground">Level 2 (2)</div>
+            <div className="text-sm text-muted-foreground">Средние</div>
             <div className="flex flex-col gap-2">
               {[0, 1].map((i) => (
                 <Input
@@ -553,7 +544,7 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
           </div>
 
           <div>
-            <div className="text-sm text-muted-foreground">Level 3 (1)</div>
+            <div className="text-sm text-muted-foreground">Тяжёлая</div>
             <Input
               value={harm.l3 ?? ''}
               onChange={(e) => setHarmCell('l3', null, e.target.value)}
@@ -561,10 +552,6 @@ export default function CharacterDataEditor({ data, config, issues, onChange }: 
             />
           </div>
         </div>
-      </div>
-
-      <div className="text-xs text-muted-foreground">
-        Items редактируются отдельно как сущности item; здесь можно хранить ссылки/встроенные записи.
       </div>
     </div>
   );

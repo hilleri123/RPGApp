@@ -18,6 +18,8 @@ MOVED = {
     "gumshoe_with_tasks": "GUMSHOE_WITH_TASKS",
     "ezoterrorists": "Ezoterrorists",
     "trail_of_cthulhu": "Trail of Cthulhu",
+    "blades_in_the_dark": "Blades in the Dark",
+    "everyone_is_john": "Everyone is John",
 }
 # Ходы, которые сервис считает и для остальных систем.
 MOVED_ACTIONS = frozenset({"common.free_dice_roll"})

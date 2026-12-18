@@ -8,7 +8,7 @@ import (
 
 // Dialog — «Разговор с НПС»: мастер просит у персонажей очки навыков за сведения, игроки соглашаются или нет.
 type Dialog struct {
-	noDraft
+	rules.NoDraft
 	skills *Skills
 }
 
@@ -55,7 +55,7 @@ func (Dialog) Visible(t *rules.Turn) []string {
 }
 
 func (d Dialog) Start(t *rules.Turn) error {
-	if err := onlyGM(t, "Начать разговор"); err != nil {
+	if err := t.OnlyGM("Начать разговор"); err != nil {
 		return err
 	}
 	t.Begin(dialogSelect, dialogContext{SceneID: t.Scene.ID, Skills: d.skills.config()})
@@ -76,14 +76,14 @@ func (d Dialog) Submit(t *rules.Turn) error {
 	case dialogConfirm:
 		err = confirmSpend(t, e)
 	case dialogResult:
-		if err = onlyGM(t, "Закончить разговор"); err == nil {
+		if err = t.OnlyGM("Закончить разговор"); err == nil {
 			for _, p := range e.Spent {
 				spend(t, rules.Character, t.Character(p.Character), p.Skill, p.Cost)
 			}
 			t.Finish(done)
 		}
 	default:
-		err = errStage
+		err = rules.ErrStage
 	}
 	if err == nil {
 		t.SaveContext(c)
@@ -92,7 +92,7 @@ func (d Dialog) Submit(t *rules.Turn) error {
 }
 
 func (d Dialog) choose(t *rules.Turn, e *dialogEntry) error {
-	if err := onlyGM(t, "Выбрать участников"); err != nil {
+	if err := t.OnlyGM("Выбрать участников"); err != nil {
 		return err
 	}
 	*e = dialogEntry{}
@@ -116,7 +116,7 @@ func (d Dialog) choose(t *rules.Turn, e *dialogEntry) error {
 }
 
 func (d Dialog) ask(t *rules.Turn, e *dialogEntry) error {
-	if err := onlyGM(t, "Вести разговор"); err != nil {
+	if err := t.OnlyGM("Вести разговор"); err != nil {
 		return err
 	}
 	var in struct {

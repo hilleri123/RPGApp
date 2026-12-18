@@ -41,8 +41,15 @@ export function preparedRollAutoPayload(args: {
       if (String(entry.playerUserId ?? '') !== viewer) return null;
       return { usePreparedSeed: true };
     }
-    case 'initiative.tie_canvas':
+    case 'initiative.tie_canvas': {
+      const turn = ctx.order?.[ctx.currentIndex];
+      if (String(turn?.ownerUserId ?? '') !== viewer) return null;
       return { usePreparedSeed: true };
+    }
+    case 'prerollconfirm': {
+      if (String(ctx.player_user_id ?? '') !== viewer) return null;
+      return { usePreparedSeed: true };
+    }
     default:
       return null;
   }

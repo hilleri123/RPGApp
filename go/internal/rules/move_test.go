@@ -22,7 +22,9 @@ type desk struct {
 	key   string
 	// system — правила стола, пусто — Dungeon World.
 	system string
-	total  int // что выпадет в следующем броске
+	// starter — кто начал ход.
+	starter string
+	total   int // что выпадет в следующем броске
 }
 
 func newDesk(t *testing.T, key string) *desk {
@@ -47,10 +49,13 @@ func newDesk(t *testing.T, key string) *desk {
 
 func (d *desk) try(kind, actor string, input map[string]any) rules.Response {
 	d.Helper()
+	if kind == "start" {
+		d.starter = actor
+	}
 	var request rules.Request
 	err := rules.Decode(map[string]any{
 		"system": cmp.Or(d.system, "dungeon_world"), "kind": kind, "actionKey": d.key, "actorUserId": actor, "input": input,
-		"participants": map[string]any{"gmUserId": gm, "initiatorUserId": gm}, "scene": d.scene, "workflow": d.turn,
+		"participants": map[string]any{"gmUserId": gm, "initiatorUserId": d.starter}, "scene": d.scene, "workflow": d.turn,
 		"links": map[string]any{"characterToUserId": map[string]any{hero: player, friend: "friend"}},
 	}, &request)
 	if err != nil {

@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import base64
 import json
 
 import pytest
 import pytest_asyncio
 import world
 from stand import eventually
+from world import PNG, Move, sheet
 
 pytestmark = pytest.mark.asyncio
-PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 64).decode()
 
 SHEET = {
     "hit_difficulty": 4, "initial_skills": {"health": 8, "stability": 6, "shooting": 6},
@@ -58,33 +57,6 @@ async def cellar(server):
         server.rules.restore()
         await table.close()
     assert server.tracebacks() == before, "сервер бросил исключение:\n" + server.log_tail()
-
-
-class Move:
-    """Один ход: шаги от разных людей и ожидание стадии."""
-
-    def __init__(self, table, key: str) -> None:
-        self.t, self.key, self.id = table, key, ""
-
-    async def start(self, seat) -> "Move":
-        await seat.act("run_scene_action", scene_id=self.t.scene_id, action_key=self.key)
-        self.id = (await eventually(
-            lambda: [a for a in seat.all("action") if a["status"] == "active" and a["actionKey"] == self.key],
-            what=self.key))[0]["id"]
-        return self
-
-    async def step(self, seat, stage: str, **data) -> None:
-        await seat.act("submit_action_step", action_id=self.id, input=data)
-        await eventually(lambda: self.now()["stageKey"].endswith(stage), what=f"{self.key}: {stage}, а не {self.now()}")
-
-    def now(self) -> dict:
-        action = self.t.m.one("action", self.id)  # мастер видит все ходы
-        assert not action.get("issues"), action["issues"]
-        return action["workflow"]
-
-
-def sheet(t, name: str) -> dict:
-    return t.m.one("player_character", t.hero(name))["data"]
 
 
 async def test_player_shoots_monster(cellar):

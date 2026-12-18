@@ -24,7 +24,7 @@ export function ActionResultStage({ user_id, action }: any) {
         <div className="flex items-center gap-2 rounded border border-red-500/40 bg-red-500/10 px-3 py-2">
           <XCircle className="w-5 h-5 text-red-400 shrink-0" />
           <div className="text-sm">
-            <div className="font-semibold text-red-300">Отклонено мастером</div>
+            <div className="font-semibold text-red-300">Отклонено мастером. Джоном управляет тот же голос</div>
             {entry.gm_comment && <div className="text-white/60 italic mt-0.5">«{entry.gm_comment}»</div>}
           </div>
         </div>
