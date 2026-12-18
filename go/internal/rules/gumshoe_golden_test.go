@@ -41,11 +41,37 @@ func bare(value any) any {
 	return value
 }
 
+// returned — навыки, вернувшиеся в игру «с заданиями»: на них держатся старые препятствия и NPC.
+var returned = []string{"archaeology", "research", "history", "military_history", "cryptography", "inspiration", "infiltration", "surveillance"}
+
+// withoutReturned убирает их из справочников ответа: прежде их там не было.
+func withoutReturned(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		for key := range v {
+			v[key] = withoutReturned(v[key])
+		}
+	case []any:
+		v = slices.DeleteFunc(v, func(item any) bool {
+			skill := rules.Map(item)
+			return skill["group"] != nil && slices.Contains(returned, rules.Text(skill["id"]))
+		})
+		for i := range v {
+			v[i] = withoutReturned(v[i])
+		}
+		return v
+	}
+	return value
+}
+
 // Отличия от прежних ответов — только намеренные, и каждое названо.
 func TestMovesOfGumshoe(t *testing.T) {
 	replay(t, "gumshoe_moves.json.gz", func(w *walk, step *walkStep, was, now map[string]any) bool {
 		bare(was)
 		bare(now)
+		if w.System == "gumshoe_with_tasks" {
+			withoutReturned(now)
+		}
 		before, after := dig(was, "ход", "context"), dig(now, "ход", "context")
 		a, b := dig(before, "entry"), dig(after, "entry")
 		if a == nil {
@@ -204,6 +230,9 @@ func TestCardsOfGumshoe(t *testing.T) {
 				t.Fatal(err)
 			}
 			was, now := plain(t, c.Was), plain(t, got)
+			if c.System == "gumshoe_with_tasks" {
+				withoutReturned(now)
+			}
 			if c.Kind != "validate" {
 				bare(was)
 				bare(now)
