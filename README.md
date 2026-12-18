@@ -6,7 +6,7 @@
 
 | Сервис | Описание | Порт (dev) |
 |--------|----------|------------|
-| **RPGdata** | API, WebSocket сессий и лобби, плагины систем | 6601 |
+| **RPGdata** | API, WebSocket сессий и лобби | 6601 |
 | **RPGWebMainClient** | UI мастера и игрока | 6602 |
 | **mcp** | Инструменты для ИИ поверх `/api/v1` (`go/cmd/mcp`), снаружи — адрес сайта + `/mcp` | — |
 | **auth** | Общий вход: имена, пароли, Telegram, токены людей и сервисов (`go/cmd/auth`), только внутри compose | — |
@@ -91,9 +91,9 @@ UI: `/campaigns` — список и управление; в лобби мас�
 cd go && go test -race ./...
 ```
 
-## Плагины систем
+## Правила игр
 
-Регистрируются в `RPGdata/plugins/`. Поддерживаются, в частности: Dungeon World, GUMSHOE (Trail, Ezoterrorists), PbtA, Blades in the Dark и др. Архитектура: entity managers + workflow UI на клиенте.
+Dungeon World, GUMSHOE (с заданиями, Ezoterrorists, Trail of Cthulhu), Blades in the Dark и Everyone is John. Ходы и карточки считает сервис `go/cmd/rules`, экраны — в `RPGWebMainClient/rules/`. Как добавить свой ход — [docs/src/chapters/35-rules](docs/src/chapters/35-rules/_index.tex).
 
 ## Разработка
 
@@ -102,15 +102,17 @@ cd go && go test -race ./...
 git checkout -b feature/my-change
 
 # Миграции (в контейнере или локально)
-cd RPGdata && alembic upgrade head
+(cd RPGdata && alembic upgrade head)
 
-# Тесты
-cd RPGdata && pytest
+# Тесты бэкенда, когда стенд поднят: минут пять, части идут одновременно
+./run-tests.sh
+
+# Тесты сервисов на Go
+(cd go && go test ./...)
 ```
 
-Правила проекта — в [CLAUDE.md](CLAUDE.md).
+Правила проекта — в [AGENTS.md](AGENTS.md).
 
 ## Документация
 
 - [Игровые термины](RPGdata/docs/PLAY_TERMS.md)
-- [Roll Kit (броски)](RPGdata/docs/ROLL_KIT.md)

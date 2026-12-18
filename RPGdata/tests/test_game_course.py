@@ -7,6 +7,7 @@ import pytest
 
 import app.main  # noqa: F401  (resolves circular imports)
 from app.services import game_course as gr
+from app.services.game_text import clean_text, roll_line
 
 T0 = datetime(2026, 11, 17, 16, 40, tzinfo=timezone.utc)
 
@@ -86,17 +87,14 @@ async def test_private_messages_to_master_and_players():
     assert await gr.recipients(_Db(["p1", None], [222, 111, 111]), gs) == {"telegram_ids": [111, 222]}
 
 
-# ── Общие ходы ──────────────────────────────────────────────────────────────
+# ── Строки ──────────────────────────────────────────────────────────────────
 
 
-def test_grant_xp_resolves_links():
-    from plugins.common.report import describe_common_action
+def test_links_become_names():
+    text = "Отравил [//location:22222222-2222-2222-2222-222222222222] и [//npc:33333333-3333-3333-3333-333333333333|волка]"
+    assert clean_text(text, {"22222222-2222-2222-2222-222222222222": "Лес"}) == "Отравил Лес и волка"
 
-    described = describe_common_action(
-        {"actionKey": "grant_xp", "workflow": {"stageData": {
-            "amount": 3, "characters": [{"id": "a", "name": "Жук"}],
-            "comment": "Отравил [//location:22222222-2222-2222-2222-222222222222]",
-        }}},
-        {"22222222-2222-2222-2222-222222222222": "Лес"},
-    )
-    assert described == {"title": "Опыт", "lines": ["+3 опыта: Жук", "Отравил Лес"], "roll_seeds": []}
+
+def test_roll_in_words():
+    assert roll_line({"dice": [6, 2], "total": 10, "expression": "2d6", "outcome": "hit_10_plus"}) == "2d6: 6 + 2 = 10 — 10+, полный успех"
+    assert roll_line({"total": 3}) == "итог 3"

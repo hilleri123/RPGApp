@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScenarioScopedApiService } from '@/app/services/api/scenario_scoped';
 import { saveCard, type CardBase } from '@/app/services/saveCard';
-import { loadPluginEditorConfigs } from '@/app/services/loadPluginEditorConfigs';
+import { loadRulesEditorConfigs } from '@/app/services/loadRulesEditorConfigs';
 import {
   getNameGeneratorEntries,
   type NameGeneratorEntry,
@@ -248,7 +248,7 @@ export function useScenarioObjectDialog<
       const scope = { scope: 'scenario' as const, id: scenarioId };
       const initContext = rulesRef.current?.context ?? EMPTY_RULES_CONTEXT;
 
-      const dict = await loadPluginEditorConfigs({
+      const dict = await loadRulesEditorConfigs({
         scope,
         kinds,
         needInit: !objectId,

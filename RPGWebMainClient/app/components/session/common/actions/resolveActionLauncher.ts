@@ -12,10 +12,10 @@ export const COMMON_LAUNCHERS: Record<string, ComponentType<ActionLaunchProps>> 
 
 export function resolveActionLauncher(
   actionKey: string,
-  PluginLaunchHandler?: ComponentType<ActionLaunchProps> | null,
+  RulesLaunchHandler?: ComponentType<ActionLaunchProps> | null,
 ): ComponentType<ActionLaunchProps> {
   const common = COMMON_LAUNCHERS[actionKey];
   if (common) return common;
-  if (PluginLaunchHandler) return PluginLaunchHandler;
+  if (RulesLaunchHandler) return RulesLaunchHandler;
   return DefaultActionLaunchButton;
 }

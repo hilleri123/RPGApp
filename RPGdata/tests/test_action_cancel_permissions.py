@@ -8,8 +8,8 @@ from app.services.action_cancel_policy import (
     action_progress_locks_initiator,
     user_may_cancel_action,
 )
-from app.scheme.session.plugin_actions import ActionRecord
-from plugins.common.types import ActionParticipants
+from app.scheme.session.actions import ActionRecord
+from app.rules.types import ActionParticipants
 
 
 def _action(**kwargs) -> ActionRecord:

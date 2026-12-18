@@ -9,7 +9,7 @@ import type { CharacterWallet, Currency } from '@/app/services/types2';
 import { useScenarioOptional } from '@/app/components/scenarios/ScenarioContext';
 import { WalletPanel } from './WalletPanel';
 
-/** Мастер правит валюты сценария: перекрывают набор плагина по id, можно добавить свои. */
+/** Мастер правит валюты сценария: перекрывают набор правил по id, можно добавить свои. */
 function CurrenciesEditor({ api, onSaved }: { api: WalletsApiService; onSaved: () => void }) {
   const [rows, setRows] = useState<Currency[]>([]);
   const [open, setOpen] = useState(false);
@@ -47,7 +47,7 @@ function CurrenciesEditor({ api, onSaved }: { api: WalletsApiService; onSaved: (
 export function ScenarioWalletTab({ characterId, readOnly = false }: { characterId: string; readOnly?: boolean }) {
   const ctx = useScenarioOptional() as any;
   const scenarioId: string | null = ctx?.scenarioId ?? null;
-  const PluginEditor = ctx?.pluginUI?.WalletDataEditor;
+  const RulesEditor = ctx?.rulesUI?.WalletDataEditor;
   const api = useMemo(() => (scenarioId ? new WalletsApiService(scenarioId) : null), [scenarioId]);
   const [wallet, setWallet] = useState<CharacterWallet | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +86,7 @@ export function ScenarioWalletTab({ characterId, readOnly = false }: { character
     onConvert: (from: string, to: string, amount: number) => run(api.convert(characterId, from, to, amount)),
   };
 
-  const Editor = PluginEditor ?? WalletPanel;
+  const Editor = RulesEditor ?? WalletPanel;
   return (
     <div className="space-y-2">
       {error && <div className="text-xs text-red-400">{error}</div>}

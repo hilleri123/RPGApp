@@ -354,10 +354,10 @@ export function NpcItemsTab({ dlg }: any) {
   );
 }
 
-export function NpcRulesTab({ dlg, pluginUI }: any) {
+export function NpcRulesTab({ dlg, rulesUI }: any) {
   const { readOnly } = useDialogMode();
-  const Editor = pluginUI?.NPCDataEditor;
-  const View = pluginUI?.NPCDataView;
+  const Editor = rulesUI?.NPCDataEditor;
+  const View = rulesUI?.NPCDataView;
   const rulesLoading = !!dlg.rulesLoading;
   const hasConfig = dlg.config != null;
 

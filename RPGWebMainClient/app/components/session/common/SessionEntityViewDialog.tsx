@@ -9,8 +9,8 @@ import { getNpcStyle } from '@/lib/constants';
 import type { GameItem, Location, NPC, PlayerCharacter } from '@/app/services/types2';
 import type { SeenDataAccess } from '@/app/services/types/playerSeen';
 import { cn } from '@/lib/utils';
-import type { PluginUI } from '@/app/plugins/pluginTypes';
-import { SessionEntityPluginDataView } from './SessionEntityPluginDataView';
+import type { RulesUI } from '@/app/rules/types';
+import { SessionEntityRulesView } from './SessionEntityRulesView';
 import { EntityJournal } from '@/app/components/chronicle/EntityJournal';
 
 export type SessionEntityViewKind = 'npc' | 'game_item' | 'player_character' | 'location';
@@ -26,7 +26,7 @@ type SessionEntityViewDialogProps = {
   canOpenData?: boolean;
   onCloseData?: () => void;
   canCloseData?: boolean;
-  pluginUI?: PluginUI | null;
+  rulesUI?: RulesUI | null;
   scenarioId?: string | null;
   sceneId?: string | null;
 };
@@ -128,7 +128,7 @@ export function SessionEntityViewDialog({
   canOpenData = false,
   onCloseData,
   canCloseData = false,
-  pluginUI,
+  rulesUI,
   scenarioId,
   sceneId,
 }: SessionEntityViewDialogProps) {
@@ -194,10 +194,10 @@ export function SessionEntityViewDialog({
           <DescriptionBlock title="Описание" html={description} />
 
           {rulesData && KINDS_WITH_RULES_DATA.includes(kind) ? (
-            <SessionEntityPluginDataView
+            <SessionEntityRulesView
               kind={kind}
               data={rulesData}
-              pluginUI={pluginUI}
+              rulesUI={rulesUI}
               scenarioId={scenarioId}
               sceneId={sceneId}
               entityId={entity.id ? String(entity.id) : null}

@@ -62,7 +62,7 @@ flowchart TD
     ObsWS["/session-obs/ws/{code}"]
     Parse["SessionActionBase.parse_action"]
     Mgr["CurrentSessionManager"]
-    Plugin["Фабрика правил (плагин)"]
+    Rules["Сервис правил (Go)"]
     Redis[("Redis JSON: launched:{id}")]
     PG[("PostgreSQL")]
     Build["build_master/player/observer_update"]
@@ -70,8 +70,8 @@ flowchart TD
     Client -->|"JSON action"| WS
     WS --> Parse
     Parse --> Mgr
-    Mgr -->|"workflow.start / submit / patch"| Plugin
-    Plugin --> Mgr
+    Mgr -->|"сцена и состояние хода"| Rules
+    Rules -->|"новое состояние и операции"| Mgr
     Mgr -->|"runtime-поля"| Redis
     Mgr -->|"data / tags сущностей"| PG
     Mgr -->|"список изменённых полей"| Build
@@ -98,17 +98,13 @@ flowchart TD
 
 Ролевые фильтры полей заданы в [managers/session/\_\_init\_\_.py](../RPGdata/app/managers/session/__init__.py): `MASTER_ALWAYS_FIELDS`, `PLAYER_ALWAYS_FIELDS`, `OBSERVER_ALWAYS_FIELDS`.
 
-## Система плагинов правил
+## Правила игр
 
-Правила постепенно переезжают в сервис `rules`, как он устроен — в [AGENTS.md](../AGENTS.md). Ниже — то, что ещё считают плагины.
+Карточки и ходы каждой системы считает сервис [go/cmd/rules](../go/cmd/rules/main.go), по пакету на систему в [go/internal/rules](../go/internal/rules/). Систему называет `Scenario.rule_id_str`, полный список — в [systems.py](../RPGdata/app/rules/systems.py).
 
-Каждая ролевая система — отдельный плагин. Сценарий указывает систему в `Scenario.rule_id_str`, и по нему подбирается фабрика.
+В игру сервис не пишет: на каждый шаг хода ядро отдаёт ему сцену и прежнее состояние, а он возвращает новое состояние и операции. Почему так и что будет, если он не ответил, — в [AGENTS.md](../AGENTS.md). Как написать свой ход — глава «Правила игр» [технической документации](src/chapters/35-rules/_index.tex).
 
-**Бэкенд:** `DirPluginRegistry` ([registry_singleton.py](../RPGdata/app/plugins/registry_singleton.py)) сканирует `plugins/**/backend/plugin.py` и вызывает `create_plugin()`. Зарегистрировано 8 плагинов: `pbta_base`, `dungeon_world`, `gumshoe` (+ 3 варианта), `blades_in_the_dark`, `everyone_is_john`.
-
-**Фронтенд:** зеркальная структура в `RPGWebMainClient/plugins/**`; `getPluginUI(rule_id_str)` ([uiRegistry.tsx](../RPGWebMainClient/app/plugins/uiRegistry.tsx)) лениво импортирует редакторы, вьюхи и `ActionHandler`. Если экспорта нет — подставляется заглушка из [mock.tsx](../RPGWebMainClient/app/plugins/mock.tsx).
-
-Единая точка входа на бэкенде — `BaseRulesFactory.handle(kind, entity, payload)` с видами `actions.list`, `workflow.start`, `workflow.submit`, `workflow.patch`, плюс CRUD-контракты `schema`, `config`, `options`, `validate`, `init`.
+**Клиент:** экраны системы лежат в [RPGWebMainClient/rules](../RPGWebMainClient/rules/), их подбирает `getRulesUI(rule_id_str)` ([uiRegistry.tsx](../RPGWebMainClient/app/rules/uiRegistry.tsx)). Нет своего экрана — показывается заглушка из [mock.tsx](../RPGWebMainClient/app/rules/mock.tsx).
 
 ## Конвейер perform_move (Dungeon World)
 
@@ -130,14 +126,14 @@ flowchart LR
     end
 ```
 
-Ключевые файлы: [workflow.py](../RPGdata/plugins/pbta/dungeon_world/base/backend/workflows/perform_move/workflow.py), [stage_store.py](../RPGdata/plugins/pbta/dungeon_world/base/backend/workflows/perform_move/stage_store.py), стадии в `stages/`.
+Код — в [dungeonworld](../go/internal/rules/dungeonworld/): `perform_move.go` ведёт стадии, `move_state.go` описывает состояние, `changes.go` — заявку на урон, лечение и ресурсы.
 
-Важные детали контракта:
+Что важно знать экрану:
 
-- Выбранные ходы лежат в `context.entry.moves[]` (массив `MoveRef`), **не** в `entry.move`.
-- Результаты броска — в `context.entry.roll` (`dice`, `total`, `outcome`, `result_text`).
-- `stageData.wizard.steps[]` несёт флаги `disabled`, `readonly`, `frozen`, `editable`, по которым UI решает, что показывать и что можно править.
-- Побочные эффекты на мир накапливаются в `stageData.sessionPatch` и применяются в стадиях `apply` / `damage_apply`.
+- Выбранные ходы лежат в `context.entry.moves[]` (массив), **не** в `entry.move`.
+- Результат броска — в `context.entry.roll` (`dice`, `total`, `outcome`, `result_text`).
+- `stageData.wizard.steps[]` несёт флаги `disabled`, `readonly`, `frozen`, `editable`, по которым экран решает, что показывать и что можно править.
+- Строки заявки копятся в состоянии хода, а объекты меняются разом, когда мастер завершает ход.
 
 ## Аутентификация
 

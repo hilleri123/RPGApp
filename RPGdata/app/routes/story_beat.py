@@ -13,7 +13,7 @@ from app.infrastructure.database import get_async_session as get_db
 from app.auth import require_master
 from app import models, scheme
 from app.scheme.common import dump_entity_fields
-from plugins.common.types.validation import PluginPayload
+from app.rules.types import EntityPayload
 from ._helpers import (
         get_scenario_or_404,
         get_scenario_edit,
@@ -92,7 +92,7 @@ async def validate_story_beat(
     db: AsyncSession = Depends(get_db),
 ):
     # пока просто эхо
-    result = PluginPayload(
+    result = EntityPayload(
         data=payload.data,
         tags=[]
     )

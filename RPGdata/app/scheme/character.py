@@ -21,7 +21,7 @@ class CharacterProfileFields(BaseModel):
     tags: Optional[list[str]] = None
 
 class CharacterDataBase(CharacterProfileFields):
-    """+ data для plugin-полей"""
+    """+ data с полями правил"""
     data: Dict[str, Any] = Field(default_factory=dict)
 
 # PlayerCharacterBase теперь просто наследует:

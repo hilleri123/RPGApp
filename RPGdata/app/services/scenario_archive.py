@@ -699,7 +699,7 @@ async def import_scenario_archive(
             from app.rules import systems
 
             if not systems.known(str(rule_id)):
-                report.warnings.append(f"rule plugin not found on target stand: {rule_id}")
+                report.warnings.append(f"rules not found on target stand: {rule_id}")
 
         sc_data = _filter_columns(
             models.Scenario,

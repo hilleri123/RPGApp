@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from plugins.common.types import ValidateResult
+from app.rules.types import ValidateResult
 
 
 class Issue(BaseModel):

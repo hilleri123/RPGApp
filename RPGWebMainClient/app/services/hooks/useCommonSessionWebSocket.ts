@@ -28,7 +28,7 @@ export interface CommonSessionWebSocketResult {
   notifications: import('../types/session.notification').SessionNotification[];
   audio_queue: import('../types/audio').AudioQueueEntry[];
 
-  pluginUI: import('@/app/plugins/pluginTypes').PluginUI | null;
+  rulesUI: import('@/app/rules/types').RulesUI | null;
 
   // методы
   changeNoteStatus: (note_id: string, status: null | 'pending' | 'completed') => void;
@@ -69,7 +69,7 @@ export function useCommonSessionWebSocket(sessionId: string): CommonSessionWebSo
       message_replies: playerData.message_replies ?? [],
       notifications: playerData.notifications ?? [],
       audio_queue: [],
-      pluginUI: playerData.pluginUI ?? null,
+      rulesUI: playerData.rulesUI ?? null,
       readNotififcations: playerData.readNotififcations,
       submitActionStep: playerData.submitActionStep,
       patchActionStep: playerData.patchActionStep,
@@ -102,7 +102,7 @@ export function useCommonSessionWebSocket(sessionId: string): CommonSessionWebSo
       message_replies: playerData.message_replies ?? [],
       notifications: playerData.notifications ?? [],
       audio_queue: [],
-      pluginUI: playerData.pluginUI ?? null,
+      rulesUI: playerData.rulesUI ?? null,
       readNotififcations: playerData.readNotififcations,
       submitActionStep: playerData.submitActionStep,
       patchActionStep: playerData.patchActionStep,
@@ -135,7 +135,7 @@ export function useCommonSessionWebSocket(sessionId: string): CommonSessionWebSo
     message_replies: masterData.message_replies ?? [],
     notifications: masterData.notifications ?? [],
     audio_queue: masterData.audio_queue ?? [],
-    pluginUI: masterData.pluginUI ?? null,
+    rulesUI: masterData.rulesUI ?? null,
     readNotififcations: masterData.readNotififcations,
     submitActionStep: masterData.submitActionStep,
     patchActionStep: masterData.patchActionStep,

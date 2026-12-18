@@ -13,12 +13,12 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 export const OBSTACLE_HIDDEN_TAG = 'hidden';
 
 export function ObstacleEditorPanel(props: { config?: any; onBack?: () => void }) {
-  const { pluginUI } = useScenario();
+  const { rulesUI } = useScenario();
   const { readOnly, editingObstacleIdx, currentObstacle, patchObstacleAt, removeObstacleAt } =
     useSceneExposures();
 
-  const ObstacleEditor = pluginUI?.ObstacleDataEditor;
-  const ObstacleView = pluginUI?.ObstacleDataView;
+  const ObstacleEditor = rulesUI?.ObstacleDataEditor;
+  const ObstacleView = rulesUI?.ObstacleDataView;
 
   if (editingObstacleIdx == null) return null;
   if (!currentObstacle) return <div className="text-sm text-gray-400">Не найдено.</div>;
@@ -126,7 +126,7 @@ export function ObstacleEditorPanel(props: { config?: any; onBack?: () => void }
         </div>
 
         <div className="rounded-md border border-gray-700 bg-gray-950 p-3 space-y-2">
-          <div className="text-xs text-gray-400">Правила (плагин)</div>
+          <div className="text-xs text-gray-400">Правила</div>
 
           {ObstacleEditor ? (
             readOnly ? (
@@ -147,7 +147,7 @@ export function ObstacleEditorPanel(props: { config?: any; onBack?: () => void }
             )
           ) : (
             <div className="text-sm text-gray-400">
-              Плагин не дал ObstacleDataEditor.
+              У этих правил нет полей для препятствий.
             </div>
           )}
 

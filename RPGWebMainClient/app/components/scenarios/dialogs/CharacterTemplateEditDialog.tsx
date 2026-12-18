@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { EntityEditDialogShell, EntityEditDealogProps } from './common/EntityEditDialogShell';
 import { useScenarioOptional } from '../ScenarioContext';
 import { useCharacterTemplateDialog } from '@/app/services/hooks/templates/dialogs/useCharacterTemplateDialog';
-import { getPluginUI } from '@/app/plugins/uiRegistry';
+import { getRulesUI } from '@/app/rules/uiRegistry';
 import { CharacterMainTab, CharacterItemsTab, CharacterRulesTab } from './tabs/character';
 
 export function CharacterTemplateEditDialog({
@@ -20,10 +20,10 @@ export function CharacterTemplateEditDialog({
   const scenario = scenarioCtx?.scenario ?? null;
   const resolvedPackId = templateSetId ?? scenario?.template_set_id ?? '';
 
-  const pluginUI = useMemo(() => {
-    const rule = ruleIdStr ?? scenario?.rule_id_str ?? scenarioCtx?.pluginId ?? null;
-    return rule ? getPluginUI(rule) : null;
-  }, [ruleIdStr, scenario, scenarioCtx?.pluginId]);
+  const rulesUI = useMemo(() => {
+    const rule = ruleIdStr ?? scenario?.rule_id_str ?? scenarioCtx?.system ?? null;
+    return rule ? getRulesUI(rule) : null;
+  }, [ruleIdStr, scenario, scenarioCtx?.system]);
 
   const dlg = useCharacterTemplateDialog({
     open: open && Boolean(resolvedPackId),
@@ -56,7 +56,7 @@ export function CharacterTemplateEditDialog({
         content: (
           <CharacterRulesTab
             dlg={dlg}
-            pluginUI={pluginUI}
+            rulesUI={rulesUI}
             rulesMode={readOnly ? 'view' : 'edit'}
           />
         ),

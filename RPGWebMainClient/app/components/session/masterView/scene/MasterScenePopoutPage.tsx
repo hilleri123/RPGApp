@@ -35,7 +35,7 @@ export default function MasterScenePopoutPage({ sceneId }: { sceneId: string }) 
     presentedEntity,
     dismissPresentedEntity,
     selfPlayer,
-    pluginUI,
+    rulesUI,
   } = useSessionWebSocket(sessionId);
 
   const setCurrentSceneId = useMasterUiStore((s) => s.setCurrentSceneId);
@@ -102,7 +102,7 @@ export default function MasterScenePopoutPage({ sceneId }: { sceneId: string }) 
           selfPlayer={selfPlayer}
           scenes={scenes}
           onDismiss={dismissPresentedEntity}
-          pluginUI={pluginUI}
+          rulesUI={rulesUI}
           scenarioId={session?.scenario_id ? String(session.scenario_id) : null}
         />
       </div>

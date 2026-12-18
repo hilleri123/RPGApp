@@ -19,7 +19,7 @@ export function NpcEditDialog({
   readOnly,
   leading,
 }: EntityEditDealogProps & { leading?: React.ReactNode }) {
-  const { scenarioId, pluginUI } = useScenario();
+  const { scenarioId, rulesUI } = useScenario();
 
   const dlg = useNpcDialog({
     open,
@@ -93,7 +93,7 @@ export function NpcEditDialog({
           : []),
       ]}
       rules={{
-        content: <NpcRulesTab dlg={dlg} pluginUI={pluginUI} />,
+        content: <NpcRulesTab dlg={dlg} rulesUI={rulesUI} />,
         onValidate: () => dlg.validate(),
         onForceSave: () => dlg.save(true),
         forceSaveDisabled: (dlg.issues?.length ?? 0) === 0,

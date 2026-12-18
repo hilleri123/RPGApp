@@ -21,7 +21,7 @@ from .base_log import LogMsgBase
 from .base_notifications import NotificationBase
 from .scene import MapOverlay, Scene, SceneInner
 from .settings import Settings
-from .plugin_actions import ActionRecord
+from .actions import ActionRecord
 
 from .log import *
 

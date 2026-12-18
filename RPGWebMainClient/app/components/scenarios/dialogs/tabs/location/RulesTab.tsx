@@ -4,11 +4,11 @@ import ValidationIssues from '../../../../rules/ValidationIssues';
 import { useDialogMode } from '../../common/DialogModeContext';
 import type { LocationRulesTabProps } from './types';
 
-export default function LocationRulesTab({ dlg, pluginUI }: LocationRulesTabProps) {
+export default function LocationRulesTab({ dlg, rulesUI }: LocationRulesTabProps) {
   const { readOnly } = useDialogMode();
 
-  const Editor = pluginUI?.LocationDataEditor;
-  const View = pluginUI?.LocationDataView;
+  const Editor = rulesUI?.LocationDataEditor;
+  const View = rulesUI?.LocationDataView;
 
   return (
     <div className="space-y-3">

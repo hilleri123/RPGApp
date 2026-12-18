@@ -9,11 +9,11 @@ import { WalletPanel } from './WalletPanel';
 export function SessionWalletPanel({
   sessionId,
   characterId,
-  pluginEditor,
+  rulesEditor,
 }: {
   sessionId: string;
   characterId: string;
-  pluginEditor?: React.ComponentType<any>;
+  rulesEditor?: React.ComponentType<any>;
 }) {
   const { wallets, characters, isMaster, walletAdjust, walletTransfer, walletConvert } = useSessionWebSocket(sessionId) as any;
   const wallet: CharacterWallet | undefined = useMemo(
@@ -24,7 +24,7 @@ export function SessionWalletPanel({
     () => (characters ?? []).map((c: any) => ({ id: String(c.id), name: c.name })),
     [characters],
   );
-  const Editor = pluginEditor ?? WalletPanel;
+  const Editor = rulesEditor ?? WalletPanel;
   return (
     <Editor
       wallet={wallet}

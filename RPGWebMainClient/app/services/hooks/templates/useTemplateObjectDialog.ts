@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Issue } from '@/app/services/types2';
 import type { EntityKind } from '@/app/services/types2';
 import { RuleTemplatesApiService } from '../../api/templates';
-import { loadPluginEditorConfigs } from '@/app/services/loadPluginEditorConfigs';
+import { loadRulesEditorConfigs } from '@/app/services/loadRulesEditorConfigs';
 
 
 function makeRuleTemplatesApiService(templateSetId: string) {
@@ -184,7 +184,7 @@ export function useTemplateObjectDialog<
       const scope = { scope: 'template_set' as const, id: templateSetId };
       const initContext = rulesRef.current?.context ?? {};
 
-      const dict = await loadPluginEditorConfigs({
+      const dict = await loadRulesEditorConfigs({
         scope,
         kinds,
         needInit: !objectId,

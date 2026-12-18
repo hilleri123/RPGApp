@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app import models, scheme
-from app.plugins.contracts import EntityPayload
+from app.rules.types import EntityPayload
 from app.scheme.character import CharacterUpsertPayload
 from app.scheme.common import dump_entity_fields
 from app.services.character_membership import ORIGIN_NATIVE, link_character
@@ -41,8 +41,8 @@ async def create_character_from_ws_dict(
     )
 
     entity_data = dump_entity_fields(payload, exclude={"owned_items"})
-    plugin_data = result.result.model_dump(mode="json")
-    for k in plugin_data:
+    checked = result.result.model_dump(mode="json")
+    for k in checked:
         entity_data.pop(k, None)
 
     # CharacterUpsertPayload не хранит id: pydantic его отбрасывает, хотя в словаре он есть.
@@ -52,7 +52,7 @@ async def create_character_from_ws_dict(
     obj = models.PlayerCharacter(
         id=UUID(str(raw_id)),
         **entity_data,
-        **plugin_data,
+        **checked,
         copied_from=ch_dict.get("copied_from"),
     )
     db.add(obj)

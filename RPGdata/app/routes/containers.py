@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import models, scheme
 from app.auth import require_master
 from app.infrastructure.database import get_async_session as get_db
-from app.plugins.contracts import EntityPayload
+from app.rules.types import EntityPayload
 from app.services import inventory_service
 from app.services.inventory_service import ContainerError
 
@@ -149,12 +149,9 @@ async def update_container(
             entity="container",
             payload=EntityPayload(data=payload.data, tags=[]),
         )
-        if not res.ok and any("Unknown route" in (i.get("message") or "") for i in res.issues):
-            container.data = dict(payload.data)  # плагин без поддержки контейнеров
-        elif not res.ok:
+        if not res.ok:
             raise HTTPException(status_code=422, detail=res.issues)
-        else:
-            container.data = dict(res.result.data or {})
+        container.data = dict(res.result.data or {})
     await db.commit()
     await notify_active_sessions_for_scenario(db, scenario, ["characters", "npcs"])
     return await _fresh(db, container.id)

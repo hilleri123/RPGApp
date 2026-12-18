@@ -84,7 +84,7 @@ export function useSessionWebSocket(sessionId: string) {
   // Хуки ниже должны вызываться безусловно: throw при отсутствии контекста
   // менял их количество между рендерами (см. MISSING_SESSION_SOCKET).
   const ctx = useContext(SessionSocketContext);
-  const { connected, sendAction, sendRequest, pluginUI } = ctx ?? MISSING_SESSION_SOCKET;
+  const { connected, sendAction, sendRequest, rulesUI } = ctx ?? MISSING_SESSION_SOCKET;
 
   // Обертки для всех бизнес-действий (через sendAction)
   const setLocationCheck = useCallback((locationId: string, polygonId: string, value: boolean) => {
@@ -866,7 +866,7 @@ export function useSessionWebSocket(sessionId: string) {
     connected, selfPlayer,
     session, locations, characters, npcs, items, scenes, mapOverlays, containers, wallets, notes, counters, logs, actions, observers, settings,
     audio_queue, audio_player, presentedEntity, dataRevealedEntities, playerSeen,
-    isMaster, isPlayer, notifications, dispatches, message_replies, storyBeats, factories, pluginUI, timeline, audio,
+    isMaster, isPlayer, notifications, dispatches, message_replies, storyBeats, factories, rulesUI, timeline, audio,
     setLocationCheck, addScene, updateScene, delScene, expandScene, setShowParentSceneMap, collapseScene, moveCharacterToScene, makeNPCDead,
     createSceneCanvases, deleteSceneCanvas, setShownCanvas, setPlayerCanvas, updateSceneCanvas,
     saveMapOverlay, deleteMapOverlay, mergeMapOverlay, setLocationMapGrid,
@@ -884,7 +884,7 @@ export function useSessionWebSocket(sessionId: string) {
   }), [
     connected, selfPlayer, session, locations, characters, npcs, items, scenes, mapOverlays, containers, wallets, observers, settings,
     audio_queue, audio_player, presentedEntity, dataRevealedEntities, playerSeen,
-    notes, counters, logs, actions, isMaster, isPlayer, notifications, dispatches, message_replies, storyBeats, factories, pluginUI, timeline, audio,
+    notes, counters, logs, actions, isMaster, isPlayer, notifications, dispatches, message_replies, storyBeats, factories, rulesUI, timeline, audio,
     setLocationCheck, addScene, updateScene, delScene, expandScene, setShowParentSceneMap, collapseScene, moveCharacterToScene, makeNPCDead,
     createSceneCanvases, deleteSceneCanvas, setShownCanvas, setPlayerCanvas, updateSceneCanvas,
     saveMapOverlay, deleteMapOverlay, mergeMapOverlay, setLocationMapGrid,

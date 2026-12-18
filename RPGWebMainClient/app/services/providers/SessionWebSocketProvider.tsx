@@ -23,7 +23,7 @@ import type {
   RpcResult,
 } from '../types/session.ws';
 
-import { getPluginUI } from '@/app/plugins/uiRegistry';
+import { getRulesUI } from '@/app/rules/uiRegistry';
 import { useWsTabResync } from '@/app/services/ws/useWsTabResync';
 import { toast } from 'sonner';
 import { SceneCueToast, sceneCueKind } from '@/app/components/session/playerView/SceneCueEmoji';
@@ -38,7 +38,7 @@ export interface SessionSocketContextType {
   sendAction: (action: SessionActionBase) => boolean;
   sendRequest: <T = any>(action: SessionActionRPC, opts?: RpcOptions) => Promise<T>;
 
-  pluginUI: any | null;
+  rulesUI: any | null;
   ruleIdStr: string | null;
 }
 
@@ -60,7 +60,7 @@ export const MISSING_SESSION_SOCKET: SessionSocketContextType = {
   },
   sendRequest: () =>
     Promise.reject(new Error('SessionSocketContext отсутствует: провайдер не обёрнут')),
-  pluginUI: null,
+  rulesUI: null,
   ruleIdStr: null,
 };
 
@@ -261,13 +261,13 @@ export const SessionWebSocketProvider = ({
     [connected, commandReadOnly]
   );
 
-  // plugin UI
+  // rules UI
   const ruleIdStr = useSessionsStore((st) => {
     const sess: any = st.sessions[sessionId]?.session;
     return (sess?.rule_id_str ?? null) as string | null;
   });
 
-  const pluginUI = useMemo(() => (ruleIdStr ? getPluginUI(ruleIdStr) : null), [ruleIdStr]);
+  const rulesUI = useMemo(() => (ruleIdStr ? getRulesUI(ruleIdStr) : null), [ruleIdStr]);
 
   useEffect(() => {
     disposedRef.current = false;
@@ -620,10 +620,10 @@ export const SessionWebSocketProvider = ({
       connected,
       sendAction,
       sendRequest,
-      pluginUI,
+      rulesUI,
       ruleIdStr,
     }),
-    [connected, sendAction, sendRequest, pluginUI, ruleIdStr]
+    [connected, sendAction, sendRequest, rulesUI, ruleIdStr]
   );
 
   return <SessionSocketContext.Provider value={ctxValue}>{children}</SessionSocketContext.Provider>;

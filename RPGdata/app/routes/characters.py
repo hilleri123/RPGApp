@@ -12,7 +12,7 @@ from app.auth import require_master
 from app import models, scheme
 from app.infrastructure.database import get_async_session as get_db
 from app.infrastructure import s3_service
-from app.plugins.contracts import EntityPayload
+from app.rules.types import EntityPayload
 from app.scheme.common import dump_entity_fields
 from app.scheme.character import CharacterUpsertPayload, CharacterUpsertResult
 from app.services.card_version import check_version, stamped, version_now
@@ -136,14 +136,14 @@ async def create_character(
     if not result.ok and not payload.force:
         return CharacterUpsertResult(**result.model_dump(), character=None)
 
-    plugin_data = result.result.model_dump(mode="json")
+    checked = result.result.model_dump(mode="json")
     entity_data = dump_entity_fields(payload, exclude={"owned_items"})
-    for k in plugin_data:
+    for k in checked:
         entity_data.pop(k, None)
 
     obj = models.PlayerCharacter(
         **entity_data,
-        **plugin_data,
+        **checked,
     )
     db.add(obj)
     await db.flush()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import uuid
@@ -346,3 +347,21 @@ async def test_master_hands_out_damage(village):
     await t.a.act("patch_action_step", action_id=action, input={"_stageKey": CHANGES, "commit_roll": {"id": "a", "roll_seed": PNG}})
     await t.m.act("submit_action_step", action_id=action, input={"_stageKey": CHANGES})
     await eventually(lambda: hero(t, "Бран")["data"]["hp"] < 20, what="урон прошёл")
+
+
+async def test_master_gets_editor_fields_over_the_socket(village):
+    """Экран за столом спрашивает поля карточек и проверку через сокет, а не по HTTP."""
+    t = village
+
+    async def ask(msg_type: str, **data) -> dict:
+        request = str(uuid.uuid4())
+        await t.m.ws.send(json.dumps({"msg_type": msg_type, "request_id": request, "user_role": "gm", **data}))
+        return await eventually(
+            lambda: next((m for m in t.m.messages if m.get("request_id") == request), None), what=msg_type)
+
+    answers = await asyncio.gather(*(ask("editor_config", entity=kind, scene_id=t.village) for kind in ("npc", "item", "obstacle", "scene")))
+    for answer in answers:
+        assert answer["ok"], answer
+        assert answer["data"]["config"]["initialData"] is not None
+    checked = await ask("validate_entity", entity="npc", data=t.m.one("npc", t.npc("Гоблин"))["data"])
+    assert checked["ok"] and [issue["path"] for issue in checked["data"]["issues"]] == ["data.instinct"], checked

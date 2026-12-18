@@ -9,7 +9,7 @@ from app.logger import logger
 
 from app.rules import systems
 from app.rules.client import RulesUnavailable
-from plugins.common.types import *
+from app.rules.types import Links, SceneContext, ScenePayload
 from .data_manager import SessionDataManager
 
 
@@ -748,7 +748,7 @@ class SessionSceneManager(SessionDataManager):
 
 
 
-    def _build_scene_for_plugin(self, inner: scheme.GameSessionInner, scene: scheme.SceneInner) -> scheme.SceneContext:
+    def _scene_context(self, inner: scheme.GameSessionInner, scene: scheme.SceneInner) -> SceneContext:
         # indexes
         loc_index = _index_by_id(getattr(inner, "locations", None))
         ch_index = _index_by_id(inner.characters)
@@ -770,7 +770,7 @@ class SessionSceneManager(SessionDataManager):
             if ch:
                 ch: scheme.InnerCharacter
                 character = ch.model_dump(mode="json")
-                # Плагины видят предметы только через контейнеры.
+                # Правила видят предметы только через контейнеры.
                 character.pop("owned_items", None)
                 characters.append(character)
 
@@ -797,8 +797,8 @@ class SessionSceneManager(SessionDataManager):
             obstacles=[o.model_dump(mode="json") for o in scene.public.obstacles],
         )
 
-    def _scene_payload_for_plugin(self, inner: scheme.GameSessionInner, scene: scheme.SceneInner) -> ScenePayload:
-        sc: SceneContext = self._build_scene_for_plugin(inner, scene)
+    def _scene_payload(self, inner: scheme.GameSessionInner, scene: scheme.SceneInner) -> ScenePayload:
+        sc: SceneContext = self._scene_context(inner, scene)
 
         players = getattr(inner, "players", None) or []
         # links лучше собирать из players, а не из inner.characters.player
@@ -824,7 +824,7 @@ class SessionSceneManager(SessionDataManager):
             return {}  # сцена откроется и без правил, умолчания они подставят сами
 
     async def _recompute_available_actions_for_scene(self, inner: scheme.GameSessionInner, scene: scheme.SceneInner) -> None:
-        payload = self._scene_payload_for_plugin(inner, scene).model_dump(mode="json")
+        payload = self._scene_payload(inner, scene).model_dump(mode="json")
         try:
             scene.available_actions_by_role = await systems.scene_actions(inner.rule_id_str, payload)
         except RulesUnavailable:

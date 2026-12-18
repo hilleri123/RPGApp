@@ -12,6 +12,6 @@ from .ws_messages import *
 from .ws_rpc import *
 from .observer import *
 from .settings import *
-from .plugin_actions import *
+from .actions import *
 from .timeline import *
 from .audio_queue import *

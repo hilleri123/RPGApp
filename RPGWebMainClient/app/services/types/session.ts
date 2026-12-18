@@ -655,7 +655,7 @@ export interface RunSceneAction extends ParticipantSessionActionBase {
   msg_type: 'run_scene_action';
   scene_id: string;
   action_key: string;
-  // опционально: payload под плагины/систему
+  // опционально: payload под систему правил
   params?: Record<string, any>;
 }
 

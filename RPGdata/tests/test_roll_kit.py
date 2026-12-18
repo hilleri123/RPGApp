@@ -2,11 +2,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from app.services.action_events import (
-    broadcast_to_log,
-    extract_workflow_log_lines,
-    log_event_draft_to_model,
-)
+from app.services.action_events import extract_workflow_log_lines, log_event_draft_to_model
 from app.services.roll_service import RollSpec, roll_from_seed, roll_2d6
 
 
@@ -46,27 +42,6 @@ def test_roll_from_seed_with_modifiers():
     assert len(result.dice) == 2
     assert result.modifier_total == 3
     assert result.total == result.rolled_sum + 3
-
-
-def test_broadcast_to_log_dice_roll():
-    user_id = uuid4()
-    log = broadcast_to_log(
-        user_id,
-        {
-            "type": "dice.roll",
-            "rolls": [4, 6],
-            "best": 6,
-            "character_name": "Vance",
-            "action": "skirmish",
-            "outcome": "success",
-            "roll_seed": "abc",
-        },
-        action_key="blades.roll",
-    )
-    assert log is not None
-    assert log.dice == [4, 6]
-    assert log.total == 6
-    assert log.title == "Vance · skirmish"
 
 
 def test_log_event_draft_to_model_roll():

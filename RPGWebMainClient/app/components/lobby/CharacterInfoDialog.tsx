@@ -21,7 +21,7 @@ export function CharacterInfoDialog({
   character,
 }: CharacterInfoDialogProps) {
   const {
-    lobby, isPlayer, selfPlayer, rulesLoading, configs, pluginUI, playerSelectCharacter, playerSelectApplicationCharacter
+    lobby, isPlayer, selfPlayer, rulesLoading, configs, rulesUI, playerSelectCharacter, playerSelectApplicationCharacter
   } = useLobbyWebSocket(lobbyId);
 
 
@@ -62,7 +62,7 @@ export function CharacterInfoDialog({
         },
       ]}
       rules={{
-        content: <CharacterRulesTab dlg={dlg} pluginUI={pluginUI} rulesMode="view" />,
+        content: <CharacterRulesTab dlg={dlg} rulesUI={rulesUI} rulesMode="view" />,
         onValidate: () => {},
         onForceSave: () => {},
         forceSaveDisabled: false,

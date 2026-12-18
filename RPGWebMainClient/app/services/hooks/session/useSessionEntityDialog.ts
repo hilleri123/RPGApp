@@ -43,7 +43,7 @@ export function buildObjectFromForm(form: any) {
 type ValidateResult = { ok: boolean; issues: Issue[]; data?: any };
 
 export type SessionEntityDialogResult<TForm, TAssets> = {
-  pluginUI: any;
+  rulesUI: any;
 
   loading: boolean;
   initialLoading: boolean;
@@ -103,7 +103,7 @@ export function useSessionEntityDialog<
   const params = useParams<{ id: string }>();
   const sessionId = params.id;
 
-  const { sendRequest, pluginUI, connected } = useSessionWebSocket(sessionId);
+  const { sendRequest, rulesUI, connected } = useSessionWebSocket(sessionId);
   const currentSceneId = useMasterUiStore((s) => s.currentSceneId);
 
   const initialFormRef = useRef<any>(
@@ -367,7 +367,7 @@ export function useSessionEntityDialog<
 
   return useMemo(
     () => ({
-      pluginUI,
+      rulesUI,
       loading,
       initialLoading,
       rulesLoading,
@@ -391,7 +391,7 @@ export function useSessionEntityDialog<
       entityId: opts.entityId ?? null,
     }),
     [
-      pluginUI,
+      rulesUI,
       loading,
       initialLoading,
       rulesLoading,

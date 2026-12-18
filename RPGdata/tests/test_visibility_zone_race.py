@@ -40,6 +40,6 @@ def test_only_entity_rows_reset_entity_cache():
     row = lambda t, op="updated": SimpleNamespace(object_type=t, op=op)  # noqa: E731
     assert entities_changed([row("npc")]) is True
     assert entities_changed([row("scene"), row("action"), row("log")]) is False
-    # Контейнеры входят в персонажа и в контекст плагина — их правка тоже сбрасывает кэш.
+    # Контейнеры входят в персонажа и в то, что видят правила — их правка тоже сбрасывает кэш.
     assert entities_changed([row("inventory")]) is True
     assert entities_changed([row("npc", "gone"), row("game_item", "appeared")]) is False

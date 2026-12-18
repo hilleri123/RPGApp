@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
+from app.services.game_text import clean_text, roll_line
 from app.services.table_session import marks_for_session
 
 logger = logging.getLogger(__name__)
@@ -163,8 +164,6 @@ def build_timeline(
                    for u, a, d, t in shown_rolls):
                 continue
             shown_rolls.append((user, at, dice, body.get("total")))
-            from plugins.common.report import roll_line
-
             entries.append(Entry(
                 at=at, kind="roll", who=who, color=color,
                 text=str(body.get("title") or "Бросок"), lines=[roll_line(body)],
@@ -249,7 +248,7 @@ async def _wallet_of(db: AsyncSession, character_id: UUID, currencies: list[dict
 
 
 async def collect(db: AsyncSession, gs: models.GameSession) -> Course:
-    from app.plugins.resolver import rule_of
+    from app.rules.resolver import rule_of
     from app.rules import systems
     from app.services.wallet_service import currencies_for_scenario
 
@@ -333,8 +332,6 @@ async def collect(db: AsyncSession, gs: models.GameSession) -> Course:
             kind = line.kind or ""
             if kind.startswith("plugin:") or "move" in kind or "roll" in kind:
                 continue  # ходы и опыт уже есть в ленте из действий
-            from plugins.common.report import clean_text
-
             notes.append((_aware(line.real_at), clean_text(line.text, names), line.game_time))
 
     entries = build_timeline(log_lines=log_lines, actions=actions, notes=notes, who_of_user=who_of_user)

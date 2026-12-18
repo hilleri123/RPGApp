@@ -1,1 +1,0 @@
-from .scene_payload import *

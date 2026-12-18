@@ -80,10 +80,6 @@ export class ScenariosApiService extends BaseApiClient {
     return this.get<RuleSystemInfo[]>(this.ruleSystemsEndpoint);
   }
 
-  async reloadRuleSystems(): Promise<{ ok: boolean; count: number }> {
-    return this.post<{ ok: boolean; count: number }>(`${this.ruleSystemsEndpoint}/reload`, {});
-  }
-
   async downloadScenarioPdf(id: string, includeMaster: boolean = true): Promise<void> {
     const { blob, filename } = await this.download(
       `${this.endpoint}/${id}/export/pdf`,

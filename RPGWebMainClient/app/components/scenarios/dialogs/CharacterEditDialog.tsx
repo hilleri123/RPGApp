@@ -12,7 +12,7 @@ import { EntityJournal } from '@/app/components/chronicle/EntityJournal';
 import { ScenarioWalletTab } from '@/app/components/common/wallet/ScenarioWalletTab';
 
 export function CharacterEditDialog({ open, onClose, editingId, onSave, readOnly }: EntityEditDealogProps) {
-  const { scenarioId, pluginUI } = useScenario();
+  const { scenarioId, rulesUI } = useScenario();
 
   const dlg = useCharacterDialog({
     open,
@@ -101,7 +101,7 @@ export function CharacterEditDialog({ open, onClose, editingId, onSave, readOnly
         content: (
           <CharacterRulesTab
             dlg={dlg}
-            pluginUI={pluginUI}
+            rulesUI={rulesUI}
             rulesMode={readOnly ? 'view' : 'edit'}
             scenarioId={scenarioId}
             characterId={editingId}

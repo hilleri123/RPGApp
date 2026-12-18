@@ -18,8 +18,8 @@ export default function SceneSessionEditDialog({
   const dlg = useSceneSessionDialog({ open, editingScene, onSaved: onClose });
   const loading = dlg.initialLoading || dlg.loading;
 
-  const SceneDataEditor = (dlg.pluginUI as any)?.SceneDataEditor;
-  const SceneDataView = (dlg.pluginUI as any)?.SceneDataView;
+  const SceneDataEditor = (dlg.rulesUI as any)?.SceneDataEditor;
+  const SceneDataView = (dlg.rulesUI as any)?.SceneDataView;
   const sceneData = (dlg.form as any)?.data ?? {};
 
   const rulesContent = readOnly && SceneDataView ? (
@@ -33,7 +33,7 @@ export default function SceneSessionEditDialog({
       onChange={(next: any) => dlg.setData(next)}
     />
   ) : (
-    <div className="text-xs text-gray-400">SceneDataEditor не подключен в pluginUI.</div>
+    <div className="text-xs text-gray-400">У этих правил нет полей сцены.</div>
   );
 
   return (

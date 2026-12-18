@@ -10,7 +10,7 @@ import type {
   GameItemWithOwnerShort,
 } from '@/app/services/types2';
 import { ScenarioScopedApiService } from '@/app/services/api/scenario_scoped';
-import type { EntityKind } from '@/plugins/gumshoe/base/ui/src/types';
+import type { EntityKind } from '@/rules/gumshoe/base/ui/src/types';
 
 type CharacterLookups = {
   items: GameItemWithOwnerShort[];

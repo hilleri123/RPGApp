@@ -207,21 +207,13 @@ async def test_release_does_not_touch_someone_elses_lock(fake_redis):
     assert fake_redis.store["lock:session:4"] == "чужой-токен"
 
 
-@pytest.mark.parametrize("method", ["create_action", "submit_action", "patch_action", "cancel_action"])
+@pytest.mark.parametrize("method", ["run_scene_action", "submit_action_step", "patch_action_step", "cancel_action"])
 def test_action_mutators_are_serialised(method):
     manager = _module("app.managers.session.action_manager").SessionActionManager
 
     assert hasattr(getattr(manager, method), "__wrapped__"), (
         f"{method} снова пишет список действий без блокировки"
     )
-
-
-@pytest.mark.parametrize("method", ["submit_action_step", "patch_action_step", "run_scene_action"])
-def test_step_helpers_do_not_take_the_lock(method):
-    """Они зовут мутаторы изнутри: второй захват той же блокировки — дедлок."""
-    manager = _module("app.managers.session.action_manager").SessionActionManager
-
-    assert not hasattr(getattr(manager, method), "__wrapped__")
 
 
 # --- BE-07: реестр менеджеров в памяти процесса -----------------------------

@@ -156,12 +156,12 @@ function StoryBeatMainTab({ dlg }: any) {
   );
 }
 
-// function StoryBeatRulesTab({ dlg, pluginUI }: any) {
+// function StoryBeatRulesTab({ dlg, rulesUI }: any) {
 //   const { readOnly } = useDialogMode();
 
 //   // у тебя было ObstacleDataEditor — оставляю как было
-//   const Editor = pluginUI?.ObstacleDataEditor;
-//   const View = pluginUI?.ObstacleDataView;
+//   const Editor = rulesUI?.ObstacleDataEditor;
+//   const View = rulesUI?.ObstacleDataView;
 
 //   return (
 //     <div className="space-y-3">
@@ -211,7 +211,7 @@ export function StoryBeatEditDialog({
   onEntitySaved,
   readOnly = false,
 }: EntityEditDealogProps) {
-  const { scenarioId, pluginUI } = useScenario();
+  const { scenarioId, rulesUI } = useScenario();
 
   const dlg = useStoryBeatDialog({
     open,
@@ -247,7 +247,7 @@ export function StoryBeatEditDialog({
         { key: 'scene', title: 'Сцена', content: <StoryBeatSceneTab dlg={dlg} scenarioId={scenarioId} /> },
       ]}
       // rules={{
-      //   content: <StoryBeatRulesTab dlg={dlg} pluginUI={pluginUI} />,
+      //   content: <StoryBeatRulesTab dlg={dlg} rulesUI={rulesUI} />,
       //   onValidate: () => dlg.validate(),
       //   onForceSave: () => dlg.save(true),
       //   forceSaveDisabled: readOnly || (dlg.issues?.length ?? 0) === 0,

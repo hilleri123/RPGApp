@@ -1,4 +1,4 @@
-"""Кошелёк: валюты плагина и сценария, обмен нацело, переводы без ухода в минус."""
+"""Кошелёк: валюты правил и сценария, обмен нацело, переводы без ухода в минус."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def _no_live_session(monkeypatch):
     monkeypatch.setattr(wallet_service, "_session_live_for", never)
 
 
-def test_scenario_overrides_plugin_currencies():
+def test_scenario_overrides_rule_currencies():
     merged = merge_currencies([{"id": "coin", "title": "Монеты", "rate": 1}],
                               [{"id": "coin", "title": "Гроши"}, {"id": "gem", "title": "Самоцвет", "rate": 50}])
     assert merged == [{"id": "coin", "title": "Гроши", "rate": 1}, {"id": "gem", "title": "Самоцвет", "rate": 50}]

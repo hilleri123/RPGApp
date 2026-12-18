@@ -17,7 +17,7 @@ from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
-from app.plugins.contracts import EntityPayload
+from app.rules.types import EntityPayload
 from app.services import inventory_service
 from app.services.card_version import fingerprint
 from app.services.character_membership import ORIGIN_NATIVE, link_character, scope_clause

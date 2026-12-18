@@ -2,7 +2,7 @@
 
 import React from "react";
 import { Dices } from "lucide-react";
-import { CanvasSeed, DiceRollDisplay, type DiceInterpreter } from "plugins/common/ui";
+import { CanvasSeed, DiceRollDisplay, type DiceInterpreter } from "rules/common/ui";
 
 export type RollModifier = {
   id: string;

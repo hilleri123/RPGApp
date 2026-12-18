@@ -5,10 +5,10 @@ import { useAuth } from '@/app/services/hooks/useAuth';
 import { useRouter } from 'next/navigation';
 import { useLobbiesStore } from '../stores/lobbies';
 import { LobbySocketContext, MISSING_LOBBY_SOCKET } from '@/app/services/providers/LobbyWebSocketProvider';
-import { getPluginUI } from '@/app/plugins/uiRegistry';
+import { getRulesUI } from '@/app/rules/uiRegistry';
 import { ScenarioScopedApiService } from '../api/scenario_scoped';
 import type { EntityKind } from '../types2';
-import { loadPluginEditorConfigForEntity } from '@/app/services/loadPluginEditorConfigs';
+import { loadRulesEditorConfigForEntity } from '@/app/services/loadRulesEditorConfigs';
 
 export function useLobbyWebSocket(lobbyId: string) {
   const router = useRouter();
@@ -25,7 +25,7 @@ export function useLobbyWebSocket(lobbyId: string) {
   const { socket, connected, sendAction, lobbyError, clearLobbyError } =
     lobbySocketContext ?? MISSING_LOBBY_SOCKET;
 
-  // ===== scenario/plugin (стабильные зависимости через примитивы) =====
+  // ===== scenario/rules (стабильные зависимости через примитивы) =====
   const scenarioId = useMemo(
     () => (lobby?.scenario?.id ? String(lobby.scenario.id) : null),
     [lobby?.scenario?.id]
@@ -33,12 +33,12 @@ export function useLobbyWebSocket(lobbyId: string) {
 
   const selectedScenario = lobby?.scenario ?? null;
 
-  const pluginId = useMemo(() => {
+  const system = useMemo(() => {
     const v = (selectedScenario as any)?.rule_id_str ?? null;
     return v ? String(v) : null;
-  }, [scenarioId]); // достаточно scenarioId, т.к. plugin меняется вместе со сценарием
+  }, [scenarioId]); // достаточно scenarioId, т.к. rules меняется вместе со сценарием
 
-  const pluginUI = useMemo(() => (pluginId ? getPluginUI(pluginId) : null), [pluginId]);
+  const rulesUI = useMemo(() => (system ? getRulesUI(system) : null), [system]);
 
   const api = useMemo(() => (scenarioId ? new ScenarioScopedApiService(scenarioId) : null), [scenarioId]);
 
@@ -78,7 +78,7 @@ export function useLobbyWebSocket(lobbyId: string) {
       try {
         const pairs = await Promise.all(
           loadConfigFor.map(async (k) => {
-        const cfg = await loadPluginEditorConfigForEntity({
+        const cfg = await loadRulesEditorConfigForEntity({
           scope: { scope: 'scenario', id: scenarioId },
           entity: k,
           needInit: false,
@@ -267,8 +267,8 @@ export function useLobbyWebSocket(lobbyId: string) {
     selectedScenario,
     scenarioId,
 
-    pluginId,
-    pluginUI,
+    system,
+    rulesUI,
 
     configs,
     config,

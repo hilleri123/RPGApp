@@ -349,7 +349,7 @@ class CurrentSessionManager(
         action: scheme.ActionRecord,   # или ActionRecord
     ) -> dict[str, Any]:
         # action.sceneRef.sceneId — UUID
-        return self._build_scene_payload_for_plugin(inner, scene_id=action.scene_id)
+        return self._build_scene_payload(inner, scene_id=action.scene_id)
 
 
     def _action_visible_for_user(self, action: scheme.ActionRecord, current_user_id: UUID) -> bool:

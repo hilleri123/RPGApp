@@ -3,8 +3,8 @@
 
 import { useCallback, useEffect, useMemo, useReducer } from 'react';
 import { applicationApiService } from '@/app/services/api/application';
-import { loadPluginEditorConfigForEntity } from '@/app/services/loadPluginEditorConfigs';
-import { getPluginUI } from '@/app/plugins/uiRegistry';
+import { loadRulesEditorConfigForEntity } from '@/app/services/loadRulesEditorConfigs';
+import { getRulesUI } from '@/app/rules/uiRegistry';
 import type {
   Application,
   ApplicationCreatePayload,
@@ -131,10 +131,10 @@ export function useApplicationDialog(opts: {
       .catch((e) => dispatch({ type: 'LOAD_ERR', error: e.message }));
   }, [opts.open, opts.applicationId]);
 
-  // ── pluginUI — из локального реестра, без HTTP ────────────────────────────
+  // ── rulesUI — из локального реестра, без HTTP ────────────────────────────
   const ruleId = state.form.rule_id_str || opts.ruleIdStr || '';
-  const pluginUI = useMemo(
-    () => (ruleId ? getPluginUI(ruleId) : null),
+  const rulesUI = useMemo(
+    () => (ruleId ? getRulesUI(ruleId) : null),
     [ruleId],
   );
 
@@ -144,7 +144,7 @@ export function useApplicationDialog(opts: {
     let cancelled = false;
 
     dispatch({ type: 'RULES_LOADING', value: true });
-    loadPluginEditorConfigForEntity({
+    loadRulesEditorConfigForEntity({
       scope: { scope: 'rule', id: ruleId },
       entity: 'character',
       needInit: !opts.applicationId,
@@ -270,5 +270,5 @@ export function useApplicationDialog(opts: {
     setData,
   }), [state, opts.applicationId, setForm, setAssets, setData]);
 
-  return { ...state, dlg, pluginUI, setForm, setAssets, setData, validate, save };
+  return { ...state, dlg, rulesUI, setForm, setAssets, setData, validate, save };
 }

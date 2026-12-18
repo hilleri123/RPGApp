@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import type { PresentedEntityView } from '@/app/services/types/presentation';
 import type { Scene } from '@/app/services/types/session';
 import type { Player } from '@/app/services/types/lobby';
-import type { PluginUI } from '@/app/plugins/pluginTypes';
+import type { RulesUI } from '@/app/rules/types';
 import {
   SessionEntityViewDialog,
   type SessionEntityViewKind,
@@ -16,7 +16,7 @@ type SessionPresentedEntityOverlayProps = {
   selfPlayer?: Player | null;
   scenes?: Scene[];
   onDismiss?: () => void;
-  pluginUI?: PluginUI | null;
+  rulesUI?: RulesUI | null;
   scenarioId?: string | null;
 };
 
@@ -37,7 +37,7 @@ export function SessionPresentedEntityOverlay({
   selfPlayer,
   scenes,
   onDismiss,
-  pluginUI,
+  rulesUI,
   scenarioId,
 }: SessionPresentedEntityOverlayProps) {
   const visible = useMemo(() => {
@@ -58,7 +58,7 @@ export function SessionPresentedEntityOverlay({
       kind={kind}
       entity={presentedEntity.entity}
       dataAccess={presentedEntity.data_access}
-      pluginUI={pluginUI}
+      rulesUI={rulesUI}
       scenarioId={scenarioId}
       sceneId={String(presentedEntity.scene_id)}
     />

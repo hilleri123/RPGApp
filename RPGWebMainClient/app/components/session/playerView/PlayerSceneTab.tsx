@@ -27,12 +27,12 @@ interface PlayerSceneTabProps {
 }
 
 export default function PlayerSceneTab({ sessionId }: PlayerSceneTabProps) {
-  const { scene, scenes, selfPlayer, session, audio_player, pluginUI, takeItem, playerSeen, locations, mapOverlays, characters, npcs, items, sendSceneCue } =
+  const { scene, scenes, selfPlayer, session, audio_player, rulesUI, takeItem, playerSeen, locations, mapOverlays, characters, npcs, items, sendSceneCue } =
     usePlayerSessionWebSocket(sessionId);
   const [cuesOpen, setCuesOpen] = useState(false);
   const entityDialogs = useSessionEntityDialogs();
 
-  const SceneDataView = pluginUI?.SceneDataView;
+  const SceneDataView = rulesUI?.SceneDataView;
   const canRenderView = typeof SceneDataView === 'function';
 
   const players: Player[] = session?.players ?? [];
@@ -187,7 +187,7 @@ export default function PlayerSceneTab({ sessionId }: PlayerSceneTabProps) {
             <SceneDataView scene={scene} players={players} data={scene.data ?? {}} />
           </div>
         ) : (
-          <div className="text-xs text-white/50 mt-4">SceneDataView не подключен в pluginUI.</div>
+          <div className="text-xs text-white/50 mt-4">У этих правил нет полей сцены.</div>
         )}
 
         <div className="space-y-4 mt-4">

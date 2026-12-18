@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { EntityEditDialogShell, EntityEditDealogProps } from './common/EntityEditDialogShell';
 import { useScenarioOptional } from '../ScenarioContext';
 import { useGameItemTemplateDialog } from '@/app/services/hooks/templates/dialogs/useGameItemTemplateDialog';
-import { getPluginUI } from '@/app/plugins/uiRegistry';
+import { getRulesUI } from '@/app/rules/uiRegistry';
 import { GameItemMainTab, GameItemItemsTab, GameItemRulesTab } from './tabs/item';
 
 export function GameItemTemplateEditDialog({
@@ -20,10 +20,10 @@ export function GameItemTemplateEditDialog({
   const scenario = scenarioCtx?.scenario ?? null;
   const resolvedPackId = templateSetId ?? scenario?.template_set_id ?? '';
 
-  const pluginUI = useMemo(() => {
-    const rule = ruleIdStr ?? scenario?.rule_id_str ?? scenarioCtx?.pluginId ?? null;
-    return rule ? getPluginUI(rule) : null;
-  }, [ruleIdStr, scenario, scenarioCtx?.pluginId]);
+  const rulesUI = useMemo(() => {
+    const rule = ruleIdStr ?? scenario?.rule_id_str ?? scenarioCtx?.system ?? null;
+    return rule ? getRulesUI(rule) : null;
+  }, [ruleIdStr, scenario, scenarioCtx?.system]);
 
   const dlg = useGameItemTemplateDialog({
     open: open && Boolean(resolvedPackId),
@@ -53,7 +53,7 @@ export function GameItemTemplateEditDialog({
         { key: 'items', title: 'Содержимое', content: <GameItemItemsTab dlg={dlg} /> },
       ]}
       rules={{
-        content: <GameItemRulesTab dlg={dlg} pluginUI={pluginUI} />,
+        content: <GameItemRulesTab dlg={dlg} rulesUI={rulesUI} />,
         onValidate: () => dlg.validate(),
         onForceSave: () => dlg.save(true),
         forceSaveDisabled: readOnly || (dlg.issues?.length ?? 0) === 0,

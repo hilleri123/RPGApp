@@ -14,9 +14,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ApplicationStatusBadge } from '@/app/components/applications/ApplicationStatusBadge';
 import { masterApplicationApiService, applicationApiService } from '@/app/services/api/application';
-import { loadPluginEditorConfigForEntity } from '@/app/services/loadPluginEditorConfigs';
+import { loadRulesEditorConfigForEntity } from '@/app/services/loadRulesEditorConfigs';
 import { useMasterApplicationDialog } from '@/app/services/hooks/applications/useMasterApplicationDialog';
-import { getPluginUI } from '@/app/plugins/uiRegistry';
+import { getRulesUI } from '@/app/rules/uiRegistry';
 import type { Application, ApplicationStatus } from '@/app/services/types2';
 import { format, formatDistanceToNow } from 'date-fns';
 import { ru } from 'date-fns/locale';
@@ -120,7 +120,7 @@ function MasterEditDialog({
               <CharacterMainTab dlg={hook.dlg} />
             </TabsContent>
             <TabsContent value="rules" className="mt-4">
-              <CharacterRulesTab dlg={hook.dlg} pluginUI={hook.pluginUI} rulesMode="edit" />
+              <CharacterRulesTab dlg={hook.dlg} rulesUI={hook.rulesUI} rulesMode="edit" />
             </TabsContent>
           </Tabs>
         </DialogModeProvider>
@@ -308,7 +308,7 @@ export default function MasterApplicationDetailPage() {
   const [loading, setLoading]   = useState(true);
   const [editOpen, setEditOpen] = useState(false);
 
-  // конфиг правил для readOnly-просмотра данных плагина
+  // конфиг правил для readOnly-просмотра полей правил
   const [rulesConfig, setRulesConfig] = useState<any>(null);
 
   async function load() {
@@ -316,9 +316,9 @@ export default function MasterApplicationDetailPage() {
     try {
       const loaded = await masterApplicationApiService.getById(id);
       setApp(loaded);
-      // грузим конфиг для View-рендера плагина
+      // грузим конфиг для просмотра карточки
       if (loaded.rule_id_str) {
-        loadPluginEditorConfigForEntity({
+        loadRulesEditorConfigForEntity({
           scope: { scope: 'rule', id: loaded.rule_id_str },
           entity: 'character',
           needInit: false,
@@ -335,8 +335,8 @@ export default function MasterApplicationDetailPage() {
 
   useEffect(() => { void load(); }, [id]);
 
-  const pluginUI = useMemo(
-    () => (app?.rule_id_str ? getPluginUI(app.rule_id_str) : null),
+  const rulesUI = useMemo(
+    () => (app?.rule_id_str ? getRulesUI(app.rule_id_str) : null),
     [app?.rule_id_str],
   );
 
@@ -375,14 +375,14 @@ export default function MasterApplicationDetailPage() {
           </Button>
         </div>
 
-        {/* ── Просмотр персонажа + данных плагина (readOnly) ── */}
+        {/* ── Просмотр персонажа и полей правил (readOnly) ── */}
         <Card className="bg-gray-800 border-gray-700">
           <CardContent className="p-0">
             <DialogModeProvider readOnly>
               <Tabs defaultValue="main">
                 <TabsList className="bg-gray-900 w-full rounded-none border-b border-gray-700 px-4 pt-3">
                   <TabsTrigger value="main"  className="flex-1 data-[state=active]:bg-gray-800">Персонаж</TabsTrigger>
-                  {pluginUI?.CharacterDataView && (
+                  {rulesUI?.CharacterDataView && (
                     <TabsTrigger value="rules" className="flex-1 data-[state=active]:bg-gray-800">Правила</TabsTrigger>
                   )}
                   <TabsTrigger value="meta"  className="flex-1 data-[state=active]:bg-gray-800">Инфо</TabsTrigger>
@@ -393,10 +393,10 @@ export default function MasterApplicationDetailPage() {
                   <CharacterMainTab dlg={readOnlyDlg} />
                 </TabsContent>
 
-                {/* Данные плагина через CharacterDataView */}
-                {pluginUI?.CharacterDataView && (
+                {/* Поля правил через CharacterDataView */}
+                {rulesUI?.CharacterDataView && (
                   <TabsContent value="rules" className="p-4">
-                    <CharacterRulesTab dlg={readOnlyDlg} pluginUI={pluginUI} rulesMode="view" />
+                    <CharacterRulesTab dlg={readOnlyDlg} rulesUI={rulesUI} rulesMode="view" />
                   </TabsContent>
                 )}
 

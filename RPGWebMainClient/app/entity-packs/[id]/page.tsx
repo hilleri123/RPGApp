@@ -15,7 +15,7 @@ import { EntityPackNpcsTab } from '@/app/components/entity-packs/EntityPackNpcsT
 import { EntityPackItemsTab } from '@/app/components/entity-packs/EntityPackItemsTab';
 import { EntityPackCharactersTab } from '@/app/components/entity-packs/EntityPackCharactersTab';
 import { useUrlTab } from '@/app/services/hooks/useUrlTab';
-import { preloadTemplateSetPluginSchemas } from '@/app/services/preloadTemplateSetPluginSchemas';
+import { preloadTemplateSetRulesSchemas } from '@/app/services/preloadTemplateSetRulesSchemas';
 
 const PACK_TABS = ['npcs', 'items', 'characters'] as const;
 type PackTab = (typeof PACK_TABS)[number];
@@ -52,7 +52,7 @@ export default function EntityPackDetailPage() {
 
   useEffect(() => {
     if (!pack?.id) return;
-    void preloadTemplateSetPluginSchemas(pack.id);
+    void preloadTemplateSetRulesSchemas(pack.id);
   }, [pack?.id]);
 
   const title = useMemo(() => pack?.name ?? 'Пак', [pack?.name]);

@@ -1,4 +1,4 @@
-"""Контейнеры предметов: обход для плагинов, права игрока, правило стопки."""
+"""Контейнеры предметов: права игрока, правило стопки."""
 
 from __future__ import annotations
 
@@ -8,23 +8,6 @@ from types import SimpleNamespace
 import app.main  # noqa: F401  (resolves circular imports)
 from app.managers.session.container_manager import SessionContainerManager
 from app.services.inventory_service import _same_stack
-from plugins.common.types import CharacterContext, container_items
-
-
-def test_plugins_read_items_through_containers():
-    sword, rope = uuid.uuid4(), uuid.uuid4()
-    ch = CharacterContext(
-        id=uuid.uuid4(),
-        name="Герой",
-        containers=[
-            {"id": uuid.uuid4(), "name": "Снаряжение", "items": [{"id": sword, "name": "Меч", "qty": 1}]},
-            {"id": uuid.uuid4(), "name": "Мешок", "items": [{"id": rope, "name": "Верёвка", "qty": 3}]},
-        ],
-    )
-    items = container_items(ch)
-    assert [i.id for i in items] == [sword, rope]
-    assert items[1].qty == 3
-    assert not hasattr(ch, "items") or "items" not in CharacterContext.model_fields
 
 
 def _inner(char_id, user_id, scenario_id):

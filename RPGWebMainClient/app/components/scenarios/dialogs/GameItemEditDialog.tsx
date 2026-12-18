@@ -17,7 +17,7 @@ export function GameItemEditDialog({
   readOnly = false,
   seedFromTemplate = null,
 }: EntityEditDealogProps & { seedFromTemplate?: GameItemTemplateSeed | null }) {
-  const { scenarioId, pluginUI } = useScenario();
+  const { scenarioId, rulesUI } = useScenario();
 
   const dlg = useGameItemDialog({
     open,
@@ -79,7 +79,7 @@ export function GameItemEditDialog({
           : []),
       ]}
       rules={{
-        content: <GameItemRulesTab dlg={dlg} pluginUI={pluginUI} />,
+        content: <GameItemRulesTab dlg={dlg} rulesUI={rulesUI} />,
         onValidate: () => dlg.validate(),
         onForceSave: () => dlg.save(true),
         forceSaveDisabled: readOnly || (dlg.issues?.length ?? 0) === 0,

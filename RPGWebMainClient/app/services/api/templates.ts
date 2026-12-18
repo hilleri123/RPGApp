@@ -45,7 +45,7 @@ export class RuleTemplatesApiService extends BaseApiClient {
     return `/template_sets/${this.templateSetId}${path}`;
   }
 
-  // -------- Plugin editor schema / init / options -----------
+  // -------- Rules editor schema / init / options -----------
 
   private async fetchEntitySchema(
     entity: EntityKind,

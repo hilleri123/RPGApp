@@ -1,7 +1,7 @@
 """Regression tests for wave 1 fixes: data integrity and access control.
 
 Covers BE-01 (cross-scenario entity writes), BE-02 (removed broken route),
-BE-03 (master-only session delete), BE-04 (admin-only plugin reload),
+BE-03 (master-only session delete),
 BE-05 (session list scoped to the user) and BE-14 (default secret key).
 """
 
@@ -20,8 +20,7 @@ from app.infrastructure.settings import DEFAULT_SECRET_KEY, validate_secret_key
 def _app():
     """Import the FastAPI app.
 
-    Kept out of module scope on purpose: loading app.main also loads every
-    rules plugin, and that global state leaks into unrelated tests (INF-09).
+    Kept out of module scope on purpose: loading app.main is slow.
     Importing app.managers directly instead is not an option — it trips a
     circular import via app.routes.locations.
     """
@@ -157,19 +156,6 @@ def test_get_session_by_id_route_is_gone():
         if r.path.endswith("/session/{session_id}") and "GET" in (r.methods or set())
     ]
     assert offenders == []
-
-
-def test_rulesystems_reload_requires_admin():
-    from app.auth.role import require_admin
-
-    reload_routes = [
-        r for r in _routes()
-        if r.path.endswith("/rulesystems/reload") and "POST" in (r.methods or set())
-    ]
-    assert len(reload_routes) == 1
-
-    calls = [d.call for d in reload_routes[0].dependant.dependencies]
-    assert require_admin in calls
 
 
 @pytest.mark.asyncio

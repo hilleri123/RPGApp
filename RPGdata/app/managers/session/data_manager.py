@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from plugins.common.types import ValidateResult
+from app.rules.types import ValidateResult
 from redis.commands.json.path import Path
 from typing import Any, Dict, Optional
 

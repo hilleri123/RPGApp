@@ -102,18 +102,12 @@ export function ApplicationCreateFlow({ open, onClose, onSaved }: Props) {
                 </SelectTrigger>
                 <SelectContent className="bg-gray-800 border-gray-700">
                   {rules.map((r) => (
-                    console.log('rule item:', r.plugin_id, r.name, r),  // ← посмотри в консоли
                     <SelectItem
-                      key={r.plugin_id}
-                      value={String(r.id)}
+                      key={r.id}
+                      value={r.id}
                       className="hover:bg-gray-700"
                     >
-                      <div>
-                        <div className="font-medium">{r.name}</div>
-                        {r.description && (
-                          <div className="text-gray-400 text-xs">{r.description}</div>
-                        )}
-                      </div>
+                      {r.name}
                     </SelectItem>
                   ))}
                 </SelectContent>

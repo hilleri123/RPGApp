@@ -2,8 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionAction } from '@/app/services/types/session';
-import { PluginActionHandlerStub } from '@/app/plugins/mock';
-import type { ActionHandlerProps } from '@/app/plugins/pluginTypes';
+import { RulesActionHandlerStub } from '@/app/rules/mock';
+import type { ActionHandlerProps } from '@/app/rules/types';
 import { useAuth } from '@/app/services';
 import { useParams } from 'next/navigation';
 import { useCommonSessionWebSocket } from '@/app/services/hooks/useCommonSessionWebSocket';
@@ -17,7 +17,7 @@ import {
   resolveActionViewKey,
   canUserCancelAction,
 } from './actionWizard';
-import FreeDiceRollStage from 'plugins/common/ui/actions/free_dice_roll/FreeDiceRollStage';
+import FreeDiceRollStage from 'rules/common/ui/actions/free_dice_roll/FreeDiceRollStage';
 import { notifyPreparedSeedsChanged, usePreparedSeeds } from '@/app/services/hooks/usePreparedSeeds';
 import { preparedRollAutoPayload } from './preparedRollAuto';
 
@@ -44,12 +44,12 @@ export function ActionModal({
   const seedSessionId = typeof params.id === 'string' ? params.id : undefined;
 
   const { state } = useAuth();
-  const { session, pluginUI, submitActionStep, patchActionStep, cancelSceneAction, isMaster } = useCommonSessionWebSocket(sessionId);
+  const { session, rulesUI, submitActionStep, patchActionStep, cancelSceneAction, isMaster } = useCommonSessionWebSocket(sessionId);
   const mirror = usePlayerMirrorContext();
   const mirrorReadOnly = Boolean(mirror?.enabled);
 
-  const ActionHandler = pluginUI?.ActionHandler;
-  const Handler = (ActionHandler ?? PluginActionHandlerStub) as React.ComponentType<ActionHandlerProps>;
+  const ActionHandler = rulesUI?.ActionHandler;
+  const Handler = (ActionHandler ?? RulesActionHandlerStub) as React.ComponentType<ActionHandlerProps>;
 
   const currentStageKey = String(action?.workflow?.stageKey ?? '');
   const wizard = readActionWizard(action);

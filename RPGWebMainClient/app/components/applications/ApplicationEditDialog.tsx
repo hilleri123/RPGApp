@@ -66,7 +66,7 @@ export function ApplicationEditDialog({
         content: (
           <CharacterRulesTab
             dlg={hook.dlg as any}
-            pluginUI={hook.pluginUI}
+            rulesUI={hook.rulesUI}
             rulesMode={readOnly ? 'view' : 'edit'}
           />
         ),

@@ -24,8 +24,8 @@ export default function ObstacleSessionEditDialog({
   });
 
   const loading = dlg.initialLoading || dlg.loading;
-  const ObstacleEditor = dlg.pluginUI?.ObstacleDataEditor;
-  const ObstacleView = dlg.pluginUI?.ObstacleDataView;
+  const ObstacleEditor = dlg.rulesUI?.ObstacleDataEditor;
+  const ObstacleView = dlg.rulesUI?.ObstacleDataView;
 
   return (
     <EntityEditDialogShell
@@ -98,7 +98,7 @@ export default function ObstacleSessionEditDialog({
               />
             ) : (
               <div className="text-sm text-gray-400">
-                Плагин не дал ObstacleDataEditor.
+                У этих правил нет полей для препятствий.
               </div>
             )}
 

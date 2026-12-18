@@ -115,7 +115,6 @@ def test_websocket_routes_authenticate_the_connection(websocket_routes):
 @pytest.mark.parametrize(
     "method, path",
     [
-        ("POST", "/rulesystems/reload"),
         ("GET", "/access_groups/{group_id}"),
     ],
 )

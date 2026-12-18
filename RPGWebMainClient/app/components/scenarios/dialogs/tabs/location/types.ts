@@ -12,7 +12,7 @@ export type LocationSceneTabProps = {
 
 export type LocationRulesTabProps = {
   dlg: any;
-  pluginUI: any;
+  rulesUI: any;
 };
 
 export type LocationSublocTabProps = {

@@ -16,7 +16,7 @@ export default function SceneActionsPanel() {
   const currentSceneId = useMasterUiStore((s) => s.currentSceneId);
   const setCurrentSceneId = useMasterUiStore((s) => s.setCurrentSceneId);
 
-  const { scenes, runSceneAction, isMaster, isPlayer, pluginUI } = useSessionWebSocket(sessionId) as any;
+  const { scenes, runSceneAction, isMaster, isPlayer, rulesUI } = useSessionWebSocket(sessionId) as any;
 
   const scene: Scene | undefined = useMemo(() => {
     if (!Array.isArray(scenes) || !currentSceneId) return undefined;
@@ -62,7 +62,7 @@ export default function SceneActionsPanel() {
           actions={actions}
           onRun={onRun}
           role={role}
-          ActionLaunchHandler={pluginUI?.ActionLaunchHandler}
+          ActionLaunchHandler={rulesUI?.ActionLaunchHandler}
           emptyHint="Нет доступных действий на сцене."
         />
       </div>

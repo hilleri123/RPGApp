@@ -12,7 +12,7 @@ export default function PlayerSceneActionsPanel({
   sessionId: string;
   compact?: boolean;
 }) {
-  const { scene, runSceneAction, pluginUI } = usePlayerSessionWebSocket(sessionId) as any;
+  const { scene, runSceneAction, rulesUI } = usePlayerSessionWebSocket(sessionId) as any;
 
   const actions = (scene as any)?.available_actions ?? [];
 
@@ -43,7 +43,7 @@ export default function PlayerSceneActionsPanel({
       onRun={onRun}
       role="player"
       compact={compact}
-      ActionLaunchHandler={pluginUI?.ActionLaunchHandler}
+      ActionLaunchHandler={rulesUI?.ActionLaunchHandler}
       emptyHint={null}
     />
   );

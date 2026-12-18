@@ -40,7 +40,7 @@ function usePlayerSessionWebSocketLive(sessionId: string) {
   // Хуки ниже должны вызываться безусловно: throw при отсутствии контекста
   // менял их количество между рендерами (см. MISSING_SESSION_SOCKET).
   const ctx = useContext(SessionSocketContext);
-  const { connected, sendAction, sendRequest, pluginUI } = ctx ?? MISSING_SESSION_SOCKET;
+  const { connected, sendAction, sendRequest, rulesUI } = ctx ?? MISSING_SESSION_SOCKET;
 
   const scene = useMemo(() => 
     scenes?.find(scene =>
@@ -261,7 +261,7 @@ function usePlayerSessionWebSocketLive(sessionId: string) {
   return useMemo(() => ({
     connected, selfPlayer,
     session, locations, characters, npcs, items, scene, scenes, mapOverlays, notes, message_replies, logs,
-    isPlayer, notifications, dispatches, actions, settings, audio_queue, audio_player, pluginUI, playerSeen, presentedEntity,
+    isPlayer, notifications, dispatches, actions, settings, audio_queue, audio_player, rulesUI, playerSeen, presentedEntity,
     takeItem, dropItem, runSceneAction, changeNoteStatus, dispatchNote, markDispatchOpened, editDispatch,
     editNote, playerCreateNote, publishNote,
     addMessageReply, editMessageReply, deleteMessageReply,
@@ -269,7 +269,7 @@ function usePlayerSessionWebSocketLive(sessionId: string) {
     listReplaceCharacterOptions, replaceCharacter,
   }), [
     connected, selfPlayer, session, locations, characters, npcs, items,
-    scene, scenes, mapOverlays, notes, message_replies, logs, isPlayer, notifications, dispatches, actions, settings, audio_queue, audio_player, pluginUI, playerSeen, presentedEntity,
+    scene, scenes, mapOverlays, notes, message_replies, logs, isPlayer, notifications, dispatches, actions, settings, audio_queue, audio_player, rulesUI, playerSeen, presentedEntity,
     takeItem, dropItem, runSceneAction, changeNoteStatus, dispatchNote, markDispatchOpened, editDispatch,
     editNote, playerCreateNote, publishNote,
     addMessageReply, editMessageReply, deleteMessageReply,

@@ -73,7 +73,7 @@ async def list_currencies(
     scenario: models.Scenario = Depends(get_scenario_or_404),
     db: AsyncSession = Depends(get_db),
 ):
-    """Валюты сценария: набор плагина, перекрытый правками мастера."""
+    """Валюты сценария: набор правил, перекрытый правками мастера."""
     return await wallet_service.currencies_for_scenario(db, scenario.id)
 
 
@@ -83,7 +83,7 @@ async def set_currencies(
     scenario: models.Scenario = Depends(get_scenario_edit),
     db: AsyncSession = Depends(get_db),
 ):
-    """Мастер задаёт свои валюты и курсы (перекрывают валюты плагина по id)."""
+    """Мастер задаёт свои валюты и курсы (перекрывают валюты правил по id)."""
     data = copy.deepcopy(scenario.data or {})
     data["currencies"] = [
         {"id": c.id.strip(), "title": c.title or c.id, "rate": max(1, int(c.rate))}

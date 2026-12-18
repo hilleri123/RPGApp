@@ -13,11 +13,11 @@ from app import models
 from app.auth import get_current_user
 from app.auth.permissions import PERM_READ
 from app.infrastructure.database import get_async_session as get_db
-from app.plugins.resolver import checked_rule, rule_of
+from app.rules.resolver import checked_rule, rule_of
 from app.routes._helpers import require_scenario_by_id
 from app.services.name_generators import enrich_editor_schema_with_name_packs
-from plugins.common.types.editor import EditorInitContext, EditorOptionsContext
 
+from .editor_context import EditorInitContext, EditorOptionsContext
 from .schema_helpers import compute_schema_etag, rule_card, rule_of_pack
 
 # Роутер отдаёт схемы редакторов, дефолты и опции. Без аутентификации аноним
@@ -40,14 +40,14 @@ def _init_context(raw: dict[str, Any], **where: UUID) -> dict[str, Any]:
     context = EditorInitContext.from_raw(raw)
     for key, value in where.items():
         setattr(context, key, value)
-    return context.to_manager_context()
+    return context.for_rules()
 
 
 def _options_context(raw: dict[str, Any], **where: UUID) -> dict[str, Any]:
     context = EditorOptionsContext.from_raw(raw)
     for key, value in where.items():
         setattr(context, key, value)
-    return context.to_manager_context()
+    return context.for_rules()
 
 
 # ── сценарий ──────────────────────────────────────────────────────────────────

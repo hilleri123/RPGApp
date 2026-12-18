@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useReducer } from 'react';
 import { applicationApiService, masterApplicationApiService } from '@/app/services/api/application';
-import { loadPluginEditorConfigForEntity } from '@/app/services/loadPluginEditorConfigs';
-import { getPluginUI } from '@/app/plugins/uiRegistry';
+import { loadRulesEditorConfigForEntity } from '@/app/services/loadRulesEditorConfigs';
+import { getRulesUI } from '@/app/rules/uiRegistry';
 import type { Application, ApplicationUpdatePayload, Issue } from '@/app/services/types2';
 
 export type ApplicationAssets = { iconFile: File | null; imgFile: File | null };
@@ -123,14 +123,14 @@ export function useMasterApplicationDialog(opts: {
   }, [opts.open, opts.applicationId, opts.initialApp]);
 
   const ruleId = state.form.rule_id_str || opts.ruleIdStr || '';
-  const pluginUI = useMemo(() => (ruleId ? getPluginUI(ruleId) : null), [ruleId]);
+  const rulesUI = useMemo(() => (ruleId ? getRulesUI(ruleId) : null), [ruleId]);
 
   useEffect(() => {
     if (!opts.open || !ruleId || ruleId === 'undefined') return;
     let cancelled = false;
 
     dispatch({ type: 'RULES_LOADING', value: true });
-    loadPluginEditorConfigForEntity({
+    loadRulesEditorConfigForEntity({
       scope: { scope: 'rule', id: ruleId },
       entity: 'character',
       needInit: false,
@@ -229,5 +229,5 @@ export function useMasterApplicationDialog(opts: {
     setData,
   }), [state, opts.applicationId, setForm, setAssets, setData]);
 
-  return { ...state, dlg, pluginUI, setForm, setAssets, setData, validate, save };
+  return { ...state, dlg, rulesUI, setForm, setAssets, setData, validate, save };
 }

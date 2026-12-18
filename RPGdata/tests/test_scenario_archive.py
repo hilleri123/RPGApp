@@ -286,7 +286,7 @@ async def test_import_creates_scenario_and_media(tmp_path, monkeypatch):
     assert report.created.get("scenario") == 1
     assert report.created.get("npcs") == 1
     assert report.created.get("media_files") == 1
-    assert any("rule plugin not found" in w for w in report.warnings)
+    assert any("rules not found" in w for w in report.warnings)
 
     dest = tmp_path / media_rel
     assert dest.is_file()

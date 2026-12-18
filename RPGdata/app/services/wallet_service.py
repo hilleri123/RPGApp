@@ -25,10 +25,14 @@ class WalletError(ValueError):
 
 # ── валюты ─────────────────────────────────────────────────────────────────────
 
-def merge_currencies(plugin_rows: list[dict], scenario_rows: list[dict] | None) -> list[dict]:
-    """Валюты плагина, перекрытые и дополненные валютами сценария (по id)."""
+# Когда правила не ответили или сценарий без правил.
+DEFAULT_CURRENCIES: list[dict[str, Any]] = [{"id": "coin", "title": "Монеты", "rate": 1}]
+
+
+def merge_currencies(rule_rows: list[dict], scenario_rows: list[dict] | None) -> list[dict]:
+    """Валюты правил, перекрытые и дополненные валютами сценария (по id)."""
     out: dict[str, dict] = {}
-    for row in plugin_rows or []:
+    for row in rule_rows or []:
         if row.get("id"):
             out[str(row["id"])] = {"id": str(row["id"]), "title": row.get("title") or str(row["id"]), "rate": int(row.get("rate") or 1)}
     for row in scenario_rows or []:
@@ -47,20 +51,18 @@ def merge_currencies(plugin_rows: list[dict], scenario_rows: list[dict] | None) 
 async def currencies_for_scenario(db: AsyncSession, scenario_id: UUID | None) -> list[dict]:
     from app.rules import systems
 
-    plugin_rows: list[dict] = []
+    rule_rows: list[dict] = []
     scenario_rows: list[dict] = []
     if scenario_id is not None:
         scenario = await db.get(models.Scenario, scenario_id)
         scenario_rows = list(((scenario.data or {}) if scenario else {}).get("currencies") or [])
         try:
-            plugin_rows = list((await systems.card(scenario.rule_id_str, "schema", "wallet")).get("currencies") or [])
+            rule_rows = list((await systems.card(scenario.rule_id_str, "schema", "wallet")).get("currencies") or [])
         except Exception:
-            plugin_rows = []
-    if not plugin_rows:
-        from plugins.common.protocols.default_managers import DEFAULT_CURRENCIES
-
-        plugin_rows = DEFAULT_CURRENCIES
-    return merge_currencies(plugin_rows, scenario_rows)
+            rule_rows = []
+    if not rule_rows:
+        rule_rows = DEFAULT_CURRENCIES
+    return merge_currencies(rule_rows, scenario_rows)
 
 
 def convert_amount(amount: int, from_rate: int, to_rate: int) -> int:

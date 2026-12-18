@@ -1,15 +1,11 @@
-"""Regression tests for wave 5: infrastructure config and plugin loading.
+"""Regression tests for wave 5: infrastructure config.
 
-Covers the plugin loader that purged already-imported modules on the very first
-load (which made isinstance checks across the plugin boundary silently fail —
-the root cause of INF-09), the /health endpoint used by compose healthchecks,
-and .env.example drifting away from the variables the code actually reads.
+Covers the /health endpoint used by compose healthchecks and .env.example drifting away from the variables the code actually reads.
 """
 
 from __future__ import annotations
 
 import importlib
-import inspect
 import pathlib
 import re
 
@@ -24,27 +20,6 @@ def _module(name: str):
 def _repo_root() -> pathlib.Path:
     """RPGdata лежит внутри монорепозитория, конфиги — на уровень выше."""
     return pathlib.Path(_module("app.main").__file__).parent.parent.parent
-
-
-# --- INF-09: устаревшие классы после перезагрузки плагинов -----------------
-
-
-def test_first_load_does_not_purge_imported_modules():
-    """Типы базового плагина — общая библиотека производных плагинов. Её пересоздание оставляет всем, кто уже импортировал типы,
-    устаревшие классы, и isinstance через границу плагина молча ломается."""
-    loader = _module("app.plugins.dir_loader")
-
-    sig = inspect.signature(loader.DirPluginRegistry.load_all)
-    assert sig.parameters["purge"].default is False
-
-
-def test_reload_still_purges():
-    """Горячая перезагрузка без чистки бессмысленна — она и должна подменять
-    модули."""
-    loader = _module("app.plugins.dir_loader")
-    src = inspect.getsource(loader.DirPluginRegistry.reload)
-
-    assert "purge=True" in src
 
 
 # --- INF-03: healthcheck --------------------------------------------------

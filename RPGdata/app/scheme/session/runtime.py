@@ -14,7 +14,7 @@ from app.scheme.session.audio_queue import AudioPlayerState, AudioQueueEntry
 from app.scheme.session.base_log import LogMsgBase
 from app.scheme.session.base_notifications import NotificationBase
 from app.scheme.session.observer import Observer
-from app.scheme.session.plugin_actions import ActionRecord
+from app.scheme.session.actions import ActionRecord
 from app.scheme.session.scene import MapOverlay, SceneInner
 from app.scheme.session.session import SessionErrorEntry
 from app.scheme.session.settings import Settings

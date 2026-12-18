@@ -22,7 +22,7 @@ export function LocationEditDialog({
   onSave,
   readOnly = false,
 }: EntityEditDealogProps) {
-  const { scenarioId, pluginUI } = useScenario();
+  const { scenarioId, rulesUI } = useScenario();
 
   const dlg = useLocationDialog({
     open,
@@ -117,7 +117,7 @@ export function LocationEditDialog({
           : []),
       ]}
       rules={{
-        content: <LocationRulesTab dlg={dlg} pluginUI={pluginUI} />,
+        content: <LocationRulesTab dlg={dlg} rulesUI={rulesUI} />,
         onValidate: () => dlg.validate(),
         onForceSave: () => dlg.save(true),
         forceSaveDisabled: (dlg.issues?.length ?? 0) === 0,

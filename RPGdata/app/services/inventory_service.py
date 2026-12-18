@@ -302,7 +302,7 @@ def container_owner(container: Inventory) -> tuple[str | None, UUID | None]:
 
 
 def container_body(container: Inventory, *, with_items: bool = True) -> dict[str, Any]:
-    """Контейнер для клиента и для плагинов: data, владелец, доступ и стопки."""
+    """Контейнер для клиента и для правил: data, владелец, доступ и стопки."""
     owner_type, owner_id = container_owner(container)
     body: dict[str, Any] = {
         "id": str(container.id),

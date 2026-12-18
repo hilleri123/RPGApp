@@ -551,13 +551,13 @@ export type CharacterRulesMode = 'auto' | 'edit' | 'view';
 
 export function CharacterRulesTab({
   dlg,
-  pluginUI,
+  rulesUI,
   rulesMode = 'auto',
   scenarioId,
   characterId,
 }: {
   dlg: CharacterDlg;
-  pluginUI: any;
+  rulesUI: any;
   /** Явный режим: в диалогах редактирования передавайте `edit`, иначе View может включиться из-за readOnly в контексте. */
   rulesMode?: CharacterRulesMode;
   scenarioId?: string | null;
@@ -565,8 +565,8 @@ export function CharacterRulesTab({
 }) {
   const { readOnly } = useDialogMode();
 
-  const Editor = pluginUI?.CharacterDataEditor;
-  const View = pluginUI?.CharacterDataView;
+  const Editor = rulesUI?.CharacterDataEditor;
+  const View = rulesUI?.CharacterDataView;
 
   const canEditRules =
     rulesMode === 'edit'

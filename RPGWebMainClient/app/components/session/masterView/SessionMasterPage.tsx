@@ -30,7 +30,7 @@ export default function SessionMasterPage() {
   const { state } = useAuth();
   const { user, loading } = state;
 
-  const { connected, session, scenes, isMaster, presentedEntity, dismissPresentedEntity, selfPlayer, pluginUI } =
+  const { connected, session, scenes, isMaster, presentedEntity, dismissPresentedEntity, selfPlayer, rulesUI } =
     useSessionWebSocket(sessionId);
 
   // эти стейты ты не просил переносить, оставляю локально как раньше
@@ -95,7 +95,7 @@ export default function SessionMasterPage() {
         selfPlayer={selfPlayer}
         scenes={scenes}
         onDismiss={dismissPresentedEntity}
-        pluginUI={pluginUI}
+        rulesUI={rulesUI}
         scenarioId={session?.scenario_id ? String(session.scenario_id) : null}
       />
       </div>

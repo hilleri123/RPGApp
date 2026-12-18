@@ -5,8 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
 
-from app.plugins.contracts import EntityPayload, ValidationResult
-from app.plugins.resolver import checked_rule, rule_of
+from app.rules.types import EntityPayload, ValidationResult
+from app.rules.resolver import checked_rule, rule_of
 from app.rules import systems
 from app.services.entity_data_rule import stamp_entity_payload
 from app.services.live_queue import live_queue, scenarios_of_character

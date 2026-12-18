@@ -112,7 +112,7 @@ export class ScenarioScopedApiService extends BaseApiClient {
     return `/scenarios/${this.scenarioId}${path}`;
   }
 
-  // -------- Plugin editor schema / init / options -----------
+  // -------- Rules editor schema / init / options -----------
 
   private async fetchEntitySchema(
     entity: EntityKind,

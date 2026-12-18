@@ -267,11 +267,11 @@ export function GameItemItemsTab({
   );
 }
 
-export function GameItemRulesTab({ dlg, pluginUI }: { dlg: ItemDlg; pluginUI: any }) {
+export function GameItemRulesTab({ dlg, rulesUI }: { dlg: ItemDlg; rulesUI: any }) {
   const { readOnly } = useDialogMode();
 
-  const Editor = pluginUI?.ItemDataEditor;
-  const View = pluginUI?.ItemDataView;
+  const Editor = rulesUI?.ItemDataEditor;
+  const View = rulesUI?.ItemDataView;
 
   return (
     <div className="space-y-3">

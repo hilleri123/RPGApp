@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Dices, Trash2 } from 'lucide-react';
-import { CanvasSeed } from '@/plugins/common/ui';
+import { CanvasSeed } from '@/rules/common/ui';
 import { usePreparedSeeds } from '@/app/services/hooks/usePreparedSeeds';
 
 export default function PlayerDiceTab({ sessionId }: { sessionId: string }) {

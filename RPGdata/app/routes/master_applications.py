@@ -18,7 +18,7 @@ from app.services.application_entity_service import (
     grant_item_to_application_character,
     sync_application_character_from_application,
 )
-from app.plugins.contracts import EntityPayload
+from app.rules.types import EntityPayload
 from app.routes._helpers import application_queue, validate_entity_data
 from app.services.application_reviewer import application_visible_to_master
 

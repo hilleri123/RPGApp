@@ -29,7 +29,7 @@ export default function SessionPlayerPage({ sessionId }: { sessionId: string }) 
     isPlayer,
     scenes,
     presentedEntity,
-    pluginUI,
+    rulesUI,
   } = usePlayerSessionWebSocket(sessionId);
 
   const [currentLocation, setCurrentLocation] = useState<Location | null>(null);
@@ -92,7 +92,7 @@ export default function SessionPlayerPage({ sessionId }: { sessionId: string }) 
         presentedEntity={presentedEntity}
         selfPlayer={selfPlayer}
         scenes={scenes}
-        pluginUI={pluginUI}
+        rulesUI={rulesUI}
         scenarioId={session?.scenario_id ? String(session.scenario_id) : null}
       />
     </div>

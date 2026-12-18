@@ -36,7 +36,7 @@ function PlayerMirrorBody({
     selfPlayer,
     scenes,
     presentedEntity,
-    pluginUI,
+    rulesUI,
   } = usePlayerSessionWebSocket(sessionId);
 
   const [currentLocation, setCurrentLocation] = useState<Location | null>(null);
@@ -121,7 +121,7 @@ function PlayerMirrorBody({
         presentedEntity={presentedEntity}
         selfPlayer={selfPlayer}
         scenes={scenes}
-        pluginUI={pluginUI}
+        rulesUI={rulesUI}
         scenarioId={session?.scenario_id ? String(session.scenario_id) : null}
       />
     </div>

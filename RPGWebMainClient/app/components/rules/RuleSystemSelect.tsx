@@ -12,14 +12,6 @@ import {
 import { scenariosApiService } from '@/app/services/api/scenario';
 import type { RuleSystemInfo } from '@/app/services/types2';
 
-function ruleId(rule: RuleSystemInfo): string {
-  return String(rule.id ?? rule.plugin_id ?? '');
-}
-
-function ruleName(rule: RuleSystemInfo): string {
-  return String(rule.name ?? rule.plugin_name ?? ruleId(rule));
-}
-
 export function RuleSystemSelect({
   value,
   onChange,
@@ -56,11 +48,11 @@ export function RuleSystemSelect({
             <SelectItem value="__none__">— не выбрано —</SelectItem>
           ) : null}
           {rules.map((rule) => {
-            const id = ruleId(rule);
+            const id = rule.id;
             if (!id) return null;
             return (
               <SelectItem key={id} value={id}>
-                {ruleName(rule)}
+                {rule.name}
               </SelectItem>
             );
           })}
@@ -77,8 +69,8 @@ export function useRuleSystemLabels() {
     void scenariosApiService.getRuleSystems().then((rules) => {
       const m: Record<string, string> = {};
       for (const r of rules) {
-        const id = ruleId(r);
-        if (id) m[id] = ruleName(r);
+        const id = r.id;
+        if (id) m[id] = r.name;
       }
       setLabels(m);
     });

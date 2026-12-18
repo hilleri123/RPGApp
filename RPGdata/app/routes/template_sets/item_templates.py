@@ -108,7 +108,7 @@ async def create(
 
     create_fields = merge_validated_entity_fields(
         payload=payload,
-        plugin_payload=res.result,
+        checked=res.result,
         exclude={"contained_items", "location_id"},
         tags=ensure_template_tags(res.result.tags or payload.tags),
         extra={"scenario_id": None},

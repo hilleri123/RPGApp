@@ -22,11 +22,11 @@ import { DialogModeProvider } from '@/app/components/scenarios/dialogs/common/Di
 export function FactoryPreviewPane({
   kind,
   item,
-  pluginUI,
+  rulesUI,
 }: {
   kind: FactoryPickKind;
   item: any;
-  pluginUI: any;
+  rulesUI: any;
 }) {
   const [tab, setTab] = useState<'main' | 'rules'>('main');
 
@@ -165,10 +165,10 @@ export function FactoryPreviewPane({
 
             <TabsContent value="rules" className="space-y-2 text-xs">
               {/* тупо тот же компонент, что в диалоге, только без кнопок */}
-              {kind === 'npc' && <NpcRulesTab dlg={fakeDlg} pluginUI={pluginUI} />}
-              {kind === 'item' && <GameItemRulesTab dlg={fakeDlg} pluginUI={pluginUI} />}
+              {kind === 'npc' && <NpcRulesTab dlg={fakeDlg} rulesUI={rulesUI} />}
+              {kind === 'item' && <GameItemRulesTab dlg={fakeDlg} rulesUI={rulesUI} />}
               {kind === 'character' && (
-                <CharacterRulesTab dlg={fakeDlg} pluginUI={pluginUI} rulesMode="view" />
+                <CharacterRulesTab dlg={fakeDlg} rulesUI={rulesUI} rulesMode="view" />
               )}
             </TabsContent>
           </div>

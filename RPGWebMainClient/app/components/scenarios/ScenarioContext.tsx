@@ -4,7 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { scenariosApiService } from '@/app/services/api/scenario';
 import { ScenarioScopedApiService } from '@/app/services/api/scenario_scoped';
 import type { ScenarioWithCounts, ScenarioTodo, TodoCreate, TodoPatch } from '@/app/services/types2';
-import { getPluginUI } from '@/app/plugins/uiRegistry';
+import { getRulesUI } from '@/app/rules/uiRegistry';
 import {
   canCopyScenario,
   canDeleteScenario,
@@ -13,7 +13,7 @@ import {
 } from '@/app/lib/scenarioPermissions';
 import type { RoleAccess } from '@/app/services/types/access_groups';
 import { useLoadScenarioTags } from '@/app/services/stores/scenarioTags';
-import { preloadScenarioPluginSchemas } from '@/app/services/preloadScenarioPluginSchemas';
+import { preloadScenarioRulesSchemas } from '@/app/services/preloadScenarioRulesSchemas';
 
 export type TabKey =
   | 'story' | 'locations' | 'characters' | 'npcs' | 'items'
@@ -22,8 +22,8 @@ export type TabKey =
 
 type ScenarioCtx = {
   scenarioId: string;
-  pluginId: string | null;
-  pluginUI: any;
+  system: string | null;
+  rulesUI: any;
   scenario: ScenarioWithCounts | null;
   permission: RoleAccess | undefined;
   canEditEntities: boolean;
@@ -164,17 +164,17 @@ export function ScenarioProvider({
   useEffect(() => { void reloadScenario(); }, [scenarioId]);
   useEffect(() => {
     if (!scenarioId) return;
-    void preloadScenarioPluginSchemas(scenarioId);
+    void preloadScenarioRulesSchemas(scenarioId);
   }, [scenarioId]);
   useEffect(() => { void reloadTodos(); }, [scenarioId]);
   useEffect(() => { syncTabCountsFromScenario(); }, [scenario?.id]);
 
-  const pluginId = useMemo(() => {
+  const system = useMemo(() => {
     const v = (scenario as any)?.rule_id_str ?? null;
     return v ? String(v) : null;
   }, [scenario]);
 
-  const pluginUI = useMemo(() => (pluginId ? getPluginUI(pluginId) : null), [pluginId]);
+  const rulesUI = useMemo(() => (system ? getRulesUI(system) : null), [system]);
 
   const permission = scenario?.permission;
   const canEdit = canEditEntities(permission);
@@ -183,7 +183,7 @@ export function ScenarioProvider({
   const canDup = canCopyScenario(permission);
 
   const value = useMemo<ScenarioCtx>(() => ({
-    scenarioId, pluginId, pluginUI,
+    scenarioId, system, rulesUI,
     scenario, permission, canEditEntities: canEdit, canEditMeta: canMeta,
     canDelete: canDel, canCopy: canDup,
     loading, error, reloadScenario,
@@ -194,7 +194,7 @@ export function ScenarioProvider({
     todos, todosLoading, reloadTodos,
     createTodo, patchTodo, attachTodoScreenshot, toggleTodoDone, deleteTodo,
   }), [
-    scenarioId, pluginId, pluginUI,
+    scenarioId, system, rulesUI,
     scenario, permission, canEdit, canMeta, canDel, canDup,
     loading, error, reloadScenario,
     tabCounts, syncTabCountsFromScenario,

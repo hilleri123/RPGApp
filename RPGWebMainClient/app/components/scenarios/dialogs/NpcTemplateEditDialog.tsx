@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { useNpcTemplateDialog } from '@/app/services/hooks/templates/dialogs/useNpcTemplateDialog';
 import { NpcItemsTab, NpcMainTab, NpcRulesTab } from './tabs/npc';
 import { useScenarioOptional } from '../ScenarioContext';
-import { getPluginUI } from '@/app/plugins/uiRegistry';
+import { getRulesUI } from '@/app/rules/uiRegistry';
 import { EntityEditDialogShell, EntityEditDealogProps } from './common/EntityEditDialogShell';
 
 export function NpcTemplateEditDialog({
@@ -20,10 +20,10 @@ export function NpcTemplateEditDialog({
   const scenario = scenarioCtx?.scenario ?? null;
   const resolvedPackId = templateSetId ?? scenario?.template_set_id ?? '';
 
-  const pluginUI = useMemo(() => {
-    const rule = ruleIdStr ?? scenario?.rule_id_str ?? scenarioCtx?.pluginId ?? null;
-    return rule ? getPluginUI(rule) : null;
-  }, [ruleIdStr, scenario, scenarioCtx?.pluginId]);
+  const rulesUI = useMemo(() => {
+    const rule = ruleIdStr ?? scenario?.rule_id_str ?? scenarioCtx?.system ?? null;
+    return rule ? getRulesUI(rule) : null;
+  }, [ruleIdStr, scenario, scenarioCtx?.system]);
 
   const dlg = useNpcTemplateDialog({
     open: open && Boolean(resolvedPackId),
@@ -53,7 +53,7 @@ export function NpcTemplateEditDialog({
         { key: 'items', title: 'Предметы', content: <NpcItemsTab dlg={dlg} /> },
       ]}
       rules={{
-        content: <NpcRulesTab dlg={dlg} pluginUI={pluginUI} />,
+        content: <NpcRulesTab dlg={dlg} rulesUI={rulesUI} />,
         onValidate: () => dlg.validate(),
         onForceSave: () => dlg.save(true),
         forceSaveDisabled: (dlg.issues?.length ?? 0) === 0,

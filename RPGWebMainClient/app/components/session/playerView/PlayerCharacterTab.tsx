@@ -6,7 +6,7 @@ import { Package, BookOpen, Wrench, Coins } from "lucide-react";
 
 import { usePlayerSessionWebSocket } from "@/app/services/hooks/usePlayerSessionWebSocket";
 import { ScenarioScopedApiService } from "@/app/services/api/scenario_scoped";
-import { loadPluginEditorConfigForEntity } from "@/app/services/loadPluginEditorConfigs";
+import { loadRulesEditorConfigForEntity } from "@/app/services/loadRulesEditorConfigs";
 import { CharacterMainTab, CharacterRulesTab } from "@/app/components/scenarios/dialogs/tabs/character";
 import { applicationApiService } from "@/app/services/api/application";
 import { useSessionsStore } from "@/app/services/stores/sessions";
@@ -28,7 +28,7 @@ export default function PlayerCharacterTab({ sessionId }: PlayerCharacterTabProp
     selfPlayer,
     session,
     scene,
-    pluginUI,
+    rulesUI,
     dropItem,
     playerSeen,
   } = usePlayerSessionWebSocket(sessionId);
@@ -71,7 +71,7 @@ export default function PlayerCharacterTab({ sessionId }: PlayerCharacterTabProp
       setRulesError(null);
       try {
         const characterData = character.data ?? {};
-        const cfg = await loadPluginEditorConfigForEntity({
+        const cfg = await loadRulesEditorConfigForEntity({
           scope: { scope: "scenario", id: scenarioId },
           entity: "character",
           needInit: false,
@@ -172,7 +172,7 @@ export default function PlayerCharacterTab({ sessionId }: PlayerCharacterTabProp
           <DialogModeProvider readOnly={true}>
             <CharacterRulesTab
               dlg={dlg as any}
-              pluginUI={pluginUI}
+              rulesUI={rulesUI}
               rulesMode="view"
               scenarioId={scenarioId || null}
               characterId={characterId ? String(characterId) : null}
@@ -198,7 +198,7 @@ export default function PlayerCharacterTab({ sessionId }: PlayerCharacterTabProp
             <SessionWalletPanel
               sessionId={sessionId}
               characterId={String(characterId)}
-              pluginEditor={(pluginUI as any)?.WalletDataEditor}
+              rulesEditor={(rulesUI as any)?.WalletDataEditor}
             />
           ) : null}
         </TabsContent>

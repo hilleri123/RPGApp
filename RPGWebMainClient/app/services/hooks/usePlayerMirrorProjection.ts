@@ -38,7 +38,7 @@ function actionVisibleForUser(
 export function usePlayerMirrorProjection(sessionId: string, playerUserId: string | null) {
   const master = useSessionWebSocket(sessionId);
   const ctx = useContext(SessionSocketContext);
-  const { connected, sendAction, sendRequest, pluginUI } = ctx ?? MISSING_SESSION_SOCKET;
+  const { connected, sendAction, sendRequest, rulesUI } = ctx ?? MISSING_SESSION_SOCKET;
 
   const selfPlayer: Player | null = useMemo(() => {
     if (!playerUserId) return null;
@@ -105,7 +105,7 @@ export function usePlayerMirrorProjection(sessionId: string, playerUserId: strin
       settings: master.settings,
       audio_queue: master.audio_queue,
       audio_player: master.audio_player,
-      pluginUI: pluginUI ?? master.pluginUI ?? null,
+      rulesUI: rulesUI ?? master.rulesUI ?? null,
       playerSeen: master.playerSeen,
       presentedEntity: master.presentedEntity,
       takeItem: noopAction as any,
@@ -150,8 +150,8 @@ export function usePlayerMirrorProjection(sessionId: string, playerUserId: strin
       master.settings,
       master.audio_queue,
       master.audio_player,
-      pluginUI,
-      master.pluginUI,
+      rulesUI,
+      master.rulesUI,
       master.presentedEntity,
       noopAction,
       noopRequest,

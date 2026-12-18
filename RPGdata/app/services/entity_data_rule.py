@@ -1,11 +1,11 @@
-"""Keep rule_id_str alongside entity plugin data for copy/carryover integrity."""
+"""Keep rule_id_str alongside entity data for copy/carryover integrity."""
 
 from __future__ import annotations
 
 import copy
 from typing import Any, Iterable, Optional
 
-from app.plugins.contracts import EntityPayload
+from app.rules.types import EntityPayload
 from app.scheme.common import dump_entity_fields
 
 RULE_ID_DATA_KEY = "rule_id_str"
@@ -41,19 +41,19 @@ def stamp_entity_payload(payload: EntityPayload, rule_id_str: str | None) -> Ent
 def merge_validated_entity_fields(
     *,
     payload: Any,
-    plugin_payload: EntityPayload,
+    checked: EntityPayload,
     exclude: Iterable[str] = (),
     tags: list[str] | None = None,
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Merge REST payload fields with validated plugin output without duplicate kwargs."""
-    plugin_data = plugin_payload.model_dump(mode="json")
+    """Merge REST payload fields with the card checked by the rules without duplicate kwargs."""
+    checked_data = checked.model_dump(mode="json")
     entity_data = dump_entity_fields(payload, exclude=set(exclude))
-    for key in plugin_data:
+    for key in checked_data:
         entity_data.pop(key, None)
-    plugin_data.pop("tags", None)
+    checked_data.pop("tags", None)
 
-    merged = {**entity_data, **plugin_data}
+    merged = {**entity_data, **checked_data}
     if tags is not None:
         merged["tags"] = tags
     if extra:

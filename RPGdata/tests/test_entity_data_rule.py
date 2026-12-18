@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 
-from app.plugins.contracts import EntityPayload
+from app.rules.types import EntityPayload
 from app.services.entity_data_rule import (
     merge_validated_entity_fields,
     resolve_rule_id_from_data,
@@ -29,7 +29,7 @@ class _Payload(BaseModel):
 def test_merge_validated_entity_fields_no_duplicate_tags():
     merged = merge_validated_entity_fields(
         payload=_Payload(),
-        plugin_payload=EntityPayload(data={"level": 1}, tags=["b"]),
+        checked=EntityPayload(data={"level": 1}, tags=["b"]),
         exclude=set(),
         tags=["template"],
     )

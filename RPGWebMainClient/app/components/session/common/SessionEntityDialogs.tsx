@@ -89,7 +89,7 @@ export function SessionEntityDialogs({
   const params = useParams<{ id: string }>();
   const sessionId = params?.id ?? '';
   const {
-    pluginUI,
+    rulesUI,
     session,
     npcs,
     items,
@@ -140,7 +140,7 @@ export function SessionEntityDialogs({
     entity: { id: string; copied_from?: string | null },
     meta?: EntityDialogMeta,
   ) => ({
-    pluginUI,
+    rulesUI,
     scenarioId,
     sceneId: meta?.sceneId,
     ...liveDataAccessMeta(kind, entity, meta),

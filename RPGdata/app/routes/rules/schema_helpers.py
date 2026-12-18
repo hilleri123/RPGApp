@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
-from app.plugins.resolver import checked_rule
+from app.rules.resolver import checked_rule
 from app.rules import systems
 from app.services.entity_data_rule import stamp_entity_data
 

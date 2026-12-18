@@ -3,7 +3,7 @@ import { Rule, RuleCreate, RuleUpdate } from '../types/rules';
 import { EntityType } from '../types2';
 
 
-export type PluginConfig = any;
+export type RulesConfig = any;
 
 export class RulesApiService extends BaseApiClient {
   private readonly endpoint = '/rules';
@@ -72,10 +72,10 @@ export class RulesApiService extends BaseApiClient {
     return response.json();
   }
 
-  async getCharacterConfig(scenarioId: string, context: Record<string, any> = {}): Promise<PluginConfig> {
+  async getCharacterConfig(scenarioId: string, context: Record<string, any> = {}): Promise<RulesConfig> {
     // было: /api/rules/{scenarioId}/character/config
     // endpoint уже с /api внутри BaseApiClient (как у тебя в остальных сервисах)
-    return this.post<PluginConfig>(`${this.endpoint}/${scenarioId}/character/config`, context);
+    return this.post<RulesConfig>(`${this.endpoint}/${scenarioId}/character/config`, context);
   }
 
   // если ты сделал универсально по типам:
@@ -83,8 +83,8 @@ export class RulesApiService extends BaseApiClient {
     scenarioId: string,
     type: EntityType,
     context: Record<string, any> = {}
-  ): Promise<PluginConfig> {
-    return this.post<PluginConfig>(`${this.endpoint}/${scenarioId}/${type}/config`, context);
+  ): Promise<RulesConfig> {
+    return this.post<RulesConfig>(`${this.endpoint}/${scenarioId}/${type}/config`, context);
   }
 }
 

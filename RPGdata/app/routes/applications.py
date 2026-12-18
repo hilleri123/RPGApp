@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from app.plugins.contracts import EntityPayload
+from app.rules.types import EntityPayload
 from app.routes._helpers import application_queue, character_queue, validate_entity_data
 
 from app.auth import get_current_user
@@ -471,7 +471,7 @@ async def validate_application_data(
 ):
     """
     Валидация данных персонажа по правилам системы.
-    Не создаёт заявку — только проверяет data/tags через плагин.
+    Не создаёт заявку — только проверяет data/tags по правилам.
     """
     result = await validate_entity_data(
         db=db,

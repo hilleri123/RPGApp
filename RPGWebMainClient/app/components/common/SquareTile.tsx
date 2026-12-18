@@ -15,7 +15,7 @@ export interface SquareTileProps extends Omit<React.HTMLAttributes<HTMLDivElemen
 }
 
 /**
- * Базовый «квадрат сущности» — единый вид для списков сцены и плагинов.
+ * Базовый «квадрат сущности» — единый вид для списков сцены и экранов правил.
  * Чисто презентационный: без drag&drop и меню (их добавляет DraggableSquare).
  */
 export const SquareTile = React.forwardRef<HTMLDivElement, SquareTileProps>(function SquareTile(

@@ -37,7 +37,7 @@ export function AddFromFactoryTab({ onPick, fixedKind }: Props) {
   const params = useParams<{ id: string }>();
   const sessionId = params.id;
 
-  const { pluginUI, factories } = useSessionWebSocket(sessionId);
+  const { rulesUI, factories } = useSessionWebSocket(sessionId);
 
   const [kind, setKind] = useState<FactoryPickKind>(fixedKind ?? 'npc');
   const [q, setQ] = useState('');
@@ -188,7 +188,7 @@ export function AddFromFactoryTab({ onPick, fixedKind }: Props) {
         <FactoryPreviewPane
           kind={selected?.kind ?? activeKind}
           item={selected?.raw ?? null}
-          pluginUI={pluginUI}
+          rulesUI={rulesUI}
         />
       </div>
     </div>

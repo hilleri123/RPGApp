@@ -82,7 +82,7 @@
         .entity-name { font-weight: bold; }
         .entity-tags { font-size: 9pt; color: #777; }
 
-        /* rule data от плагина */
+        /* карточка от правил */
         .rule-data {
             margin: 8px 0;
             padding: 6px 10px;
@@ -125,7 +125,7 @@
     {% endif %}
 {% endmacro %}
 
-{# data_html от плагина #}
+{# data_html от правил #}
 {% macro render_data_html(data_html) %}
     {% if data_html %}
         <div class="rule-data">{{ data_html | safe }}</div>

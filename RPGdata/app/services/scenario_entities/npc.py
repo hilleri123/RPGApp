@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app import models, scheme
-from app.plugins.contracts import EntityPayload
+from app.rules.types import EntityPayload
 from app.scheme.common import dump_entity_fields
 from app.scheme.npc import NPCUpsertPayload
 
@@ -77,9 +77,9 @@ async def upsert_npc_from_ws_dict(
     if not result.ok and not payload.force:
         raise HTTPException(status_code=400, detail="NPC validation failed")
 
-    plugin_data = result.result.model_dump(mode="json")
+    checked = result.result.model_dump(mode="json")
     entity_data = dump_entity_fields(payload, exclude={"owned_items"})
-    for k in plugin_data:
+    for k in checked:
         entity_data.pop(k, None)
 
     # NPCUpsertPayload не хранит id: pydantic его отбрасывает, хотя в словаре он есть.
@@ -91,7 +91,7 @@ async def upsert_npc_from_ws_dict(
     if is_create:
         obj = models.NPC(
             **entity_data,
-            **plugin_data,
+            **checked,
             scenario_id=scenario_id,
             id=npc_id,
             copied_from=copied_from,

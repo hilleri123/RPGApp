@@ -10,7 +10,7 @@ import { useScenarioOptional } from '../../ScenarioContext';
 
 type Owner = { type: 'character' | 'npc'; id: string } | { type: 'shared' };
 
-/** data контейнера без редактора плагина: простые пары «ключ — значение». */
+/** data контейнера без своего редактора у правил: простые пары «ключ — значение». */
 function GenericContainerData({
   data,
   readOnly,
@@ -91,8 +91,8 @@ export function ContainersPanel({
   onChanged?: () => void;
 }) {
   const api = useMemo(() => new ContainersApiService(scenarioId), [scenarioId]);
-  const pluginUI = (useScenarioOptional() as any)?.pluginUI;
-  const PluginEditor = pluginUI?.ContainerDataEditor;
+  const rulesUI = (useScenarioOptional() as any)?.rulesUI;
+  const RulesEditor = rulesUI?.ContainerDataEditor;
   const [containers, setContainers] = useState<ItemContainer[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
@@ -268,8 +268,8 @@ export function ContainersPanel({
             </ul>
           )}
 
-          {PluginEditor ? (
-            <PluginEditor
+          {RulesEditor ? (
+            <RulesEditor
               data={c.data}
               readOnly={readOnly}
               container={c}

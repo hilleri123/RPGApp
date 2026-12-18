@@ -9,7 +9,7 @@ import type {
   CharacterUpsertResult,
   GameItemWithOwnerShort,
 } from '@/app/services/types2';
-import type { EntityKind } from '@/plugins/gumshoe/base/ui/src/types';
+import type { EntityKind } from '@/rules/gumshoe/base/ui/src/types';
 
 type CharacterLookups = {
   items: GameItemWithOwnerShort[];

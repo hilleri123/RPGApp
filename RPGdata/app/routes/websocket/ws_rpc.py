@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 from uuid import UUID
-from typing import Any, Dict, Optional, Callable, Awaitable, Literal
+from typing import Any, Awaitable, Callable, Literal
 
 from app import scheme
 from app.infrastructure.database import AsyncSessionLocal
 from app.managers.session import CurrentSessionManager
 from app.routes._helpers import validate_entity_data
-from app.routes.rules.config_editor import editor_config_for_scenario
-
-from app.plugins.contracts import EntityPayload
+from app.routes.rules.schema_helpers import rule_card
+from app.rules.resolver import rule_of
+from app.rules.types import EntityPayload
 
 
 AllowedEntity = Literal["npc", "item", "obstacle"]
@@ -73,20 +73,10 @@ class SessionWsRpcHandler:
             scenario_id = await self._get_scenario_id()
 
             if msg_type == "editor_config":
-                context = raw_data.get("context") or {}
-                # если хочешь — подмешивай scene_id сюда же
-                scene_id = raw_data.get("scene_id")
-                if scene_id:
-                    context = {**context, "scene_id": str(scene_id)}
-
                 # Своя короткая сессия на запрос: обработчик живёт, пока открыт сокет.
                 async with AsyncSessionLocal() as db:
-                    config = await editor_config_for_scenario(
-                        scenario_id=scenario_id,
-                        entity=entity,
-                        context=context,
-                        db=db,
-                    )
+                    rule = await rule_of(db, scenario_id=scenario_id)
+                config = await rule_card(rule, "config", entity)
                 await self._send_ok(request_id, {"config": config})
                 return True
 
@@ -95,8 +85,6 @@ class SessionWsRpcHandler:
                     data = raw_data.get("data") or {},
                     tags = raw_data.get("tags") or []
                 )
-                context = raw_data.get("context") or {}
-                # validate_entity_data сейчас не принимает context — ок, оставим на будущее
                 async with AsyncSessionLocal() as db:
                     res = await validate_entity_data(
                         db=db,
