@@ -42,11 +42,6 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer store.Close()
-	if media := os.Getenv("LEGACY_MEDIA"); media != "" {
-		if err := store.Import(ctx, media, log); err != nil {
-			return err
-		}
-	}
 
 	authURL := env("AUTH_URL", "http://auth:8091")
 	web := &http.Client{Timeout: time.Minute}

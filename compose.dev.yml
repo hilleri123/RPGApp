@@ -284,14 +284,11 @@ services:
       # Помощник заведён, если у него есть токен. Нет — итоги его не ждут.
       AI_HELPER: ${AI_WORKER_TOKEN:-dev-ai-worker}
       REPORT_AI_WAIT_HOURS: ${REPORT_AI_WAIT_HOURS:-24}
-      # Отсюда сервис при первом запуске забирает записи, сделанные до его появления.
-      LEGACY_MEDIA: /legacy
       TZ: Europe/Moscow
     ports:
       - "127.0.0.1:6605:8094"
     volumes:
       - transcript_data:/data
-      - media_data:/legacy
     depends_on:
       app:
         condition: service_started

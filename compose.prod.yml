@@ -316,17 +316,13 @@ services:
       # Помощник заведён, если у него есть токен. Нет — итоги его не ждут.
       AI_HELPER: ${AI_WORKER_TOKEN:+1}
       REPORT_AI_WAIT_HOURS: ${REPORT_AI_WAIT_HOURS:-24}
-      # Отсюда сервис при первом запуске забирает записи, сделанные до его появления.
-      LEGACY_MEDIA: /legacy
       TZ: Europe/Moscow
     ports:
       # Сюда туннель приносит сервис переговорки, см. go/cmd/table/README.md. Наружу порт не смотрит.
       - "127.0.0.1:6605:8094"
     volumes:
       - transcript_data:/data
-      - media_data:/legacy
     depends_on:
-      # Прежнее ядро принимало записи само: забирать их можно, только когда оно остановлено.
       app:
         condition: service_started
       db:
