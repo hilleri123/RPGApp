@@ -16,14 +16,16 @@ RED='\033[0;31m'
 NC='\033[0m'
 
 SKIP_PULL=0
+NO_BUILD=0
 
 usage() {
   cat <<EOF
-Usage: $(basename "$0") [--skip-pull]
+Usage: $(basename "$0") [--skip-pull] [--no-build]
 
   --skip-pull   Skip git pull (redeploy current checkout only)
+  --no-build    Use the images already on this host (ship-prod.sh sends them)
 
-Pulls origin/master, builds images on this host, runs Alembic via the
+Pulls origin/master, builds images on this host unless told not to, runs Alembic via the
 migrate service, then recreates the application containers. Missing service secrets
 are generated and appended to .env.
 EOF
@@ -36,6 +38,7 @@ die()  { echo -e "${RED}error:${NC} $*" >&2; exit 1; }
 for arg in "$@"; do
   case "$arg" in
     --skip-pull) SKIP_PULL=1 ;;
+    --no-build) NO_BUILD=1 ;;
     -h|--help) usage; exit 0 ;;
     *) die "Unknown argument: $arg (try --help)" ;;
   esac
@@ -96,11 +99,15 @@ pull_master() {
 }
 
 build_and_deploy() {
-  log "Building images"
-  "${COMPOSE[@]}" build app auth rules web-client telegram-bot mcp transcript
+  if ((NO_BUILD)); then
+    log "Using the images already here (--no-build)"
+  else
+    log "Building images"
+    "${COMPOSE[@]}" build app auth rules web-client telegram-bot mcp transcript
+  fi
 
   log "Running Alembic migrations (migrate service)"
-  # migrate uses the app image just built. --no-build keeps compose from compiling it again.
+  # migrate uses the same image as app. --no-build keeps compose from compiling it again.
   "${COMPOSE[@]}" up -d --no-build --force-recreate --no-deps db
   "${COMPOSE[@]}" up --no-build --force-recreate --abort-on-container-exit migrate
 

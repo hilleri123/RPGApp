@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Commit (optional), push master, then start deploy.sh on the production host
-# under nohup. The build runs there, so this machine can be turned off.
+# Commit (optional), push master, build the images on this machine, send them to the
+# production host and run deploy.sh there.
+#
+# The build stays here because production has 2 GB of memory: building next to the live
+# services left the site unresponsive for an hour (2026-12-18).
 #
 # Usage:
 #   ./ship-prod.sh "commit message here"   # commit dirty tree, push, deploy
 #   ./ship-prod.sh --no-commit             # push current HEAD only, then deploy
-#   ./ship-prod.sh --deploy-only           # remote pull+deploy only (no local push)
+#   ./ship-prod.sh --deploy-only           # build and deploy origin/master, push nothing
 #
 # Env overrides:
 #   PROD_HOST=shurik@2.26.229.198
@@ -42,7 +45,7 @@ Usage: $(basename "$0") ["commit message"]
   fast-forward merge onto ${PROD_BRANCH}, push, then SSH deploy.
 
   --no-commit     Skip commit; push current ${PROD_BRANCH} and deploy
-  --deploy-only   Only SSH to prod, git pull --ff-only, ./deploy.sh --skip-pull
+  --deploy-only   Build and deploy origin/${PROD_BRANCH} as is, push nothing
 
 Environment:
   PROD_HOST=${PROD_HOST}
@@ -72,6 +75,7 @@ require_cmd() {
 
 require_cmd git
 require_cmd ssh
+require_cmd docker
 
 ensure_on_branch() {
   local branch
@@ -117,23 +121,74 @@ do_push() {
   log "Local HEAD: $(git log -1 --oneline)"
 }
 
-do_remote_deploy() {
-  log "Starting deploy on ${PROD_HOST} under nohup"
-  ssh -o BatchMode=yes "$PROD_HOST" bash -s -- "$PROD_DIR" "$PROD_BRANCH" <<'REMOTE'
+WORK=""
+REGISTRY=""
+cleanup() {
+  [[ -z "$REGISTRY" ]] || docker rm -fv "$REGISTRY" >/dev/null 2>&1 || true
+  [[ -z "$WORK" ]] || rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+# Собирается ровно то, что лежит в origin: незакоммиченное и локальные .env в образ не попадут.
+build_images() {
+  git fetch -q origin "$PROD_BRANCH"
+  REVISION="$(git rev-parse "origin/$PROD_BRANCH")"
+  WORK="$(mktemp -d)"
+  git archive "$REVISION" | tar -x -C "$WORK"
+  # Обязательные переменные compose нужны только при запуске, сборке хватит любых.
+  grep -o '\${[A-Z_]*:?' "$WORK/compose.prod.yml" | sort -u | sed 's/^\${\(.*\):?$/\1=build/' > "$WORK/.env"
+
+  log "Building $(git log -1 --oneline "$REVISION")"
+  docker compose --project-directory "$WORK" -f "$WORK/compose.prod.yml" build
+  mapfile -t IMAGES < <(docker compose --project-directory "$WORK" -f "$WORK/compose.prod.yml" config --images | grep '^rpgzona/' | sort -u)
+}
+
+# Образы едут через временный реестр и SSH: так передаются только слои, которых на проде ещё нет.
+send_images() {
+  local port image
+  REGISTRY="$(docker run -d -p 127.0.0.1::5000 registry:2)"
+  port="$(docker port "$REGISTRY" 5000/tcp | sed 's/.*://')"
+  until curl -sf "http://127.0.0.1:$port/v2/" >/dev/null; do sleep 0.5; done
+  for image in "${IMAGES[@]}"; do
+    docker tag "$image" "127.0.0.1:$port/$image"
+    docker push -q "127.0.0.1:$port/$image"
+    docker image rm "127.0.0.1:$port/$image" >/dev/null
+  done
+
+  log "Sending images to ${PROD_HOST}"
+  ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -R "127.0.0.1:$port:127.0.0.1:$port" "$PROD_HOST" \
+    bash -s -- "$port" "${IMAGES[@]}" <<'REMOTE'
 set -euo pipefail
-PROD_DIR="$1"
-PROD_BRANCH="$2"
-cd "$PROD_DIR"
 if pgrep -f '[.]/deploy.sh' >/dev/null; then
   echo "deploy.sh is already running" >&2
   exit 1
 fi
-git fetch origin "$PROD_BRANCH"
-git checkout "$PROD_BRANCH"
-git pull origin "$PROD_BRANCH" --ff-only
-chmod +x deploy.sh
-nohup ./deploy.sh --skip-pull >> "$HOME/rpgapp-deploy.log" 2>&1 < /dev/null &
-echo "pid $! log $HOME/rpgapp-deploy.log"
+port="$1"; shift
+# Сначала приезжает всё, потом меняются метки: обрыв связи не оставит половину новых образов.
+for image in "$@"; do docker pull -q "127.0.0.1:$port/$image"; done
+for image in "$@"; do
+  docker tag "127.0.0.1:$port/$image" "$image"
+  docker image rm "127.0.0.1:$port/$image" >/dev/null
+done
+REMOTE
+}
+
+# deploy.sh идёт под nohup: пропадёт связь — он доработает сам.
+do_remote_deploy() {
+  build_images
+  send_images
+  log "Running deploy.sh on ${PROD_HOST}"
+  ssh -o BatchMode=yes -o ServerAliveInterval=15 "$PROD_HOST" bash -s -- "$PROD_DIR" "$PROD_BRANCH" "$REVISION" <<'REMOTE'
+set -euo pipefail
+cd "${1/#\~/$HOME}"
+git fetch -q origin "$2"
+git checkout -q "$2"
+git merge -q --ff-only "$3"
+log="$HOME/rpgapp-deploy.log"
+from=$(( $(wc -c < "$log" 2>/dev/null || echo 0) + 1 ))
+nohup ./deploy.sh --skip-pull --no-build >> "$log" 2>&1 < /dev/null &
+tail -c "+$from" -f --pid=$! "$log"
+wait $!
 REMOTE
 }
 
