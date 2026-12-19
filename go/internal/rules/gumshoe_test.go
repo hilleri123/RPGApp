@@ -137,7 +137,19 @@ func TestTerrify(t *testing.T) {
 	d.roll(gm, 4, map[string]any{"seeds": map[string]any{stray: "b"}})
 	d.do("submit", gm, nil)
 	equal(t, "Вера потратила очко и устояла", d.skill(hero, "stability"), 2)
-	equal(t, "Анна не устояла", d.skill(stray, "stability"), 1)
+	equal(t, "Анна выбросила ровно порог и устояла", d.skill(stray, "stability"), 3)
+}
+
+func TestTerrifyHarder(t *testing.T) {
+	d := newCase(t, "trail_of_cthulhu", "gumshoe.terrify")
+	d.do("start", gm, nil)
+	d.refused("submit", gm, map[string]any{"damage": 2, "threshold": 0}, "не меньше единицы")
+	d.do("submit", gm, map[string]any{"damage": 2, "threshold": 5, "selected_ids": []string{hero, stray}})
+	d.roll(player, 4, map[string]any{"seeds": map[string]any{hero: "a"}, "spentStability": map[string]any{hero: 1}})
+	d.roll(gm, 4, map[string]any{"seeds": map[string]any{stray: "b"}})
+	d.do("submit", gm, nil)
+	equal(t, "Вера дотянула очком до пяти", d.skill(hero, "stability"), 2)
+	equal(t, "Анна не дотянула", d.skill(stray, "stability"), 1)
 }
 
 func TestInvestigation(t *testing.T) {

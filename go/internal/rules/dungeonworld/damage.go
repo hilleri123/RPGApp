@@ -59,7 +59,29 @@ func (m *moveTurn) rollLine(id, seed string) error {
 		l.Payload[key] = value
 	}
 	m.saveChanges(c)
+	if f.Dice != "" {
+		m.logDamage(*l, roll, total, seed)
+	}
 	return nil
+}
+
+func (m *moveTurn) logDamage(l changeLine, roll rules.Roll, total int, seed string) {
+	what := "урон"
+	if l.text("hp_effect") == "heal" {
+		what = "исцеление"
+	}
+	from, to := m.sides(l)
+	meta := map[string]any{
+		"expression": l.text("damage_expr"), "dice_sides": roll.Sides, "system_id": "pbta.dungeon_world",
+		"seed_hash": cmp.Or(roll.Gesture, roll.SeedHash),
+	}
+	if l.text("source_kind") == "character" {
+		meta["character_id"] = l.text("source_id")
+	}
+	m.LogRoll(roll, rules.RollLog{
+		Title: fmt.Sprintf("%s → %s · %s %s", from, to, what, l.text("damage_expr")),
+		Kind:  "dice.roll", Seed: seed, Total: total, Meta: meta,
+	})
 }
 
 func (m *moveTurn) armor(to changeTarget) int {
@@ -132,14 +154,20 @@ func (m *moveTurn) applyDamage(lines []changeLine) {
 	}
 }
 
-func (m *moveTurn) describeDamage(l changeLine, heals bool, final int) {
-	from, all := l.text("source_label"), names(&m.Scene)
+// sides — имена того, кто бьёт или лечит, и того, кому достаётся.
+func (m *moveTurn) sides(l changeLine) (from, to string) {
+	from = l.text("source_label")
+	all := names(&m.Scene)
 	if l.text("source_kind") == "world" {
 		from = cmp.Or(from, "Окружение")
 	} else {
 		from = cmp.Or(all[l.text("source_id")], from)
 	}
-	to := cmp.Or(all[l.Target.ID], l.Target.Name)
+	return from, cmp.Or(all[l.Target.ID], l.Target.Name)
+}
+
+func (m *moveTurn) describeDamage(l changeLine, heals bool, final int) {
+	from, to := m.sides(l)
 	if heals {
 		m.tell("%s → %s: исцеление %d", from, to, final)
 		return

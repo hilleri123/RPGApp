@@ -58,6 +58,7 @@ export function TerrifyRollStage({ user_id, action, value, onSubmit, setSubmitEn
       <div className="font-medium flex items-center gap-2">
         <Dices className="w-4 h-4 text-purple-400" />
         Terrify — броски
+        <span className="text-xs text-white/40 font-normal">нужно {ctx?.threshold ?? 4} или больше</span>
       </div>
 
       <div className="flex flex-col gap-3">

@@ -17,8 +17,8 @@ func tellAction(p rules.Played) *rules.Entry {
 	case "perform_move":
 		return tellMove(p)
 	case "issue_changes":
-		if lines := tellChanges(p); len(lines) > 0 {
-			return &rules.Entry{Title: "Последствия", Lines: lines}
+		if lines, seeds := tellChanges(p); len(lines) > 0 {
+			return &rules.Entry{Title: "Последствия", Lines: lines, Seeds: seeds}
 		}
 	case "grant_xp":
 		who, given := []string{}, rules.IDs(stage["character_ids"])
@@ -97,13 +97,14 @@ func tellMove(p rules.Played) *rules.Entry {
 			}
 		}
 	}
-	entry.Lines = append(entry.Lines, tellChanges(p)...)
+	lines, seeds := tellChanges(p)
+	entry.Lines, entry.Seeds = append(entry.Lines, lines...), append(entry.Seeds, seeds...)
 	return entry
 }
 
 // tellChanges — что изменилось: урон, лечение, ресурсы. Пропущенное мастером не считается.
-func tellChanges(p rules.Played) []string {
-	out := []string{}
+// Рисунки называются, чтобы тот же бросок из журнала не попал в итоги второй раз.
+func tellChanges(p rules.Played) (out, seeds []string) {
 	manifest := rules.Map(rules.Map(p.Workflow.StageData["stages"])[stepChanges])
 	for _, item := range rules.List(manifest["lines"]) {
 		line := rules.Map(item)
@@ -118,6 +119,9 @@ func tellChanges(p rules.Played) []string {
 			label += fmt.Sprintf(": %s = %d", strings.Join(dice, " + "), rules.Int(payload["total_raw"]))
 		}
 		out = append(out, label)
+		if seed := rules.Text(payload["roll_seed"]); seed != "" && len(dice) > 0 {
+			seeds = append(seeds, seed)
+		}
 	}
 	// Строка урона без броска, если ниже та же строка уже с костями, — лишняя.
 	shown := []string{}
@@ -126,7 +130,7 @@ func tellChanges(p rules.Played) []string {
 			shown = append(shown, line)
 		}
 	}
-	return shown
+	return shown, seeds
 }
 
 func tellCharacter(hero rules.Object) []rules.Row {

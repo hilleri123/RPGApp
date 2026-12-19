@@ -15,15 +15,16 @@ const (
 	terrifyRoll   = "gumshoe.terrify.roll"
 	terrifyResult = "gumshoe.terrify.result"
 
-	// Устоял тот, у кого вышло больше.
-	terrifyLimit = 4
+	// Порог, если мастер не назвал свой. Устоял тот, у кого вышло столько или больше.
+	terrifyThreshold = 4
 )
 
 type (
 	terrifyContext struct {
-		SceneID string   `json:"sceneId"`
-		Damage  int      `json:"damage"`
-		Targets []scared `json:"targets"`
+		SceneID   string   `json:"sceneId"`
+		Damage    int      `json:"damage"`
+		Threshold int      `json:"threshold"`
+		Targets   []scared `json:"targets"`
 	}
 	scared struct {
 		Character string `json:"characterId"`
@@ -56,7 +57,7 @@ func (Terrify) Start(t *rules.Turn) error {
 	if err := t.OnlyGM("Напугать"); err != nil {
 		return err
 	}
-	t.Begin(terrifySetup, terrifyContext{SceneID: t.Scene.ID})
+	t.Begin(terrifySetup, terrifyContext{SceneID: t.Scene.ID, Threshold: terrifyThreshold})
 	return nil
 }
 
@@ -93,6 +94,13 @@ func (c *terrifyContext) setup(t *rules.Turn) error {
 	}
 	if c.Damage = rules.Int(t.Input["damage"]); c.Damage <= 0 {
 		return rules.Refuse("damage", "Укажите, сколько самообладания можно потерять")
+	}
+	// У хода, открытого до появления порога, его ещё нет.
+	c.Threshold = cmp.Or(c.Threshold, terrifyThreshold)
+	if sent := t.Input["threshold"]; sent != nil {
+		if c.Threshold = rules.Int(sent); c.Threshold < 1 {
+			return rules.Refuse("threshold", "Порог — не меньше единицы")
+		}
 	}
 	chosen := rules.IDs(t.Input["selected_ids"])
 	if len(chosen) == 0 {
@@ -147,7 +155,7 @@ func (c *terrifyContext) roll(t *rules.Turn) error {
 	for _, target := range mine {
 		roll := rolls[target.Character]
 		total := roll.Total + target.Spent
-		passed, outcome := total > terrifyLimit, "устоял"
+		passed, outcome := total >= cmp.Or(c.Threshold, terrifyThreshold), "устоял"
 		if target.Loss = 0; !passed {
 			target.Loss, outcome = c.Damage, "провал"
 		}

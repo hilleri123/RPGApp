@@ -178,7 +178,7 @@ func (m *moveTurn) merge(had, sent []changeLine) ([]changeLine, error) {
 				l.Status = lineWaiting
 			}
 		}
-		if skipped && (m.IsGM() || l.Kind != lineDamage) {
+		if skipped { // игрок доходит сюда только со своей заявкой, которую мастер ещё не подтвердил
 			l.Status = lineSkipped
 		} else if err := m.check(l); err != nil {
 			return nil, err

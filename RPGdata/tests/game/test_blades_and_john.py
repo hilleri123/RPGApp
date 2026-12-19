@@ -86,11 +86,11 @@ async def test_voices_fight_for_john(mind):
     bid = await Move(t, "grudge.roll_initiative").start(t.m)
     await bid.step(t.a, "initiative.bet", spend_tokens=2)
     await bid.step(t.b, "initiative.tie_canvas", spend_tokens=2)
-    for _ in range(5):  # на d20 тоже бывает поровну
+    for again in range(5):  # на d20 тоже бывает поровну, а тот же рисунок даст тот же бросок
         for _ in seats:
             state = bid.now()["context"]
             turn = state["currentIndex"]
-            await seats[state["order"][turn]["entityId"]].act("submit_action_step", action_id=bid.id, input={"canvas_seed": PNG})
+            await seats[state["order"][turn]["entityId"]].act("submit_action_step", action_id=bid.id, input={"canvas_seed": PNG + "A" * 4 * again})
             await eventually(lambda n=turn: bid.now()["context"]["currentIndex"] != n, what="очередь бросать")
         first, second = (b["tieResult"] for b in bid.now()["context"]["order"])
         if first != second:

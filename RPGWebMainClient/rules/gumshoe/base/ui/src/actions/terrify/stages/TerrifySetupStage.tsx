@@ -9,6 +9,7 @@ export function TerrifySetupStage({ user_id, action, value, onSubmit, setSubmitE
   const characters = action?.scene?.scene?.characters ?? [];
 
   const [damage, setDamage] = useState<number>(value?.damage ?? 1);
+  const [threshold, setThreshold] = useState<number>(value?.threshold ?? action?.workflow?.context?.threshold ?? 4);
   const [selectedIds, setSelectedIds] = useState<string[]>(
     value?.selected_ids ?? characters.map((c: any) => String(c.id))
   );
@@ -28,6 +29,7 @@ export function TerrifySetupStage({ user_id, action, value, onSubmit, setSubmitE
     onSubmit({
       action: 'setup',
       damage,
+      threshold,
       selected_ids: selectedIds,
     });
   };
@@ -47,15 +49,30 @@ export function TerrifySetupStage({ user_id, action, value, onSubmit, setSubmitE
         Terrify — настройка
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <div className="text-xs text-white/40">Урон по стабильности</div>
-        <input
-          type="number"
-          min={1}
-          value={damage}
-          onChange={(e) => setDamage(Math.max(1, Number(e.target.value)))}
-          className="w-24 rounded border border-white/20 bg-zinc-900 px-3 py-1.5 text-sm text-white"
-        />
+      <div className="flex flex-wrap gap-4">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs text-white/40">Порог</span>
+          <input
+            type="number"
+            min={1}
+            value={threshold}
+            onChange={(e) => setThreshold(Math.max(1, Number(e.target.value)))}
+            className="w-24 rounded border border-white/20 bg-zinc-900 px-3 py-1.5 text-sm text-white"
+          />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs text-white/40">Урон по стабильности</span>
+          <input
+            type="number"
+            min={1}
+            value={damage}
+            onChange={(e) => setDamage(Math.max(1, Number(e.target.value)))}
+            className="w-24 rounded border border-white/20 bg-zinc-900 px-3 py-1.5 text-sm text-white"
+          />
+        </label>
+      </div>
+      <div className="text-xs text-white/40">
+        Устоит тот, у кого выйдет {threshold} или больше. Остальные теряют самообладание.
       </div>
 
       <div className="flex flex-col gap-1.5">

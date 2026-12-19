@@ -269,6 +269,39 @@ func TestPlayersLinesWaitForMaster(t *testing.T) {
 	}
 }
 
+func TestDamageRollIsInTheJournal(t *testing.T) {
+	d := newDesk(t, "issue_changes")
+	d.do("start", gm, nil)
+	d.send(gm, damage("a", "npc", orc, "к10+1", "source_kind", "character", "source_id", hero))
+	d.total = 7
+	answer := d.try("patch", player, map[string]any{"_stageKey": onChanges, "commit_roll": map[string]any{"id": "a", "roll_seed": "рисунок"}})
+	if len(answer.LogEvents) != 1 {
+		t.Fatalf("строк в журнале %d", len(answer.LogEvents))
+	}
+	row := answer.LogEvents[0]
+	equal(t, "вид", row["log_type"], "roll")
+	equal(t, "сумма с прибавкой", row["total"], 8)
+	if title := rules.Text(row["title"]); !strings.Contains(title, "урон к10+1") {
+		t.Errorf("название %q", title)
+	}
+}
+
+func TestPlayerSkipsOwnLine(t *testing.T) {
+	d := newDesk(t, "perform_move")
+	toRoll(d, "go_aggro", "str")
+	d.total = 7
+	d.do("submit", player, map[string]any{"_stageKey": "perform_move.roll", "roll_seed": "рисунок"})
+	d.send(player, damage("a", "npc", orc, "к10", "source_kind", "character", "source_id", hero))
+	d.send(gm, append(d.lines(), damage("b", "character", hero, "к6", "source_kind", "npc", "source_id", orc))...)
+	lines := d.lines()
+	for _, line := range lines {
+		rules.Map(line)["status"] = "skipped"
+	}
+	d.send(player, lines...)
+	equal(t, "своя строка", rules.Map(d.lines()[0])["status"], "skipped")
+	equal(t, "строка мастера", rules.Map(d.lines()[1])["status"], "needs_roll")
+}
+
 func TestSkippedGrantIsNotGiven(t *testing.T) {
 	d := newDesk(t, "issue_changes")
 	d.do("start", gm, nil)

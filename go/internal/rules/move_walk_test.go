@@ -136,11 +136,23 @@ func TestMovesOfDungeonWorld(t *testing.T) {
 			}
 		}
 
+		// Бросок урона теперь виден в журнале.
+		if step.Input["commit_roll"] != nil {
+			now["журнал"] = was["журнал"]
+		}
+
 		a, b := dig(was, "ход"), dig(now, "ход")
 		if b["выбор"] == nil {
 			return false
 		}
 		before, after := dig(a, "entry", "roll"), dig(b, "entry", "roll")
+		// Игрок снимает свою заявку, пока мастер её не подтвердил: прежде кнопка не действовала.
+		old := rules.List(a["заявка"])
+		for i, line := range rules.List(b["заявка"]) {
+			if i < len(old) && rules.Map(old[i])["status"] == "pending" && rules.Map(line)["status"] == "skipped" {
+				return isFixed()
+			}
+		}
 		// Пока ход или характеристика не выбраны, в броске лежало выбранное раньше.
 		if len(rules.List(dig(b, "entry")["moves"])) == 0 {
 			for _, key := range []string{"required", "local_bonus"} {

@@ -369,7 +369,14 @@ class SessionActionManager(SessionSceneManager):
             await self._give_back_prepared_seeds(current_user, claimed)
             action.lastError = {"at": "patch", "issues": action.issues}
         await self._save_actions(actions)
-        return True, ["actions"]
+        if not result.ok or not result.logEvents:
+            return True, ["actions"]
+        try:
+            await self._log_step(current_user, action, prev_status=action.status or "", log_events=result.logEvents)
+        except Exception:
+            # Бросок уже записан в ход. Ошибка заставила бы клиента прислать его ещё раз.
+            logger.exception("action log failed action=%s", action_id)
+        return True, ["actions", "logs"]
 
     @_serialized
     async def cancel_action(

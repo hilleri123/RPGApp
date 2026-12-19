@@ -21,7 +21,7 @@ func System() rules.System {
 // Когда и кому предлагать ход в сцене.
 
 func (PerformMove) Offer(*rules.Scene) (rules.Offer, bool) {
-	return rules.Offer{Title: "Perform move", Description: "Resolve a PbtA move with roll, choices, effects, and result"}, true
+	return rules.Offer{Title: "Совершить ход", Description: "Выбрать ход, бросить и решить, что изменилось"}, true
 }
 
 func (IssueChanges) Offer(*rules.Scene) (rules.Offer, bool) {

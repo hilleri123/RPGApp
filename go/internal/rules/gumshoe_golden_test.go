@@ -176,6 +176,14 @@ func TestMovesOfGumshoe(t *testing.T) {
 			}
 		case "gumshoe.terrify":
 			delete(now, "журнал")
+			// Порог теперь можно задать, и ровно порог — успех.
+			context := dig(now, "ход", "context")
+			delete(context, "threshold")
+			for _, target := range rules.List(context["targets"]) {
+				if rules.Map(target)["total"] == 4. {
+					return true
+				}
+			}
 		case "gumshoe.task_bonus":
 			for _, answer := range []map[string]any{was, now} {
 				for key := range answer {

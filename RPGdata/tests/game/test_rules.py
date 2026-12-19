@@ -323,6 +323,8 @@ async def test_whole_move(village):
         await seat.act("patch_action_step", action_id=action, input={"_stageKey": CHANGES, "commit_roll": {"id": key, "roll_seed": PNG}})
     await eventually(lambda: all(found(t.m, key)["status"] == "rolled" for key in "ab"), what="бросили оба")
     hurt = {key: found(t.m, key)["payload"]["total_final"] for key in "ab"}
+    rolls = await eventually(lambda: [r for r in t.m.all("log") if r.get("log_type") == "roll" and "урон" in r["title"]], what="бросок в журнале")
+    assert [r["title"] for r in rolls] == ["Бран → Волк · урон к4+1"], "урон «2» без костей броска не даёт"
     before = t.m.one("npc", wolf)["data"]
 
     await t.m.act("submit_action_step", action_id=action, input={"_stageKey": CHANGES})

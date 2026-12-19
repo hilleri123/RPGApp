@@ -68,6 +68,13 @@ func TestCardsOfDungeonWorld(t *testing.T) {
 					t.Fatal(err)
 				}
 				was, now = offersOf(plain(t, was)), offersOf(plain(t, got))
+				for _, offers := range rules.Map(was) {
+					for _, item := range rules.List(offers) {
+						if offer := rules.Map(item); offer["key"] == "perform_move" { // прежде кнопка была по-английски
+							offer["title"], offer["description"] = "Совершить ход", "Выбрать ход, бросить и решить, что изменилось"
+						}
+					}
+				}
 			case "report":
 				var hero rules.Object
 				_ = rules.Decode(c.Payload, &hero)

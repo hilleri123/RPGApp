@@ -47,7 +47,7 @@ export function TerrifyResultStage({ user_id, action, value, onSubmit, setSubmit
       <div className="font-medium flex items-center gap-2">
         <Skull className="w-4 h-4 text-purple-400" />
         Terrify — результат
-        <span className="text-xs text-white/40 font-normal">урон: {damage}</span>
+        <span className="text-xs text-white/40 font-normal">порог: {ctx?.threshold ?? 4} · урон: {damage}</span>
       </div>
 
       {passed.length > 0 && (
