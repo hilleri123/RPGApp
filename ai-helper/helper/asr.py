@@ -1,11 +1,18 @@
-"""Распознавание речи: GigaAM-v3 на видеокарте, без неё — на процессоре."""
+"""Распознавание речи: GigaAM-v3.
+
+Модель живёт в отдельном процессе и уходит вместе с ним: иначе её библиотеки держали бы
+память и между играми.
+"""
 
 from __future__ import annotations
 
-import gc
 import logging
 import subprocess
+import time
 import wave
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from multiprocessing import get_context
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -40,35 +47,54 @@ def decode(source: Path, target: Path) -> bool:
         return sound.getnframes() > SAMPLE_RATE // 10
 
 
-class Recognizer:
-    """Модель грузится, когда появилась первая запись, и выгружается перед пересказом."""
+_model = None  # заполнена только в процессе модели
 
+
+def _load(name: str) -> None:
+    global _model
+    import gigaam
+
+    _model = gigaam.load_model(name)
+
+
+def _transcribe(sound: str) -> list[dict]:
+    return phrases_of(_model.transcribe_longform(sound).segments)
+
+
+class Recognizer:
     def __init__(self, model_name: str):
         self.model_name = model_name
-        self._model = None
+        self.used_at = 0.0
+        self._process: ProcessPoolExecutor | None = None
+
+    @property
+    def loaded(self) -> bool:
+        return self._process is not None
 
     def load(self) -> None:
-        if self._model is None:
-            import gigaam
-
-            logger.info("Загружаю модель речи %s", self.model_name)
-            self._model = gigaam.load_model(self.model_name)
+        if self._process is not None:
+            return
+        logger.info("Загружаю модель речи %s", self.model_name)
+        self._process = ProcessPoolExecutor(1, mp_context=get_context("spawn"))
+        try:
+            self._process.submit(_load, self.model_name).result()
+        except BaseException:
+            self.unload()
+            raise
 
     def transcribe(self, path: Path) -> list[dict]:
         sound = path.with_suffix(".wav")
         if not decode(path, sound):
             return []
         self.load()
-        return phrases_of(self._model.transcribe_longform(str(sound)).segments)
+        self.used_at = time.monotonic()
+        try:
+            return self._process.submit(_transcribe, str(sound)).result()
+        except BrokenProcessPool:
+            self.unload()
+            raise RuntimeError("Распознавание прервано: скорее всего, не хватило памяти") from None
 
     def unload(self) -> None:
-        if self._model is None:
-            return
-        import torch
-        from gigaam.vad_utils import get_vad_model
-
-        self._model = None
-        get_vad_model.cache_clear()
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+        if self._process is not None:
+            self._process.shutdown()
+            self._process = None

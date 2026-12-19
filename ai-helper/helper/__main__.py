@@ -1,9 +1,15 @@
-"""Цикл помощника: сначала все записи, потом все пересказы, потом пауза."""
+"""Цикл помощника: сначала все записи, потом все пересказы, потом пауза.
+
+Записи приходят кусками прямо во время игры. Пока они идут, модель остаётся в памяти и
+помощник спрашивает чаще; когда игра кончилась, от него остаётся один лёгкий процесс.
+"""
 
 from __future__ import annotations
 
 import argparse
 import logging
+import signal
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -17,7 +23,9 @@ from .recap import Ollama, write_recap
 
 logger = logging.getLogger("helper")
 
-IDLE_SECONDS = 15
+IDLE_SECONDS = 60
+GAME_SECONDS = 10
+KEEP_MODEL_SECONDS = 5 * 60
 OFFLINE_SECONDS = 60
 
 
@@ -57,8 +65,11 @@ def do_recaps(api: Api, ollama: Ollama) -> int:
     done = 0
     while True:
         if problem := ollama.problem():
-            logger.warning("Пересказы пропускаю: %s", problem)
+            if problem != ollama.reported:
+                logger.warning("Пересказы пропускаю: %s", problem)
+            ollama.reported = problem
             return done
+        ollama.reported = None
         job = api.claim_recap()
         if not job:
             return done
@@ -88,12 +99,15 @@ def _release(api: Api, kind: str, job_id: str) -> None:
         pass  # сервер сам вернёт работу в очередь, когда выйдет срок
 
 
-def run_round(api: Api, recognizer: Recognizer, ollama: Ollama) -> int:
-    try:
-        segments = do_segments(api, recognizer)
-    finally:
-        recognizer.unload()
-    return segments + do_recaps(api, ollama)
+def pause_after(recognizer: Recognizer, now: float) -> int:
+    """Работы нет: сколько ждать до следующего вопроса. Модель, которая давно молчит, выгружается."""
+    if not recognizer.loaded:
+        return IDLE_SECONDS
+    if now - recognizer.used_at < KEEP_MODEL_SECONDS:
+        return GAME_SECONDS
+    logger.info("Записей больше нет, выгружаю модель речи")
+    recognizer.unload()
+    return IDLE_SECONDS
 
 
 def main() -> None:
@@ -103,19 +117,23 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
+    # Docker останавливает контейнер этим сигналом: взятую работу надо успеть вернуть.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+
     cfg = config.load()
     api = Api(cfg.api_url, cfg.token)
     recognizer = Recognizer(cfg.asr_model)
     ollama = Ollama(cfg.ollama_url, cfg.ollama_model)
     logger.info("Сервер: %s", cfg.api_url)
     while True:
-        pause = IDLE_SECONDS
         try:
-            if run_round(api, recognizer, ollama):
+            if do_segments(api, recognizer) + do_recaps(api, ollama):
                 continue
             if args.once:
                 logger.info("Работы нет")
+                recognizer.unload()
                 return
+            pause = pause_after(recognizer, time.monotonic())
         except httpx.HTTPStatusError as exc:
             code = exc.response.status_code
             if code == 401:

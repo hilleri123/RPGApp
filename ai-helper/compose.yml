@@ -1,0 +1,31 @@
+# Помощник на домашней машине. Раз в минуту спрашивает сервер, нет ли работы.
+#   docker compose -f ai-helper/compose.yml up -d --build
+name: rpg-helper
+
+services:
+  helper:
+    build:
+      context: .
+      target: app
+    image: rpg-helper
+    restart: unless-stopped
+    # ollama стоит на самой машине и слушает только localhost.
+    network_mode: host
+    env_file: .env
+    environment:
+      TZ: Europe/Moscow
+      OMP_NUM_THREADS: "2"
+    volumes:
+      - models:/home/helper/.cache/gigaam
+    # Работа не срочная: два ядра, и те уступаются всему остальному.
+    cpus: 2
+    cpu_shares: 128
+    mem_limit: 4g
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
+
+volumes:
+  models:

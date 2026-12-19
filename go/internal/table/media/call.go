@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -31,12 +33,17 @@ type ChunkFunc func(jitsiID, name string, started, ended time.Time, path string)
 // NewFileFunc gives a path to record the next chunk into.
 type NewFileFunc func() (string, error)
 
-// ChunkLength is how much of one speaker goes into one file. Short chunks keep memory,
-// uploads and recognition small; a long call no longer ends with one huge file per player.
-var ChunkLength = 3 * time.Minute
+// Speech is recognised while the game goes on, so a chunk is cut at the first pause
+// (ChunkPause) after ChunkReady. The model splits speech at pauses anyway: nothing is lost.
+// Someone who never pauses is cut at ChunkLength.
+const (
+	ChunkReady  = 20 * time.Second
+	ChunkPause  = time.Second
+	ChunkLength = 3 * time.Minute
+)
 
-// A pause longer than this starts a new chunk, so times inside a chunk stay true.
-var ChunkGap = 10 * time.Second
+// No packets for this long ends the chunk: the speaker went silent or muted the microphone.
+const ChunkGap = 10 * time.Second
 
 // Packets bigger than this carry speech; DTX and comfort noise are a few bytes.
 const voicedPayload = 10
@@ -48,6 +55,7 @@ var now = time.Now
 
 type rtpSource interface {
 	ReadRTP() (*rtp.Packet, interceptor.Attributes, error)
+	SetReadDeadline(time.Time) error
 	SSRC() webrtc.SSRC
 }
 
@@ -175,6 +183,11 @@ func (c Call) Answer(ctx context.Context, raw, from string) (jingle.Answer, uint
 	return jingle.ParseAnswerSDP(desc.SDP), ssrc, closeAll, nil
 }
 
+func isTimeout(err error) bool {
+	var failure net.Error
+	return errors.As(err, &failure) && failure.Timeout()
+}
+
 func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc, onProgress ProgressFunc) {
 	ssrc := uint32(remote.SSRC())
 	fallback := fmt.Sprintf("ssrc-%d", ssrc)
@@ -184,6 +197,7 @@ func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc
 	var voiced int
 	started := now()
 	last := started
+	spoke := started // последний пакет с речью
 	reported := started
 	posted := ""
 	logged := false
@@ -212,7 +226,12 @@ func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc
 	}
 
 	for {
+		_ = remote.SetReadDeadline(now().Add(ChunkGap))
 		packet, _, err := remote.ReadRTP()
+		if isTimeout(err) {
+			finish(last) // человек замолчал: отдаём сказанное, не дожидаясь следующего слова
+			continue
+		}
 		if err != nil {
 			break
 		}
@@ -234,7 +253,9 @@ func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc
 			continue
 		}
 		at := now()
-		if writer != nil && (at.Sub(started) >= ChunkLength || at.Sub(last) >= ChunkGap) {
+		// Короткое «да» в одиночку кусок не закрывает: оно слишком мало и было бы выброшено.
+		paused := voiced >= minVoicedPackets && at.Sub(started) >= ChunkReady && at.Sub(spoke) >= ChunkPause
+		if writer != nil && (paused || at.Sub(started) >= ChunkLength || at.Sub(last) >= ChunkGap) {
 			finish(last)
 		}
 		last = at
@@ -256,6 +277,7 @@ func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc
 				continue
 			}
 			started = at
+			spoke = at
 			reported = at
 			heard = 0
 			voiced = 0
@@ -264,6 +286,7 @@ func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc
 		heard += int64(len(packet.Payload))
 		if len(packet.Payload) > voicedPayload {
 			voiced++
+			spoke = at
 		}
 		if onProgress != nil && at.Sub(reported) >= 3*time.Second {
 			reported = at

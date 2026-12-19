@@ -1,5 +1,6 @@
---extra-index-url https://download.pytorch.org/whl/cu126
-torch>=2.6
-torchaudio>=2.6
+# Сборки torch без видеокарты: с ней образ весил бы на 5 ГБ больше.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.11.0+cpu
+torchaudio==2.11.0+cpu
 httpx==0.27.2
-gigaam @ git+https://github.com/salute-developers/GigaAM@323ca6982c2238f9a7dd728e769dce09e1bcb908
+gigaam @ https://github.com/salute-developers/GigaAM/archive/323ca6982c2238f9a7dd728e769dce09e1bcb908.zip

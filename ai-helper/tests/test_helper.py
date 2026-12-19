@@ -1,17 +1,20 @@
-"""Запуск: .venv/bin/pip install pytest && .venv/bin/python -m pytest -q"""
+"""Запуск: docker build -q --target test -t rpg-helper-test ai-helper && docker run --rm rpg-helper-test"""
 
 from __future__ import annotations
 
 import json
+import os
 import struct
 import wave
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from helper import __main__ as loop
-from helper import config
+from helper import asr, config
 from helper.api import Api
 from helper.asr import Recognizer, decode, phrases_of
 from helper.recap import Ollama, split_source, write_recap
@@ -115,12 +118,37 @@ def test_round_does_speech_then_recaps():
         recaps=[{"id": "r1", "system": "S", "source": "Жук: бью"}],
     )
     recognizer, seen = FakeRecognizer(), []
-    assert loop.run_round(server.api(), recognizer, ollama(seen=seen)) == 3
+    api = server.api()
+    assert (loop.do_segments(api, recognizer), loop.do_recaps(api, ollama(seen=seen))) == (2, 1)
     assert [path for path, _ in server.results] == ["/segments/s1/result", "/segments/s2/result", "/recaps/r1/result"]
     assert server.results[0][1]["phrases"][0]["text"] == "Я открываю дверь."
     assert server.results[2][1] == {"text": "Рассказ."}
-    assert recognizer.unloaded and server.tokens == {"Bearer t1"}
+    assert server.tokens == {"Bearer t1"}
     assert seen[0]["options"]["num_ctx"] == 16384 and seen[0]["stream"] is False
+
+
+def test_model_stays_for_the_game_and_leaves_after_it():
+    recognizer = FakeRecognizer()
+    recognizer.used_at, recognizer.loaded = 1000.0, True
+    assert loop.pause_after(recognizer, 1060) == loop.GAME_SECONDS and not recognizer.unloaded
+    assert loop.pause_after(recognizer, 1400) == loop.IDLE_SECONDS and recognizer.unloaded
+    recognizer.loaded = False
+    assert loop.pause_after(recognizer, 1401) == loop.IDLE_SECONDS
+
+
+def vanish(_):
+    os._exit(1)  # как при нехватке памяти
+
+
+def test_crashed_model_is_a_clear_error_and_the_next_recording_goes_on(tmp_path, monkeypatch):
+    source = tmp_path / "a.ogg"
+    table_recording(source, [0])
+    recognizer = Recognizer("нет такой модели")
+    recognizer._process = ProcessPoolExecutor(1, mp_context=get_context("spawn"))
+    monkeypatch.setattr(asr, "_transcribe", vanish)
+    with pytest.raises(RuntimeError, match="не хватило памяти"):
+        recognizer.transcribe(source)
+    assert not recognizer.loaded
 
 
 def test_expired_token_is_replaced_and_the_request_repeated():

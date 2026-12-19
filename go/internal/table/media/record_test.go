@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,13 +15,19 @@ import (
 
 // fakeTrack plays a script: each step moves the clock and delivers one packet.
 type fakeTrack struct {
-	steps []step
-	clock *time.Time
+	steps    []step
+	clock    *time.Time
+	deadline time.Time
 }
 
 type step struct {
 	advance time.Duration
 	payload int
+}
+
+func (f *fakeTrack) SetReadDeadline(at time.Time) error {
+	f.deadline = at
+	return nil
 }
 
 func (f *fakeTrack) SSRC() webrtc.SSRC { return 4242 }
@@ -30,6 +37,11 @@ func (f *fakeTrack) ReadRTP() (*rtp.Packet, interceptor.Attributes, error) {
 		return nil, nil, io.EOF
 	}
 	next := f.steps[0]
+	if f.clock.Add(next.advance).After(f.deadline) {
+		f.steps[0].advance -= f.deadline.Sub(*f.clock)
+		*f.clock = f.deadline
+		return nil, nil, os.ErrDeadlineExceeded
+	}
 	f.steps = f.steps[1:]
 	*f.clock = f.clock.Add(next.advance)
 	payload := make([]byte, next.payload)
@@ -119,6 +131,54 @@ func TestRecordStartsNewChunkAfterPause(t *testing.T) {
 	}
 	if gap := chunks[1].started.Sub(chunks[0].ended); gap < 29*time.Second {
 		t.Fatalf("second chunk must start after the pause, gap %v", gap)
+	}
+}
+
+func quiet(n int) []step {
+	steps := make([]step, n)
+	for i := range steps {
+		steps[i] = step{advance: 20 * time.Millisecond, payload: 3}
+	}
+	return steps
+}
+
+func TestRecordCutsAtPauses(t *testing.T) {
+	// 25 секунд речи, пауза, 5 секунд речи, пауза, 25 секунд речи.
+	steps := slices.Concat(speech(25*50), quiet(60), speech(5*50), quiet(60), speech(25*50), quiet(60), speech(100))
+	chunks := runRecord(t, steps)
+	if len(chunks) != 3 {
+		t.Fatalf("want cuts after 25 s and after 5+25 s, got %d chunks: %v", len(chunks), chunks)
+	}
+	if d := chunks[0].ended.Sub(chunks[0].started); d < 25*time.Second || d > 27*time.Second {
+		t.Fatalf("first chunk lasts %v", d)
+	}
+}
+
+func TestRecordKeepsShortAnswers(t *testing.T) {
+	// «Да» каждые 15 секунд: по отдельности слишком коротко, вместе — запись.
+	steps := slices.Concat(speech(20), quiet(700), speech(20), quiet(700), speech(20))
+	if chunks := runRecord(t, steps); len(chunks) != 1 {
+		t.Fatalf("want one chunk with all the answers, got %d", len(chunks))
+	}
+}
+
+func TestRecordSendsSpeechBeforeTheNextWord(t *testing.T) {
+	dir, clock := t.TempDir(), time.Date(2026, 12, 14, 20, 0, 0, 0, time.UTC)
+	now = func() time.Time { return clock }
+	t.Cleanup(func() { now = time.Now })
+	book := NewBook()
+	book.owners[4242] = "room@conference/alice"
+	begin, sent := clock, time.Duration(0)
+	track := &fakeTrack{steps: append(speech(200), step{advance: 20 * time.Minute, payload: 80}), clock: &clock}
+	record(track, book, func() (string, error) {
+		file, err := os.CreateTemp(dir, "x-*")
+		if err != nil {
+			return "", err
+		}
+		return file.Name(), file.Close()
+	}, func(string, string, time.Time, time.Time, string) { sent = clock.Sub(begin) }, nil)
+	if sent == 0 || sent > 15*time.Second {
+		t.Fatalf("4 s of speech must leave right after the pause, left after %v", sent)
 	}
 }
 

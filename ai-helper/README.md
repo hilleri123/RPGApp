@@ -1,30 +1,39 @@
 # Помощник: распознавание речи и пересказ игр
 
-Сервер записывает стол и хранит результат, а считает эта программа на домашней
-машине. Она сама подключается к серверу: открывать порты не нужно.
+Сервер записывает стол и хранит результат, а считает этот контейнер на домашней
+машине. Он сам подключается к серверу: открывать порты не нужно.
 
-- **Речь** — GigaAM-v3 (449 МБ), на видеокарте.
-- **Пересказ** — GigaChat 3.1 Lightning (6,5 ГБ) через ollama.
+- **Речь** — GigaAM-v3 (449 МБ), на двух ядрах процессора: минута речи за 8–10 секунд.
+- **Пересказ** — GigaChat 3.1 Lightning (6,5 ГБ) через ollama, после игры.
 
 Обе модели открытые, в облако Сбера ничего не уходит.
 
 ## Установка
 
-Нужны Python 3.10+, ffmpeg и [ollama](https://ollama.com). Видеокарта NVIDIA
-желательна: без неё всё работает, но медленно.
+Нужны Docker и [ollama](https://ollama.com) на самой машине.
 
 ```bash
 ollama pull hf.co/ai-sage/GigaChat3.1-10B-A1.8B-GGUF:Q4_K_M
-cp .env.example .env      # впишите AI_WORKER_TOKEN, тот же, что в .env сервера
-./run.sh --once           # в первый раз поставит зависимости
+cp ai-helper/.env.example ai-helper/.env   # впишите AI_WORKER_TOKEN, тот же, что в .env сервера
+docker compose -f ai-helper/compose.yml up -d --build
 ```
 
-## Запуск
+Дальше контейнер поднимается сам вместе с Docker. Обновление — та же последняя команда.
 
 ```bash
-./run.sh          # работать, пока не остановят (Ctrl+C)
-./run.sh --once   # разобрать накопившееся и выйти
+docker logs -f rpg-helper-helper-1                    # что он делает
+docker compose -f ai-helper/compose.yml stop          # остановить
 ```
+
+## Как работает
+
+Раз в минуту помощник спрашивает сервер, нет ли работы. Без неё это один процесс
+на 20 МБ, процессор он не занимает.
+
+Запись приходит кусками прямо во время игры: сервис стола режет речь на паузах. Первый
+кусок загружает модель (около 1,5 ГБ памяти), и помощник спрашивает уже раз в 10 секунд.
+Пять минут без записей — модель выгружается. Поэтому к концу игры распознано почти всё,
+остаётся пересказ.
 
 Машину можно выключать: работа ждёт на сервере. Если помощник не появился за сутки
 (`REPORT_AI_WAIT_HOURS` в `.env` сервера), PDF соберётся без недостающего. Мастер
@@ -33,30 +42,8 @@ cp .env.example .env      # впишите AI_WORKER_TOKEN, тот же, что 
 Прерванная работа вернётся в очередь: сразу, если помощника остановили, или через
 20–30 минут, если он упал. После трёх неудач сервер больше её не предлагает.
 
-## Автозапуск
-
-`~/.config/systemd/user/rpg-helper.service`:
-
-```ini
-[Unit]
-Description=RPG: распознавание и пересказ
-
-[Service]
-ExecStart=%h/Work/rpg/RPGApp/ai-helper/run.sh
-Restart=on-failure
-RestartSec=60
-
-[Install]
-WantedBy=default.target
-```
-
-```bash
-systemctl --user enable --now rpg-helper
-journalctl --user -fu rpg-helper
-```
-
 ## Тесты
 
 ```bash
-.venv/bin/pip install pytest && .venv/bin/python -m pytest -q
+docker build -q --target test -t rpg-helper-test ai-helper && docker run --rm rpg-helper-test
 ```

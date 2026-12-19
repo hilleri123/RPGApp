@@ -71,6 +71,7 @@ def write_recap(chat: Callable[[str, str], str], system: str, source: str, limit
 class Ollama:
     def __init__(self, url: str, model: str, transport: httpx.BaseTransport | None = None):
         self.model = model
+        self.reported: str | None = None  # о какой помехе уже написано в журнал
         self._http = httpx.Client(base_url=url, timeout=900, transport=transport)
 
     def problem(self) -> str | None:
