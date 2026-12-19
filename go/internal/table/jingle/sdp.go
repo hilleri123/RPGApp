@@ -16,7 +16,11 @@ type Offer struct {
 	Fingerprint string
 	Candidates  []string
 	Contents    []string
+	LevelID     uint8 // номер, под которым в пакетах едет громкость; 0 — её не предлагали
 }
+
+// LevelURI — громкость звука прямо в заголовке пакета (RFC 6464).
+const LevelURI = "urn:ietf:params:rtp-hdrext:ssrc-audio-level"
 
 var (
 	sidRe     = regexp.MustCompile(`sid=['"]([^'"]+)['"]`)
@@ -28,6 +32,7 @@ var (
 	candRe    = regexp.MustCompile(`<candidate\b([^>]*)/?>`)
 	attrRe    = regexp.MustCompile(`(\w+)=['"]([^'"]*)['"]`)
 	contentRe = regexp.MustCompile(`<content\b[^>]*\bname=['"]([^'"]+)['"]`)
+	hdrextRe  = regexp.MustCompile(`<rtp-hdrext\b[^>]*>`)
 	sdpUfrag  = regexp.MustCompile(`a=ice-ufrag:(.+)`)
 	sdpPwd    = regexp.MustCompile(`a=ice-pwd:(.+)`)
 	sdpFP     = regexp.MustCompile(`a=fingerprint:sha-256 (.+)`)
@@ -88,6 +93,15 @@ func ParseOffer(xml, from string) (Offer, error) {
 	}
 	for _, match := range contentRe.FindAllStringSubmatch(xml, -1) {
 		offer.Contents = append(offer.Contents, match[1])
+	}
+	for _, tag := range hdrextRe.FindAllString(xml, -1) {
+		attrs := map[string]string{}
+		for _, attr := range attrRe.FindAllStringSubmatch(tag, -1) {
+			attrs[attr[1]] = attr[2]
+		}
+		if id, err := strconv.ParseUint(attrs["id"], 10, 8); err == nil && attrs["uri"] == LevelURI {
+			offer.LevelID = uint8(id)
+		}
 	}
 	if offer.SID == "" || offer.Ufrag == "" || offer.Pwd == "" || offer.Fingerprint == "" {
 		return offer, fmt.Errorf("jingle без sid, ice или fingerprint")
@@ -209,6 +223,7 @@ type Answer struct {
 	Pwd         string
 	Fingerprint string
 	Candidates  []string
+	LevelID     uint8 // просим видеомост присылать громкость; 0 — не просим
 }
 
 func ParseAnswerSDP(sdp string) Answer {
@@ -253,11 +268,15 @@ func SessionAccept(id, to, sid, initiator string, answer Answer, ssrc uint32, co
 	for _, line := range answer.Candidates {
 		cands.WriteString(candidateXML(line))
 	}
+	level := ""
+	if answer.LevelID != 0 {
+		level = fmt.Sprintf(`<rtp-hdrext xmlns='urn:xmpp:jingle:apps:rtp:rtp-hdrext:0' id='%d' uri='%s'/>`, answer.LevelID, LevelURI)
+	}
 	var body strings.Builder
 	for _, name := range contents {
 		if name == "audio" {
-			fmt.Fprintf(&body, `<content creator='initiator' name='audio' senders='both'><description xmlns='urn:xmpp:jingle:apps:rtp:1' media='audio'><payload-type id='111' name='opus' clockrate='48000' channels='2'><parameter name='minptime' value='10'/><parameter name='useinbandfec' value='1'/></payload-type><source xmlns='urn:xmpp:jingle:apps:rtp:ssma:0' ssrc='%d'/></description><transport xmlns='urn:xmpp:jingle:transports:ice-udp:1' ufrag='%s' pwd='%s'><fingerprint xmlns='urn:xmpp:jingle:apps:dtls:0' hash='sha-256' setup='active'>%s</fingerprint>%s</transport></content>`,
-				ssrc, answer.Ufrag, answer.Pwd, answer.Fingerprint, cands.String())
+			fmt.Fprintf(&body, `<content creator='initiator' name='audio' senders='both'><description xmlns='urn:xmpp:jingle:apps:rtp:1' media='audio'><payload-type id='111' name='opus' clockrate='48000' channels='2'><parameter name='minptime' value='10'/><parameter name='useinbandfec' value='1'/></payload-type>%s<source xmlns='urn:xmpp:jingle:apps:rtp:ssma:0' ssrc='%d'/></description><transport xmlns='urn:xmpp:jingle:transports:ice-udp:1' ufrag='%s' pwd='%s'><fingerprint xmlns='urn:xmpp:jingle:apps:dtls:0' hash='sha-256' setup='active'>%s</fingerprint>%s</transport></content>`,
+				level, ssrc, answer.Ufrag, answer.Pwd, answer.Fingerprint, cands.String())
 			continue
 		}
 		fmt.Fprintf(&body, `<content creator='initiator' name='%s' senders='rejected'/>`, name)

@@ -1,6 +1,9 @@
 package jingle
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 const sample = `<iq from='focus@example' id='a1' type='set'><jingle xmlns='urn:xmpp:jingle:1' action='session-initiate' initiator='focus@example/x' sid='sid1'><content name='audio'><transport ufrag='ufrag1' pwd='pwdvalue'><fingerprint xmlns='urn:xmpp:jingle:apps:dtls:0' hash='sha-256'>AA:BB</fingerprint><candidate foundation='1' component='1' protocol='udp' priority='2130706431' ip='10.0.0.8' port='10000' type='host' generation='0'/></transport></content></jingle></iq>`
 
@@ -55,6 +58,21 @@ func TestOfferRoundTrip(t *testing.T) {
 	xml := SessionAccept("id", "focus@example", offer.SID, offer.Initiator, answer, 42, offer.Contents)
 	if !contains(xml, "session-accept") || !contains(xml, "1.2.3.4") {
 		t.Fatal(xml)
+	}
+}
+
+func TestLoudnessIsAskedOnlyWhenOffered(t *testing.T) {
+	ext := `<description media='audio'><rtp-hdrext xmlns='urn:xmpp:jingle:apps:rtp:rtp-hdrext:0' id='5' uri='http://www.ietf.org/id/draft-holmer'/>` +
+		`<rtp-hdrext xmlns='urn:xmpp:jingle:apps:rtp:rtp-hdrext:0' uri='urn:ietf:params:rtp-hdrext:ssrc-audio-level' id='3'/></description><transport `
+	for raw, want := range map[string]uint8{sample: 0, strings.Replace(sample, "<transport ", ext, 1): 3} {
+		offer, err := ParseOffer(raw, "focus@example")
+		if err != nil || offer.LevelID != want {
+			t.Fatalf("%v, громкость под номером %d, ждали %d", err, offer.LevelID, want)
+		}
+		xml := SessionAccept("id", "focus@example", offer.SID, offer.Initiator, Answer{LevelID: offer.LevelID}, 42, offer.Contents)
+		if asked := contains(xml, "id='3' uri='"+LevelURI+"'"); asked != (want != 0) {
+			t.Fatal(xml)
+		}
 	}
 }
 

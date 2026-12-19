@@ -23,7 +23,10 @@ type fakeTrack struct {
 type step struct {
 	advance time.Duration
 	payload int
+	level   uint8 // громкость в заголовке пакета, дБ ниже максимума; 0 — её не прислали
 }
+
+const levelID = 1
 
 func (f *fakeTrack) SetReadDeadline(at time.Time) error {
 	f.deadline = at
@@ -46,7 +49,13 @@ func (f *fakeTrack) ReadRTP() (*rtp.Packet, interceptor.Attributes, error) {
 	*f.clock = f.clock.Add(next.advance)
 	payload := make([]byte, next.payload)
 	payload[0] = 0x78 // opus TOC byte
-	return &rtp.Packet{Header: rtp.Header{Timestamp: uint32(f.clock.UnixMilli() * 48)}, Payload: payload}, nil, nil
+	packet := &rtp.Packet{Header: rtp.Header{Timestamp: uint32(f.clock.UnixMilli() * 48)}, Payload: payload}
+	if next.level != 0 {
+		if err := packet.SetExtension(levelID, []byte{0x80 | next.level}); err != nil {
+			return nil, nil, err
+		}
+	}
+	return packet, nil, nil
 }
 
 type chunk struct {
@@ -70,7 +79,7 @@ func runRecord(t *testing.T, steps []step) []chunk {
 		}
 		return file.Name(), file.Close()
 	}
-	record(&fakeTrack{steps: steps, clock: &clock}, book, newFile, func(id, name string, started, ended time.Time, path string) {
+	record(&fakeTrack{steps: steps, clock: &clock}, book, levelID, newFile, func(id, name string, started, ended time.Time, path string) {
 		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatalf("chunk file missing: %v", err)
@@ -162,6 +171,43 @@ func TestRecordKeepsShortAnswers(t *testing.T) {
 	}
 }
 
+// hum — микрофон, который шлёт полные пакеты всё время; громкость едет в заголовке.
+func hum(seconds float64, level uint8) []step {
+	steps := make([]step, int(seconds*50))
+	for i := range steps {
+		steps[i] = step{advance: 20 * time.Millisecond, payload: 80, level: level}
+	}
+	return steps
+}
+
+func lengths(chunks []chunk) []int {
+	out := []int{}
+	for _, c := range chunks {
+		out = append(out, int(c.ended.Sub(c.started).Round(time.Second).Seconds()))
+	}
+	return out
+}
+
+func TestRecordHearsPausesThroughNoise(t *testing.T) {
+	for name, c := range map[string]struct {
+		steps []step
+		want  []int
+	}{
+		"пауза, в которой шумит комната": {slices.Concat(hum(25, 20), hum(3, 66), hum(5, 22), hum(60, 66)), []int{26, 17}},
+		"в паузе бубнят колонки":         {slices.Concat(hum(25, 18), hum(3, 48), hum(25, 18)), []int{26, 27}},
+		"тихий голос — не тишина":        {slices.Concat(hum(40, 45), hum(2, 66), hum(5, 45)), []int{41, 6}},
+		"отошёл от микрофона":            {slices.Concat(hum(5, 10), hum(50, 40)), []int{55}},
+		"щелчок громче голоса":           {slices.Concat(hum(21, 35), hum(0.06, 3), hum(20, 35)), []int{41}},
+		"говорит взахлёб":                {slices.Concat(hum(70, 20), hum(0.4, 60), hum(30, 20)), []int{70, 30}},
+		"короткие вдохи не режут":        {slices.Concat(hum(30, 20), hum(0.4, 60), hum(20, 20)), []int{50}},
+		"один шум":                       {hum(400, 66), []int{}},
+	} {
+		if got := lengths(runRecord(t, c.steps)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, ждали %v", name, got, c.want)
+		}
+	}
+}
+
 func TestRecordSendsSpeechBeforeTheNextWord(t *testing.T) {
 	dir, clock := t.TempDir(), time.Date(2026, 12, 14, 20, 0, 0, 0, time.UTC)
 	now = func() time.Time { return clock }
@@ -170,7 +216,7 @@ func TestRecordSendsSpeechBeforeTheNextWord(t *testing.T) {
 	book.owners[4242] = "room@conference/alice"
 	begin, sent := clock, time.Duration(0)
 	track := &fakeTrack{steps: append(speech(200), step{advance: 20 * time.Minute, payload: 80}), clock: &clock}
-	record(track, book, func() (string, error) {
+	record(track, book, levelID, func() (string, error) {
 		file, err := os.CreateTemp(dir, "x-*")
 		if err != nil {
 			return "", err
@@ -188,7 +234,7 @@ func TestRecordSkipsBotOwnSound(t *testing.T) {
 	book.SetSelf(4242)
 	calls := 0
 	clock := time.Now()
-	record(&fakeTrack{steps: speech(500), clock: &clock}, book, func() (string, error) {
+	record(&fakeTrack{steps: speech(500), clock: &clock}, book, levelID, func() (string, error) {
 		file, err := os.CreateTemp(dir, "x-*")
 		if err != nil {
 			return "", err

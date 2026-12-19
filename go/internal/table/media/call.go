@@ -35,18 +35,27 @@ type NewFileFunc func() (string, error)
 
 // Speech is recognised while the game goes on, so a chunk is cut at the first pause
 // (ChunkPause) after ChunkReady. The model splits speech at pauses anyway: nothing is lost.
-// Someone who never pauses is cut at ChunkLength.
+// After ChunkLate a short breath will do, and someone who never stops is cut at ChunkLength.
 const (
 	ChunkReady  = 20 * time.Second
 	ChunkPause  = time.Second
+	ChunkLate   = time.Minute
+	ChunkBreath = 300 * time.Millisecond
 	ChunkLength = 3 * time.Minute
 )
 
 // No packets for this long ends the chunk: the speaker went silent or muted the microphone.
 const ChunkGap = 10 * time.Second
 
-// Packets bigger than this carry speech; DTX and comfort noise are a few bytes.
+// Packets bigger than this carry speech; DTX and comfort noise are a few bytes. Used only when
+// the bridge does not tell the loudness: a noisy microphone sends big packets all the time.
 const voicedPayload = 10
+
+// Loudness is in dB below the maximum. Room noise is around -66, speech around -20.
+const (
+	quietLevel = -55. // anything below is silence, however quiet the speaker is
+	quietBelow = 25.  // and so is anything this much below the speaker's own voice
+)
 
 // A chunk with less speech than this (in packets of 20 ms, about one second) is dropped.
 const minVoicedPackets = 50
@@ -137,7 +146,7 @@ func (c Call) Answer(ctx context.Context, raw, from string) (jingle.Answer, uint
 		}
 		recording.Add(1)
 		defer recording.Done()
-		record(remote, book, c.NewFile, c.OnChunk, c.OnProgress)
+		record(remote, book, offer.LevelID, c.NewFile, c.OnChunk, c.OnProgress)
 	})
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		log.Printf("звук комнаты: %s", state)
@@ -180,7 +189,28 @@ func (c Call) Answer(ctx context.Context, raw, from string) (jingle.Answer, uint
 	}
 	book.SetSelf(ssrc)
 	log.Printf("свой звук ssrc %d", ssrc)
-	return jingle.ParseAnswerSDP(desc.SDP), ssrc, closeAll, nil
+	answer := jingle.ParseAnswerSDP(desc.SDP)
+	answer.LevelID = offer.LevelID
+	return answer, ssrc, closeAll, nil
+}
+
+// ear tells speech from background. The voice level rises slowly enough not to follow a click,
+// and fades by 1 dB a second, so a speaker who moved away from the microphone is still heard.
+type ear struct {
+	levelID uint8
+	voice   float64
+}
+
+// listen returns whether the packet has any sound at all and whether it is a pause in speech.
+func (e *ear) listen(packet *rtp.Packet) (sound, pause bool) {
+	raw := packet.GetExtension(e.levelID)
+	if e.levelID == 0 || len(raw) == 0 {
+		sound = len(packet.Payload) > voicedPayload
+		return sound, !sound
+	}
+	level := -float64(raw[0] & 0x7f)
+	e.voice = max(e.voice-0.02, min(level, e.voice+1), quietLevel)
+	return level > quietLevel, level <= max(quietLevel, e.voice-quietBelow)
 }
 
 func isTimeout(err error) bool {
@@ -188,13 +218,14 @@ func isTimeout(err error) bool {
 	return errors.As(err, &failure) && failure.Timeout()
 }
 
-func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc, onProgress ProgressFunc) {
+func record(remote rtpSource, book *Book, levelID uint8, newFile NewFileFunc, onChunk ChunkFunc, onProgress ProgressFunc) {
 	ssrc := uint32(remote.SSRC())
 	fallback := fmt.Sprintf("ssrc-%d", ssrc)
 	var writer *oggwriter.OggWriter
 	var path string
 	var heard int64
 	var voiced int
+	hearing := ear{levelID: levelID, voice: quietLevel}
 	started := now()
 	last := started
 	spoke := started // последний пакет с речью
@@ -241,7 +272,7 @@ func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc
 		id, name, skip := book.Identify(ssrc, fallback)
 		if !logged {
 			logged = true
-			log.Printf("входящий звук ssrc %d, кто %q", ssrc, id)
+			log.Printf("входящий звук ssrc %d, кто %q, громкость в пакетах: %v", ssrc, id, len(packet.GetExtension(levelID)) > 0)
 		}
 		if skip {
 			discard = true
@@ -253,9 +284,12 @@ func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc
 			continue
 		}
 		at := now()
+		age, silent := at.Sub(started), at.Sub(spoke)
 		// Короткое «да» в одиночку кусок не закрывает: оно слишком мало и было бы выброшено.
-		paused := voiced >= minVoicedPackets && at.Sub(started) >= ChunkReady && at.Sub(spoke) >= ChunkPause
-		if writer != nil && (paused || at.Sub(started) >= ChunkLength || at.Sub(last) >= ChunkGap) {
+		paused := voiced >= minVoicedPackets && (silent >= ChunkGap ||
+			age >= ChunkReady && silent >= ChunkPause || age >= ChunkLate && silent >= ChunkBreath)
+		empty := voiced == 0 && silent >= ChunkGap // одна тишина: хранить нечего
+		if writer != nil && (paused || empty || age >= ChunkLength || at.Sub(last) >= ChunkGap) {
 			finish(last)
 		}
 		last = at
@@ -284,8 +318,11 @@ func record(remote rtpSource, book *Book, newFile NewFileFunc, onChunk ChunkFunc
 		}
 		_ = writer.WriteRTP(packet)
 		heard += int64(len(packet.Payload))
-		if len(packet.Payload) > voicedPayload {
+		sound, pause := hearing.listen(packet)
+		if sound {
 			voiced++
+		}
+		if !pause {
 			spoke = at
 		}
 		if onProgress != nil && at.Sub(reported) >= 3*time.Second {
