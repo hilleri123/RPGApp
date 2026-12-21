@@ -45,6 +45,7 @@ export function DevFeedbackForm({ draft, onDone }: { draft: DevFeedbackDraft; on
       ) : (
         <div className="text-xs text-amber-400">Снимок не получился — комментарий уйдёт без него.</div>
       )}
+      <MomentNote moment={draft.meta?.moment} />
       <div className="text-[11px] text-gray-500">
         Вместе с комментарием уйдут адрес, состояние сессии и ошибки консоли за последние 10 минут.
       </div>
@@ -57,6 +58,26 @@ export function DevFeedbackForm({ draft, onDone }: { draft: DevFeedbackDraft; on
       >
         {sending ? 'Отправляю…' : 'Отправить'}
       </button>
+    </div>
+  );
+}
+
+function MomentNote({ moment }: { moment?: any }) {
+  if (!moment || moment.trigger !== 'hotkey') return null;
+  const under = moment.pointer?.element;
+  const focus = moment.focus;
+  if (!under && !focus && !moment.selection) return null;
+  const name = (el: any) => el?.['aria-label'] || el?.placeholder || el?.text || el?.selector;
+  return (
+    <div className="space-y-0.5 rounded border border-gray-800 bg-gray-900/60 px-2 py-1.5 text-[11px] text-gray-400">
+      {under && <div className="truncate">Под курсором (на снимке — красное кольцо): {name(under)}</div>}
+      {focus && (
+        <div className="truncate">
+          В фокусе: {name(focus)}
+          {focus.value ? ` — «${focus.value}»` : ''}
+        </div>
+      )}
+      {moment.selection && <div className="truncate">Выделено: «{moment.selection}»</div>}
     </div>
   );
 }
