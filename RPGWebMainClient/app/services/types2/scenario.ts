@@ -22,6 +22,9 @@ export interface ScenarioBase {
 export interface Scenario extends ScenarioBase {
   id: string;
   permission?: RoleAccess;
+  created?: string | null;
+  /** Последняя правка заготовки. */
+  edited_at?: string | null;
 }
 
 export interface ScenarioCreate extends ScenarioBase {}

@@ -14,6 +14,8 @@ class Scenario(Base):
     intro = Column(String)
     max_players = Column(Integer)
     created = Column(DateTime(timezone=True), default=datetime.now(timezone.utc))
+    # Последняя правка заготовки, ставит app/services/scenario_edited.py.
+    edited_at = Column(DateTime(timezone=True), nullable=True)
 
     rule_id_str = Column(String)
 

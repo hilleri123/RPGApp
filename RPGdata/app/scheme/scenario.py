@@ -39,6 +39,8 @@ class Scenario(ScenarioBase):
     user: User
 
     permission: Optional[str] = None
+    created: Optional[datetime] = None
+    edited_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True 

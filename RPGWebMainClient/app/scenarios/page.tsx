@@ -10,6 +10,7 @@ import Header from "../components/layout/Header";
 import { scenariosApiService } from "../services/api/scenario";
 import { Scenario } from "../services/types2";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
 import ScenarioModal from "../components/scenarios/ScenarioModal";
 import { RuleSystemSelect, useRuleSystemLabels } from "@/app/components/rules/RuleSystemSelect";
@@ -19,11 +20,33 @@ import {
   canEditScenarioMeta,
 } from "@/app/lib/scenarioPermissions";
 
+type ScenarioSort = "edited" | "name" | "system";
+const SORTS: { value: ScenarioSort; label: string }[] = [
+  { value: "edited", label: "Недавно изменённые" },
+  { value: "name", label: "По названию" },
+  { value: "system", label: "По системе" },
+];
+// Порядок помнит браузер: на другом устройстве может быть удобнее другой.
+const SORT_KEY = "scenarios.sort";
+
+function editedTime(scenario: Scenario): number {
+  return new Date(scenario.edited_at ?? scenario.created ?? 0).getTime();
+}
+
 export default function ScenariosListPage() {
   const router = useRouter();
   const [scenariosList, setScenariosList] = useState<Scenario[]>([]);
   const [search, setSearch] = useState("");
   const [ruleFilter, setRuleFilter] = useState("");
+  const [sort, setSort] = useState<ScenarioSort>("edited");
+  useEffect(() => {
+    const saved = localStorage.getItem(SORT_KEY);
+    if (SORTS.some((s) => s.value === saved)) setSort(saved as ScenarioSort);
+  }, []);
+  const chooseSort = (value: string) => {
+    setSort(value as ScenarioSort);
+    localStorage.setItem(SORT_KEY, value);
+  };
   const [loading, setLoading] = useState(false);
   const ruleLabel = useRuleSystemLabels();
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
@@ -136,13 +159,21 @@ export default function ScenariosListPage() {
     setEditOpen(false);
   };
 
-  const filtered = useMemo(
-    () =>
-      scenariosList.filter((scenario) =>
-        scenario.name.toLowerCase().includes(search.trim().toLowerCase()),
-      ),
-    [scenariosList, search],
-  );
+  const filtered = useMemo(() => {
+    const found = scenariosList.filter((scenario) =>
+      scenario.name.toLowerCase().includes(search.trim().toLowerCase()),
+    );
+    const byName = (a: Scenario, b: Scenario) => a.name.localeCompare(b.name, "ru");
+    const byEdited = (a: Scenario, b: Scenario) => editedTime(b) - editedTime(a);
+    return found.sort((a, b) => {
+      if (sort === "name") return byName(a, b);
+      if (sort === "system") {
+        const system = ruleLabel(a.rule_id_str ?? "").localeCompare(ruleLabel(b.rule_id_str ?? ""), "ru");
+        return system || byEdited(a, b);
+      }
+      return byEdited(a, b) || byName(a, b);
+    });
+  }, [scenariosList, search, sort, ruleLabel]);
 
   const selectedCanEditMeta = selectedScenario
     ? canEditScenarioMeta(selectedScenario.permission)
@@ -215,7 +246,7 @@ export default function ScenariosListPage() {
           )}
         </div>
 
-        <div className="mb-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="mb-4 grid grid-cols-1 md:grid-cols-[1fr_1fr_13rem] gap-3">
           <Input
             type="text"
             placeholder="Поиск сценариев по названию..."
@@ -229,6 +260,16 @@ export default function ScenariosListPage() {
             placeholder="Все системы правил"
             allowEmpty
           />
+          <Select value={sort} onValueChange={chooseSort}>
+            <SelectTrigger aria-label="Порядок">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SORTS.map((s) => (
+                <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         <div className="bg-gray-800 rounded-lg p-4 shadow-lg">

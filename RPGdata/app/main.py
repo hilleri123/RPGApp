@@ -16,6 +16,7 @@ from app.managers.session.locks import SessionLockTimeout
 from app.rules.client import RulesUnavailable
 from app.services.card_version import StaleCard
 from app.logger import LOG_CONFIG
+import app.services.scenario_edited  # noqa: F401  отметка последней правки сценария
 
 
 @asynccontextmanager

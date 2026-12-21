@@ -35,6 +35,7 @@ MEDIA_SCHEME = "media://"
 SCENARIO_EXCLUDE = frozenset(
     {
         "user_id",
+        "edited_at",  # отметка правки у импортированного сценария своя
         "is_session_snapshot",
         "lifecycle_status",
         "launch_mode",
