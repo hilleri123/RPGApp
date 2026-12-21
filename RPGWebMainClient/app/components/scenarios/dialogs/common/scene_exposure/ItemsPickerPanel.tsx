@@ -14,7 +14,7 @@ function makeMap(xs: IdName[]) {
 }
 
 export function ItemsPickerPanel(props: { itemOptions?: GameItemWithOwnerShort[] | null }) {
-  const { readOnly, selected, addItem, removeItem } = useSceneExposures();
+  const { readOnly, selected, addItem, addItems, removeItem } = useSceneExposures();
   const itemById = useMemo(() => makeMap(props.itemOptions ?? []), [props.itemOptions]);
 
   if (!selected) return null;
@@ -29,6 +29,11 @@ export function ItemsPickerPanel(props: { itemOptions?: GameItemWithOwnerShort[]
       onPick={
         props.itemOptions
           ? (id) => addItem(id ? (itemById[String(id)] as GameItemWithOwnerShort) ?? null : null)
+          : undefined
+      }
+      onPickMany={
+        props.itemOptions
+          ? (ids) => addItems(ids.map((id) => itemById[String(id)] as GameItemWithOwnerShort).filter(Boolean))
           : undefined
       }
       onRemove={removeItem}

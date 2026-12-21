@@ -8,6 +8,10 @@ import { ConfirmAlertDialog } from '@/app/components/common/ConfirmAlertDialog';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { useScenarioFocusStore } from '@/app/services/stores/scenarioFocus';
+import { useWorkTags } from '@/app/services/stores/workTags';
+import { useScenarioOptional } from '../../ScenarioContext';
+
+const NO_TAGS: string[] = [];
 import { useTagOrder } from '@/app/services/hooks/useTagOrder';
 import {
   EntityTagFilterChips,
@@ -20,6 +24,8 @@ export type OpenParams<T> = { item: T | null; mode: OpenMode };
 
 export type ScenarioEntityListShellProps<T extends { id: string }> = {
   title: string;
+  /** Шаблоны паков не размечены тегами сценария: рабочие теги их не фильтруют. */
+  ignoreWorkTags?: boolean;
   loading: boolean;
   error?: string | null;
   items: T[];
@@ -95,7 +101,12 @@ export function ScenarioEntityListShell<T extends { id: string }>(props: Scenari
     availableTags,
     extraDialogs,
     itemGroup,
+    ignoreWorkTags = false,
   } = props;
+
+  const scenarioId = useScenarioOptional()?.scenarioId ?? null;
+  const sceneWorkTags = useWorkTags(scenarioId);
+  const workTags = ignoreWorkTags ? NO_TAGS : sceneWorkTags;
 
   const [dlgOpen, setDlgOpen] = useState(false);
   const [dlgReadOnly, setDlgReadOnly] = useState(false);
@@ -165,14 +176,20 @@ export function ScenarioEntityListShell<T extends { id: string }>(props: Scenari
     }
   }, [deleteTarget, onDelete, refetch]);
 
+  const workItems = useMemo(
+    () => (workTags.length ? items.filter((it) => entityHasAllTags(resolveTags(it), workTags)) : items),
+    [items, workTags, resolveTags],
+  );
+  const hiddenByWork = items.length - workItems.length;
+
   const matchedItems = useMemo(() => {
     const q = nameFilter.trim().toLowerCase();
-    return items.filter((it) => {
+    return workItems.filter((it) => {
       if (!entityHasAllTags(resolveTags(it), activeTags)) return false;
       if (!q) return true;
       return ((it as any)?.name ?? '').toLowerCase().includes(q);
     });
-  }, [items, nameFilter, activeTags, resolveTags]);
+  }, [workItems, nameFilter, activeTags, resolveTags]);
   const { rows: filteredItems, byTag, setByTag } = useTagOrder(matchedItems, resolveTags);
 
   const grid = useMemo(() => {
@@ -273,6 +290,12 @@ export function ScenarioEntityListShell<T extends { id: string }>(props: Scenari
 
       {tagOptions.length > 0 ? (
         <EntityTagFilterChips options={tagOptions} value={activeTags} onChange={setActiveTags} size="sm" byTag={byTag} onByTagChange={setByTag} />
+      ) : null}
+
+      {hiddenByWork > 0 ? (
+        <div className="text-xs text-amber-300/80">
+          Скрыто рабочими тегами: {hiddenByWork}. Снимите их вверху страницы, чтобы увидеть всё.
+        </div>
       ) : null}
 
       {error ? <div className="text-red-500 text-sm">{error}</div> : null}

@@ -42,6 +42,11 @@ class FrontMemberIn(BaseModel):
     entity_id: UUID
 
 
+class FrontMembersIn(BaseModel):
+    """Сразу несколько объектов: из расширенного поиска или всё с выбранными тегами."""
+    members: list[FrontMemberIn]
+
+
 class FrontMemberOut(FrontMemberIn):
     model_config = ConfigDict(from_attributes=True)
 

@@ -97,9 +97,12 @@ export type SceneExposuresCtx = {
   patchSelected: (patch: Partial<SceneExposureOut>) => void;
 
   addNpc: (npc: NPCList | null) => void;
+  /** Сразу несколько — из расширенного поиска. */
+  addNpcs: (npcs: NPCList[]) => void;
   removeNpc: (id: string) => void;
 
   addItem: (item: GameItemWithOwnerShort | null) => void;
+  addItems: (items: GameItemWithOwnerShort[]) => void;
   removeItem: (id: string) => void;
 
   addTemplateNpc: (npc: NPCList | null, qty?: number) => void;
@@ -188,6 +191,10 @@ export function SceneExposuresProvider(props: {
     if (readOnly || !selected || !npc) return;
     patchSelected({ npcs: uniqById([...(selected.npcs ?? []), npc]) });
   };
+  const addNpcs = (npcs: NPCList[]) => {
+    if (readOnly || !selected || !npcs.length) return;
+    patchSelected({ npcs: uniqById([...(selected.npcs ?? []), ...npcs]) });
+  };
   const removeNpc = (id: string) => {
     if (readOnly || !selected) return;
     patchSelected({ npcs: removeById(selected.npcs ?? [], id) });
@@ -198,6 +205,10 @@ export function SceneExposuresProvider(props: {
   const addItem = (item: GameItemWithOwnerShort | null) => {
     if (readOnly || !selected || !item) return;
     patchSelected({ items: uniqById([...(selected.items ?? []), item]) });
+  };
+  const addItems = (items: GameItemWithOwnerShort[]) => {
+    if (readOnly || !selected || !items.length) return;
+    patchSelected({ items: uniqById([...(selected.items ?? []), ...items]) });
   };
   const removeItem = (id: string) => {
     if (readOnly || !selected) return;
@@ -373,8 +384,10 @@ export function SceneExposuresProvider(props: {
     patchSelected,
 
     addNpc,
+    addNpcs,
     removeNpc,
     addItem,
+    addItems,
     removeItem,
     addTemplateNpc,
     removeTemplateNpc,

@@ -17,6 +17,7 @@ from app.rules.client import RulesUnavailable
 from app.services.card_version import StaleCard
 from app.logger import LOG_CONFIG
 import app.services.scenario_edited  # noqa: F401  отметка последней правки сценария
+from app.services.work_tags import WorkTagsMiddleware  # и хук рабочих тегов и фронтов
 
 
 @asynccontextmanager
@@ -78,6 +79,7 @@ async def _card_is_stale(_request, _exc):
 # Со allow_credentials=True звёздочка запрещена спецификацией: браузер отбросит
 # такой ответ, а где не отбросит — любой сайт сможет ходить в API с куками
 # пользователя. Аутентификация здесь целиком на куках, поэтому список явный.
+app.add_middleware(WorkTagsMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

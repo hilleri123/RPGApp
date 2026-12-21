@@ -1,4 +1,5 @@
 import { refreshAccessToken } from './tokenRefresh';
+import { workTagsHeader } from '../workTagsHeader';
 
 // Все адреса, под которыми сайт когда-либо жил: ссылки на них остаются в старых данных.
 const PUBLIC_HOSTS = new Set([
@@ -110,6 +111,9 @@ export class BaseApiClient {
     if (content_is_json) {
       headers['Content-Type'] = 'application/json';
     }
+    // Новые объекты сценария получают рабочие теги мастера (см. stores/workTags.ts).
+    const work = workTagsHeader();
+    if (work && !headers['X-Work-Tags']) headers['X-Work-Tags'] = work;
     
     const requestOptions: RequestInit = {
       ...requestConfig,

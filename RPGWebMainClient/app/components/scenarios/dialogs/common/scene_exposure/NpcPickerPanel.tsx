@@ -14,7 +14,7 @@ function makeMap<T extends { id: string }>(xs: T[]) {
 }
 
 export function NpcPickerPanel(props: { npcOptions?: NPCList[] | null }) {
-  const { readOnly, selected, addNpc, removeNpc } = useSceneExposures();
+  const { readOnly, selected, addNpc, addNpcs, removeNpc } = useSceneExposures();
   const npcById = useMemo(() => makeMap(props.npcOptions ?? []), [props.npcOptions]);
 
   if (!selected) return null;
@@ -29,6 +29,11 @@ export function NpcPickerPanel(props: { npcOptions?: NPCList[] | null }) {
       onPick={
         props.npcOptions
           ? (id) => addNpc(id ? (npcById[String(id)] as NPCList) ?? null : null)
+          : undefined
+      }
+      onPickMany={
+        props.npcOptions
+          ? (ids) => addNpcs(ids.map((id) => npcById[String(id)] as NPCList).filter(Boolean))
           : undefined
       }
       onRemove={removeNpc}

@@ -25,6 +25,8 @@ import TemplateSetNpcsList from './lists/TemplateSetNpcsList';
 import TemplateSetCharactersList from './lists/TemplateSetCharactersList';
 import TemplateSetItemsList from './lists/TemplateSetItemsList';
 import { TodoTab } from './tabs/TodoTab';
+import { ScenarioWorkTags } from './ScenarioWorkTags';
+import { useActivateWorkTags } from '@/app/services/stores/workTags';
 import { ScenarioSettingsTab } from './tabs/ScenarioSettingsTab';
 import { ScenarioTableArchive } from './tabs/ScenarioTableArchive';
 import { ScenarioSearch } from './ScenarioSearch';
@@ -56,6 +58,7 @@ export default function ScenarioPage() {
 
   const [showTemplates, setShowTemplates] = useState(false);
   const [activeTab, setActiveTab] = useUrlTab<ScenarioTab>(SCENARIO_TABS, 'story');
+  useActivateWorkTags(scenario?.id);
 
   const templatesToggle = useMemo(
     () => ({ checked: showTemplates, onCheckedChange: setShowTemplates }),
@@ -127,7 +130,8 @@ export default function ScenarioPage() {
             ) : null}
           </div>
         ) : null}
-        <div className="mb-3 flex justify-end">
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <ScenarioWorkTags scenarioId={scenario.id} />
           <ScenarioSearch scenarioId={scenario.id} onNavigate={(tab) => setActiveTab(tab)} />
         </div>
         <Tabs

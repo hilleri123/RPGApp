@@ -22,13 +22,14 @@ import { MASTER_NOTE_TAG } from '@/app/components/masterNotes/constants';
 import { MasterNotesPanel } from '@/app/components/masterNotes/MasterNotesPanel';
 import { ScenarioMasterNotesProvider } from '@/app/components/masterNotes/ScenarioMasterNotesProvider';
 import ImagePicker from '@/app/components/common/MapGallery';
-import { Layers, Plus, Trash2 } from 'lucide-react';
+import { Layers, Plus, Search, Trash2 } from 'lucide-react';
 import { EntityComboBox, type IdName } from '../dialogs/common/EntityComboBox';
 import { NpcEditDialog } from '../dialogs/NpcEditDialog';
 import { StoryBeatEditDialog } from '../dialogs/StoryBeatEditDialog';
 import { GameItemEditDialog } from '../dialogs/GameItemEditDialog';
 import { CounterEditDialog } from '../dialogs/CounterEditDialog';
 import { ConfirmAlertDialog } from '@/app/components/common/ConfirmAlertDialog';
+import { AdvancedEntitySearchDialog } from '../dialogs/common/AdvancedEntitySearchDialog';
 
 type UiEntityType = Exclude<FrontEntityType, 'location'>;
 
@@ -93,6 +94,7 @@ export function FrontEditDialog({
   const [wikiRefreshKey, setWikiRefreshKey] = useState(0);
   const [nested, setNested] = useState<NestedCreate>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [advancedFor, setAdvancedFor] = useState<UiEntityType | null>(null);
   /** Entity type to bind to this front after a successful create. */
   const pendingBindRef = useRef<UiEntityType | null>(null);
 
@@ -359,7 +361,22 @@ export function FrontEditDialog({
               <Plus className="w-4 h-4 mr-1" />
               Создать
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              title="Поиск по тегам, типам и названию; можно добавить сразу несколько"
+              onClick={() => setAdvancedFor(entityType)}
+            >
+              <Search className="w-4 h-4 mr-1" />
+              Расширенный поиск
+            </Button>
           </div>
+        ) : null}
+        {front?.tag_key && !readOnly ? (
+          <p className="text-[11px] text-gray-500">
+            Объект с тегом #{front.tag_key} сам становится участником фронта; снимете тег — выйдет.
+          </p>
         ) : null}
       </div>
     );
@@ -518,6 +535,30 @@ export function FrontEditDialog({
           )}
         </DialogContent>
       </Dialog>
+
+      {frontId ? (
+        <AdvancedEntitySearchDialog
+          open={advancedFor !== null}
+          onClose={() => setAdvancedFor(null)}
+          title={`Добавить во фронт «${name}»`}
+          typeLabels={ENTITY_LABELS}
+          initialTypes={advancedFor ? [advancedFor] : undefined}
+          entries={(Object.keys(catalog) as UiEntityType[]).flatMap((type) =>
+            catalog[type].map((o) => ({ type, id: o.id, name: o.name, tags: o.tags ?? [] })),
+          )}
+          exclude={new Set((front?.members ?? []).map((m) => `${m.entity_type}:${m.entity_id}`))}
+          addLabel="Добавить во фронт"
+          onAdd={async (picked) => {
+            const updated = await api.addFrontMembers(
+              frontId,
+              picked.map((p) => ({ entity_type: p.type as UiEntityType, entity_id: p.id })),
+            );
+            setFront(updated);
+            await reloadCatalog();
+            onSaved?.();
+          }}
+        />
+      ) : null}
 
       <ConfirmAlertDialog
         open={confirmDelete}

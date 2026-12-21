@@ -41,6 +41,7 @@ export default function TemplateSetCharactersList(props: {
   return (
     <>
       <ScenarioEntityListShell<TemplateCharacterListItem>
+        ignoreWorkTags
         title="Персонажи (шаблоны)"
         loading={loading}
         error={error ? String(error) : null}

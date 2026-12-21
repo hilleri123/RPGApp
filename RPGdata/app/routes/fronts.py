@@ -4,7 +4,7 @@ from typing import List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete as sa_delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -147,8 +147,11 @@ async def delete_front(
             )
 
     tag_id = front.tag_id
-    await db.delete(front)
+    # Не через ORM: у связи Front.tag стоит post_update, и перед удалением ORM
+    # пишет tag_id = NULL, а колонка обязательная. Участники и wiki уходят каскадом.
     await db.flush()
+    db.expunge(front)
+    await db.execute(sa_delete(models.Front).where(models.Front.id == front_id))
     if tag_id:
         tag_row = await db.get(models.ScenarioTag, tag_id)
         if tag_row:
@@ -208,6 +211,38 @@ async def add_member(
                 add=True,
             )
         await db.commit()
+        db.expire(front, ["members"])
+
+    front = await svc.load_front(db, scenario.id, front_id)
+    await notify_active_sessions_for_scenario(db, scenario, ["fronts", "npcs", "items", "counters", "story_beats", "locations"])
+    return scheme.FrontOut.model_validate(svc.front_to_out(front, await svc.load_scenario_notes(db, scenario.id)))
+
+
+@router.post("/{front_id}/members/bulk", response_model=scheme.FrontOut)
+async def add_members(
+    front_id: UUID,
+    body: scheme.FrontMembersIn,
+    scenario: models.Scenario = Depends(get_scenario_edit),
+    current_user: models.User = Depends(require_master),
+    db: AsyncSession = Depends(get_db),
+):
+    """Объекты получают тег фронта, а участником фронта их делает сам тег (work_tags.py)."""
+    front = await svc.load_front(db, scenario.id, front_id)
+    if not front:
+        raise HTTPException(status_code=404, detail="Front not found")
+    if not front.tag:
+        raise HTTPException(status_code=409, detail="У фронта нет тега")
+    for m in body.members:
+        try:
+            svc.assert_entity_type(m.entity_type)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        entity = await svc.get_entity(db, scenario_id=scenario.id, entity_type=m.entity_type, entity_id=m.entity_id)
+        if entity is None or getattr(entity, "scenario_id", None) != scenario.id:
+            raise HTTPException(status_code=404, detail="Entity not found in scenario")
+        svc.add_tag_to_entity(entity, front.tag.key)
+    await db.commit()
+    db.expire(front, ["members"])  # участников добавил хук, а прежний список уже загружен
 
     front = await svc.load_front(db, scenario.id, front_id)
     await notify_active_sessions_for_scenario(db, scenario, ["fronts", "npcs", "items", "counters", "story_beats", "locations"])
@@ -242,6 +277,7 @@ async def remove_member(
         )
     await db.delete(member)
     await db.commit()
+    db.expire(front, ["members"])
 
     front = await svc.load_front(db, scenario.id, front_id)
     await notify_active_sessions_for_scenario(db, scenario, ["fronts", "npcs", "items", "counters", "story_beats", "locations"])

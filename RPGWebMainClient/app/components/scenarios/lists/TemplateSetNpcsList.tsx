@@ -49,6 +49,7 @@ export default function TemplateSetNpcsList(props: {
   return (
     <>
       <ScenarioEntityListShell<TemplateNpcListItem>
+        ignoreWorkTags
         title="NPC (шаблоны)"
         loading={loading}
         error={error ? String(error) : null}

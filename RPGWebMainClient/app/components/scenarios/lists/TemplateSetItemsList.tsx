@@ -41,6 +41,7 @@ export default function TemplateSetItemsList(props: {
   return (
     <>
       <ScenarioEntityListShell<TemplateItemListItem>
+        ignoreWorkTags
         title="Предметы (шаблоны)"
         loading={loading}
         error={error ? String(error) : null}

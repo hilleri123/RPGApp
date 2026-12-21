@@ -519,6 +519,11 @@ export class ScenarioScopedApiService extends BaseApiClient {
     return this.post<Front>(this.p(`/fronts/${frontId}/members`), { entity_type, entity_id });
   }
 
+  /** Несколько объектов разом: они получают тег фронта и становятся его участниками. */
+  async addFrontMembers(frontId: string, members: { entity_type: FrontEntityType; entity_id: string }[]): Promise<Front> {
+    return this.post<Front>(this.p(`/fronts/${frontId}/members/bulk`), { members });
+  }
+
   async removeFrontMember(frontId: string, memberId: string): Promise<Front> {
     return this.delete<Front>(this.p(`/fronts/${frontId}/members/${memberId}`));
   }
