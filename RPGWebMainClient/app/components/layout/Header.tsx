@@ -12,7 +12,7 @@ import {
   Eye
 } from "lucide-react";
 import Navigation from './Navigation';
-import { MasterApplicationBell } from './MasterApplicationBell';
+import { NotificationBell } from './NotificationBell';
 import { useAuth } from '@/app/services/hooks/useAuth';
 
 interface HeaderProps {
@@ -52,7 +52,7 @@ export default function Header({ section, onLoginClick, onRegisterClick }: Heade
           <div className="flex items-center gap-4">
             {showProfile ? (
               <>
-                <MasterApplicationBell enabled={canMaster} />
+                <NotificationBell userId={String(user.id)} canMaster={canMaster} />
                 <Link href="/me" className="hidden sm:flex flex-row items-center gap-3">
                   <div className="flex flex-col items-end">
                     <div className="flex items-center gap-2">
