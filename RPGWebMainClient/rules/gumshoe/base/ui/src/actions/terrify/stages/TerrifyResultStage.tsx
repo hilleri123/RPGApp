@@ -3,6 +3,7 @@
 import React, { useEffect } from 'react';
 import { Skull, ShieldCheck, ShieldX } from 'lucide-react';
 import { DiceRollDisplay, DiceInterpreter } from '@/rules/common/ui';
+import { TargetBadge } from '../TargetBadge';
 
 export function TerrifyResultStage({ user_id, action, value, onSubmit, setSubmitEnabled }: any) {
   const wf = action?.workflow ?? {};
@@ -61,7 +62,7 @@ export function TerrifyResultStage({ user_id, action, value, onSubmit, setSubmit
               key={t.characterId}
               className="rounded border border-green-500/30 bg-green-500/5 p-3 flex flex-col gap-2"
             >
-              <div className="text-sm font-semibold text-white/80">{t.name}</div>
+              <TargetBadge action={action} characterId={t.characterId} name={t.name} />
               {t.dice?.length > 0 && (
                 <DiceRollDisplay
                   dice={t.dice}
@@ -88,7 +89,7 @@ export function TerrifyResultStage({ user_id, action, value, onSubmit, setSubmit
               key={t.characterId}
               className="rounded border border-red-500/30 bg-red-500/5 p-3 flex flex-col gap-2"
             >
-              <div className="text-sm font-semibold text-white/80">{t.name}</div>
+              <TargetBadge action={action} characterId={t.characterId} name={t.name} />
               {t.dice?.length > 0 && (
                 <DiceRollDisplay
                   dice={t.dice}

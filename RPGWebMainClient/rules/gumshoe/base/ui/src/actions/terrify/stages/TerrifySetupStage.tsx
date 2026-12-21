@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Skull } from 'lucide-react';
+import { TargetBadge } from '../TargetBadge';
 
 export function TerrifySetupStage({ user_id, action, value, onSubmit, setSubmitEnabled }: any) {
   const participants = action?.participants ?? {};
@@ -112,9 +113,7 @@ export function TerrifySetupStage({ user_id, action, value, onSubmit, setSubmitE
                   onChange={() => toggleChar(id)}
                   className="accent-purple-400"
                 />
-                <span className="text-sm text-white/80">
-                  {c.name || `Персонаж ${id.slice(0, 6)}`}
-                </span>
+                <TargetBadge action={action} characterId={id} name={c.name} />
               </label>
             );
           })}

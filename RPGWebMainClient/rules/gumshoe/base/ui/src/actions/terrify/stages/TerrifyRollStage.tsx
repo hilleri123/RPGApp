@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Dices } from 'lucide-react';
 import { CanvasSeed } from '@/rules/common/ui/CanvasSeed';
+import { TargetBadge } from '../TargetBadge';
 
 export function TerrifyRollStage({ user_id, action, value, onSubmit, setSubmitEnabled }: any) {
   const wf = action?.workflow ?? {};
@@ -69,7 +70,7 @@ export function TerrifyRollStage({ user_id, action, value, onSubmit, setSubmitEn
           if (!pending.includes(t)) {
             return (
               <div key={charId} className="rounded border border-white/10 p-3 flex flex-col">
-                <span className="text-sm font-semibold text-white/80">{name}</span>
+                <TargetBadge action={action} characterId={charId} name={name} />
                 <span className="text-xs text-white/40">{hasRolled(t) ? 'уже кинул' : 'ещё не кинул'}</span>
               </div>
             );
@@ -81,7 +82,7 @@ export function TerrifyRollStage({ user_id, action, value, onSubmit, setSubmitEn
           return (
             <div key={charId} className="rounded border border-white/10 p-3 flex flex-col gap-3">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-white/80">{name}</span>
+                <TargetBadge action={action} characterId={charId} name={name} />
                 <span className="text-xs text-white/40">stability: {stability}</span>
               </div>
 
