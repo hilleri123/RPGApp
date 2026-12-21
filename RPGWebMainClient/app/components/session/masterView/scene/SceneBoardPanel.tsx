@@ -180,7 +180,23 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
                 {canvas.id === scene.shown_canvas_id ? ' · стол' : ''}
               </button>
             ))}
-            {!canvases.length && <div className="text-gray-500">Холстов нет. Создай их на вкладке «Локация».</div>}
+            {!canvases.length && <div className="text-gray-500">Холстов пока нет.</div>}
+            {scene.location?.id && !canvases.some((canvas) => String(canvas.location_id) === String(scene.location?.id)) && (
+              <Button
+                size="sm"
+                className="w-full justify-start"
+                variant={canvases.length ? 'outline' : 'default'}
+                title="Холст по карте локации, где сейчас сцена"
+                onClick={() => createSceneCanvases(scene.id, String(scene.location!.id), false)}
+              >
+                + Холст: {scene.location.name}
+              </Button>
+            )}
+            {!canvases.length && tree.filter(locationHasMap).length > 1 && (
+              <Button size="sm" variant="outline" className="w-full justify-start" onClick={() => createSceneCanvases(scene.id, undefined, true)}>
+                + Холст на каждую карту
+              </Button>
+            )}
             {active && (
               <>
                 <Button size="sm" variant="outline" onClick={() => setShownCanvas(scene.id, active.id)}>Показать столу</Button>
