@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { MessageCircle, ShoppingCart, LogOut, Bot, ChevronDown, ChevronRight } from 'lucide-react';
 
 import { skillTitle } from '../skillTitle';
+import { EntityBadge } from '../../../shared/EntityBadge';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
@@ -113,7 +114,7 @@ export function DialogLoopStage({ user_id, action, value, patch, onSubmit, setSu
                   onClick={() => setExpandedNpc(expanded ? null : String(npc.id))}
                   className="w-full flex items-center justify-between px-3 py-2 text-sm text-amber-200"
                 >
-                  <span className="font-semibold">{asStr(npc.name, 'НПС')}</span>
+                  <EntityBadge action={action} kind="npc" entity={npc} name={asStr(npc.name, 'НПС')} nameClassName="truncate font-semibold" />
                   {hasAnyDesc
                     ? (expanded
                         ? <ChevronDown className="w-3.5 h-3.5 shrink-0" />
@@ -153,7 +154,9 @@ export function DialogLoopStage({ user_id, action, value, patch, onSubmit, setSu
         <div className="text-xs text-white/50 uppercase tracking-wide">Персонажи</div>
         {participantChars.map((ch: any) => (
           <div key={ch.id} className="rounded border border-white/10 bg-zinc-950/30 px-3 py-2 text-sm">
-            <div className="font-semibold text-white/90 mb-1">{asStr(ch.name, 'Персонаж')}</div>
+            <div className="mb-1.5">
+              <EntityBadge action={action} kind="character" entity={ch} name={asStr(ch.name, 'Персонаж')} nameClassName="truncate font-semibold text-white/90" />
+            </div>
             <div className="flex flex-wrap gap-2">
               {Object.entries(ch?.data?.skills ?? {})
                 .filter(([, v]: any) => v > 0)

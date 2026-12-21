@@ -2,8 +2,21 @@
 'use client';
 import React, { useEffect, useState } from 'react';
 import { Users, Bot } from 'lucide-react';
+import { EntitySquareOf } from '../../../shared/EntityBadge';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
+
+/** Описание NPC хранится HTML-ом из редактора, в карточке выбора нужен простой текст. */
+function plainText(html: any): string {
+  return String(html ?? '')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(p|div|li|h\d)>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 export function SelectParticipantsStage({ user_id, action, onSubmit, setSubmitEnabled }: any) {
   const scene      = action?.scene?.scene ?? {};
@@ -54,18 +67,21 @@ export function SelectParticipantsStage({ user_id, action, onSubmit, setSubmitEn
               key={ch.id}
               type="button"
               onClick={() => toggleChar(String(ch.id))}
-              className={`text-left rounded border px-3 py-2 text-sm transition-colors
+              className={`flex items-center gap-3 text-left rounded border px-3 py-2 text-sm transition-colors
                 ${active
                   ? 'border-purple-400 bg-purple-500/10 text-purple-200'
                   : 'border-white/20 hover:border-white/40 text-white/80'}`}
             >
-              <div className="font-semibold">{asStr(ch.name, 'Безымянный')}</div>
-              <div className="text-xs text-white/40 mt-0.5">
-                {Object.entries(ch?.data?.skills ?? {})
-                  .filter(([, v]: any) => v > 0)
-                  .slice(0, 5)
-                  .map(([k, v]: any) => `${k}: ${v}`)
-                  .join(' · ')}
+              <EntitySquareOf action={action} kind="character" entity={ch} size="2.5rem" />
+              <div className="min-w-0">
+                <div className="font-semibold">{asStr(ch.name, 'Безымянный')}</div>
+                <div className="text-xs text-white/40 mt-0.5">
+                  {Object.entries(ch?.data?.skills ?? {})
+                    .filter(([, v]: any) => v > 0)
+                    .slice(0, 5)
+                    .map(([k, v]: any) => `${k}: ${v}`)
+                    .join(' · ')}
+                </div>
               </div>
             </button>
           );
@@ -87,17 +103,20 @@ export function SelectParticipantsStage({ user_id, action, onSubmit, setSubmitEn
               key={npc.id}
               type="button"
               onClick={() => toggleNpc(String(npc.id))}
-              className={`text-left rounded border px-3 py-2 text-sm transition-colors
+              className={`flex items-center gap-3 text-left rounded border px-3 py-2 text-sm transition-colors
                 ${active
                   ? 'border-amber-400 bg-amber-500/10 text-amber-200'
                   : 'border-white/20 hover:border-white/40 text-white/80'}`}
             >
-              <div className="font-semibold">{asStr(npc.name, 'Безымянный НПС')}</div>
-              {npc.description_for_master && (
-                <div className="text-xs text-white/40 mt-0.5 line-clamp-2">
-                  {npc.description_for_master}
-                </div>
-              )}
+              <EntitySquareOf action={action} kind="npc" entity={npc} size="2.5rem" />
+              <div className="min-w-0">
+                <div className="font-semibold">{asStr(npc.name, 'Безымянный НПС')}</div>
+                {plainText(npc.description_for_master) && (
+                  <div className="text-xs text-white/40 mt-0.5 line-clamp-2">
+                    {plainText(npc.description_for_master)}
+                  </div>
+                )}
+              </div>
             </button>
           );
         })}
