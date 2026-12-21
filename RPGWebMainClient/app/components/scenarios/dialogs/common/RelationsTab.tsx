@@ -59,6 +59,7 @@ export default function RelationsTab({
             items={items.filter(i => !selectedIds.includes(i.id))}
             placeholder={placeholder ?? 'Выбрать...'}
             onChange={setToAdd}
+            onPickMany={(ids) => onChange(uniq([...selectedIds, ...ids]))}
           />
         </div>
         <Button

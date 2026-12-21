@@ -13,7 +13,7 @@ function makeMap<T extends { id: string }>(xs: T[]) {
 }
 
 export function TemplateNpcPickerPanel(props: { npcOptions?: NPCList[] | null }) {
-  const { readOnly, selected, addTemplateNpc, removeTemplateNpc, setTemplateNpcQty } =
+  const { readOnly, selected, addTemplateNpc, addTemplateNpcs, removeTemplateNpc, setTemplateNpcQty } =
     useSceneExposures();
   const npcById = useMemo(() => makeMap(props.npcOptions ?? []), [props.npcOptions]);
 
@@ -31,6 +31,8 @@ export function TemplateNpcPickerPanel(props: { npcOptions?: NPCList[] | null })
       onPick={(id) =>
         addTemplateNpc(id ? (npcById[String(id)] as NPCList) ?? null : null)
       }
+      onPickMany={(ids) => addTemplateNpcs(ids.map((id) => npcById[id]).filter(Boolean))}
+      selectedId={(x) => String(x.template_npc.id)}
       onRemove={removeTemplateNpc}
       renderCard={({ item, onRemove }) => (
         <div className="space-y-1">

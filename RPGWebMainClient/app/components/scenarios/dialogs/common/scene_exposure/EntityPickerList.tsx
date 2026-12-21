@@ -1,9 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Search } from 'lucide-react';
+import React from 'react';
 import { EntityComboBox } from '../EntityComboBox';
-import { AdvancedEntitySearchDialog } from '../AdvancedEntitySearchDialog';
 import type { IdName } from './SceneExposuresContext';
 
 export type EntityCardRenderProps<T = IdName> = {
@@ -23,7 +21,7 @@ export function EntityPickerList<T = IdName>(props: {
   selected: T[];
 
   onPick?: (id: string | null) => void;
-  /** Есть — рядом с поиском появляется «Расширенный поиск» с выбором нескольких. */
+  /** Есть — «Расширенный поиск» выбирает несколько сразу, иначе один (как onPick). */
   onPickMany?: (ids: string[]) => void;
   onRemove?: (id: string) => void;
   onEdit?: (id: string) => void;
@@ -33,6 +31,8 @@ export function EntityPickerList<T = IdName>(props: {
   emptyText?: string;
 
   getKey?: (item: T, idx: number) => React.Key;
+  /** id объекта выбранной строки (для расширенного поиска); по умолчанию item.id. */
+  selectedId?: (item: T) => string;
   comboFilterItem?: (item: IdName, query: string) => boolean;
   comboHeader?: React.ReactNode;
 }) {
@@ -49,55 +49,36 @@ export function EntityPickerList<T = IdName>(props: {
     renderCard,
     emptyText,
     getKey,
+    selectedId,
     comboFilterItem,
     comboHeader,
   } = props;
 
   const ro = !!readOnly;
   const showPicker = !!searchOptions && !!onPick;
-  const [advanced, setAdvanced] = useState(false);
-  const taken = new Set((selected ?? []).map((x: any) => `one:${String(x?.id)}`));
+  const taken = React.useMemo(
+    () => (selected ?? []).map((x: any) => (selectedId ? selectedId(x) : String(x?.id))),
+    [selected, selectedId],
+  );
 
   return (
     <div className="space-y-3">
       {showPicker && (
         <div className="space-y-2">
           {comboHeader}
-          <div className="flex items-start gap-2">
-            <div className="min-w-0 flex-1">
-              <EntityComboBox
-                value={null}
-                items={searchOptions!}
-                placeholder={addPlaceholder ?? 'Добавить...'}
-                readOnly={ro}
-                onChange={onPick}
-                filterItem={comboFilterItem}
-              />
-            </div>
-            {onPickMany && !ro ? (
-              <button
-                type="button"
-                title="Расширенный поиск: теги, название, несколько сразу"
-                onClick={() => setAdvanced(true)}
-                className="flex h-9 shrink-0 items-center gap-1 rounded-md border border-zinc-700 px-2 text-xs text-gray-300 hover:border-zinc-500"
-              >
-                <Search className="h-3.5 w-3.5" /> Расширенный
-              </button>
-            ) : null}
-          </div>
+          <EntityComboBox
+            value={null}
+            items={searchOptions!}
+            placeholder={addPlaceholder ?? 'Добавить...'}
+            readOnly={ro}
+            onChange={onPick}
+            filterItem={comboFilterItem}
+            advancedTitle={`${title}: расширенный поиск`}
+            onPickMany={onPickMany}
+            excludeIds={taken}
+          />
         </div>
       )}
-      {onPickMany && searchOptions ? (
-        <AdvancedEntitySearchDialog
-          open={advanced}
-          onClose={() => setAdvanced(false)}
-          title={`${title}: расширенный поиск`}
-          typeLabels={{ one: title }}
-          entries={searchOptions.map((o) => ({ type: 'one', id: String(o.id), name: o.name, tags: (o as any).tags ?? [] }))}
-          exclude={taken}
-          onAdd={(picked) => onPickMany(picked.map((p) => p.id))}
-        />
-      ) : null}
 
       <div className="space-y-2">
         <div className="text-xs text-gray-400">{title}</div>

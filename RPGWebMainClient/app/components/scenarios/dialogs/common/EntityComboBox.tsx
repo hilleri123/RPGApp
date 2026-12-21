@@ -4,7 +4,7 @@ import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem } from '@/components/ui/command';
-import { ChevronsUpDown, Check } from 'lucide-react';
+import { ChevronsUpDown, Check, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fieldComboboxTrigger } from '@/lib/fieldStyles';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -14,6 +14,7 @@ import {
   collectTagKeysFromItems,
   entityHasAllTags,
 } from './EntityTagFilterChips';
+import { AdvancedEntitySearchDialog } from './AdvancedEntitySearchDialog';
 
 export type IdName = { id: string; name: string; tags?: string[] | null };
 
@@ -32,6 +33,10 @@ export function EntityComboBox({
   filterItem,
   availableTags,
   enableTagFilter = true,
+  advanced = true,
+  advancedTitle,
+  onPickMany,
+  excludeIds,
 }: {
   value?: string | null;
   items: IdName[];
@@ -44,7 +49,20 @@ export function EntityComboBox({
   /** Extra tag keys (e.g. scenario pool). Merged with tags from items. */
   availableTags?: string[];
   enableTagFilter?: boolean;
+  /** Кнопка «Расширенный поиск» рядом с полем. */
+  advanced?: boolean;
+  advancedTitle?: string;
+  /** Есть — расширенный поиск выбирает несколько сразу, иначе один (как onChange). */
+  onPickMany?: (ids: string[]) => Promise<void> | void;
+  /** Уже выбранные: в расширенном поиске не показываются. */
+  excludeIds?: Iterable<string>;
 }) {
+  const [advOpen, setAdvOpen] = React.useState(false);
+  const showAdvanced = advanced && !readOnly;
+  const advExclude = React.useMemo(
+    () => new Set(Array.from(excludeIds ?? [], (id) => `one:${id}`)),
+    [excludeIds],
+  );
   const [open, setOpen] = React.useState(false);
   const [q, setQ] = React.useState('');
   const [activeTags, setActiveTags] = React.useState<string[]>([]);
@@ -77,7 +95,7 @@ export function EntityComboBox({
 
   const showTagFilter = enableTagFilter && tagOptions.length > 0;
 
-  return (
+  const combo = (
     <TooltipProvider delayDuration={250}>
       <Popover
         open={open}
@@ -171,5 +189,39 @@ export function EntityComboBox({
         </PopoverContent>
       </Popover>
     </TooltipProvider>
+  );
+
+  if (!showAdvanced) return combo;
+
+  return (
+    <div className="flex w-full min-w-0 items-center gap-1">
+      <div className="min-w-0 flex-1">{combo}</div>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        title={onPickMany ? 'Расширенный поиск: теги, название, несколько сразу' : 'Расширенный поиск: теги и название'}
+        aria-label="Расширенный поиск"
+        className="h-9 w-9 shrink-0 border-zinc-700 bg-transparent text-gray-300 hover:border-zinc-500"
+        onClick={() => setAdvOpen(true)}
+      >
+        <Search className="h-4 w-4" />
+      </Button>
+      {advOpen ? (
+        <AdvancedEntitySearchDialog
+          open
+          onClose={() => setAdvOpen(false)}
+          title={advancedTitle ?? (onPickMany ? 'Расширенный поиск' : `Расширенный поиск: ${placeholder.replace(/[.…]+$/, '').toLowerCase()}`)}
+          typeLabels={{ one: '' }}
+          entries={items.map((x) => ({ type: 'one', id: String(x.id), name: x.name, tags: x.tags ?? [] }))}
+          exclude={advExclude}
+          single={!onPickMany}
+          onAdd={async (picked) => {
+            if (onPickMany) await onPickMany(picked.map((p) => p.id));
+            else if (picked[0]) onChange(picked[0].id);
+          }}
+        />
+      ) : null}
+    </div>
   );
 }

@@ -106,15 +106,18 @@ export type SceneExposuresCtx = {
   removeItem: (id: string) => void;
 
   addTemplateNpc: (npc: NPCList | null, qty?: number) => void;
+  addTemplateNpcs: (npcs: NPCList[]) => void;
   removeTemplateNpc: (id: string) => void;
   setTemplateNpcQty: (id: string, qty: number) => void;
 
   addTemplateItem: (item: GameItemWithOwnerShort | null, qty?: number) => void;
+  addTemplateItems: (items: GameItemWithOwnerShort[]) => void;
   removeTemplateItem: (id: string) => void;
   setTemplateItemQty: (id: string, qty: number) => void;
 
   // audio
   addAudio: (track: AudioTrack | null) => void;
+  addAudios: (tracks: AudioTrack[]) => void;
   removeAudio: (trackId: string) => void;
   patchAudioLink: (trackId: string, patch: Partial<ExposureAudioLink>) => void;
 
@@ -231,6 +234,15 @@ export function SceneExposuresProvider(props: {
     });
   };
 
+  const addTemplateNpcs = (npcs: NPCList[]) => {
+    if (readOnly || !selected || !npcs.length) return;
+    const links = selected.template_npc_links ?? [];
+    const have = new Set(links.map((l) => l.template_npc.id));
+    const fresh = uniqById(npcs).filter((n) => !have.has(n.id));
+    if (!fresh.length) return;
+    patchSelected({ template_npc_links: [...links, ...fresh.map((n) => ({ template_npc: n, qty: 1 }))] });
+  };
+
   const removeTemplateNpc = (id: string) => {
     if (readOnly || !selected) return;
     patchSelected({
@@ -263,6 +275,15 @@ export function SceneExposuresProvider(props: {
         { template_item: item, qty: qty },
       ],
     });
+  };
+
+  const addTemplateItems = (items: GameItemWithOwnerShort[]) => {
+    if (readOnly || !selected || !items.length) return;
+    const links = selected.template_item_links ?? [];
+    const have = new Set(links.map((l) => l.template_item.id));
+    const fresh = uniqById(items).filter((i) => !have.has(i.id));
+    if (!fresh.length) return;
+    patchSelected({ template_item_links: [...links, ...fresh.map((i) => ({ template_item: i, qty: 1 }))] });
   };
 
   const removeTemplateItem = (id: string) => {
@@ -300,6 +321,21 @@ export function SceneExposuresProvider(props: {
     patchSelected({
       audio_tracks: uniqAudioLinks([...(selected.audio_tracks ?? []), newLink]),
     });
+  };
+
+  const addAudios = (tracks: AudioTrack[]) => {
+    if (readOnly || !selected || !tracks.length) return;
+    const current = selected.audio_tracks ?? [];
+    const links: ExposureAudioLink[] = tracks.map((track, i) => ({
+      audio_track_id: String(track.id),
+      volume: 1.0,
+      loop: false,
+      fade_in: 0,
+      fade_out: 0,
+      order_num: current.length + i,
+      audio_track: track,
+    }));
+    patchSelected({ audio_tracks: uniqAudioLinks([...current, ...links]) });
   };
 
   const removeAudio = (trackId: string) => {
@@ -390,13 +426,16 @@ export function SceneExposuresProvider(props: {
     addItems,
     removeItem,
     addTemplateNpc,
+    addTemplateNpcs,
     removeTemplateNpc,
     setTemplateNpcQty,
     addTemplateItem,
+    addTemplateItems,
     removeTemplateItem,
     setTemplateItemQty,
 
     addAudio,
+    addAudios,
     removeAudio,
     patchAudioLink,
 

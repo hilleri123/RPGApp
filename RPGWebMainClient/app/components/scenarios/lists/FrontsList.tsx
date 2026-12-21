@@ -342,6 +342,7 @@ export function FrontEditDialog({
                 items={linkableOf(entityType)}
                 placeholder={`Привязать ${ENTITY_LABELS[entityType].toLowerCase()}…`}
                 onChange={(id) => setPickByType((p) => ({ ...p, [entityType]: id }))}
+                advanced={false}
               />
             </div>
             <Button

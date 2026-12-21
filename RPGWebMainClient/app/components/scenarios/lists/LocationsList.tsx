@@ -196,12 +196,14 @@ export default function ScenarioLocationsList() {
             </button>
           );
         })}
-        <div className="w-56">
+        <div className="w-64">
           <EntityComboBox
             value={null}
             items={placeOptions.filter((o) => !placeFilter.includes(o.id))}
             placeholder="region:Malta…"
             onChange={addPlace}
+            advancedTitle="Фильтр по месту"
+            onPickMany={(ids) => setPlaceFilter((prev) => Array.from(new Set([...prev, ...ids])))}
           />
         </div>
         {placeFilter.length > 0 && (

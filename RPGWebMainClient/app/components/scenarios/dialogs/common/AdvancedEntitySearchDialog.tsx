@@ -22,6 +22,7 @@ export function AdvancedEntitySearchDialog({
   initialTypes,
   exclude,
   addLabel = 'Добавить',
+  single = false,
   onAdd,
 }: {
   open: boolean;
@@ -33,6 +34,8 @@ export function AdvancedEntitySearchDialog({
   /** Уже добавленные: `${type}:${id}`. */
   exclude?: Set<string>;
   addLabel?: string;
+  /** Выбор одного: клик по строке сразу выбирает и закрывает. */
+  single?: boolean;
   onAdd: (picked: SearchEntry[]) => Promise<void> | void;
 }) {
   const pool = useScenarioTagsStore((s) => s.pool);
@@ -89,12 +92,13 @@ export function AdvancedEntitySearchDialog({
     });
 
   const chosen = candidates.filter((e) => picked.has(keyOf(e)));
+  const multiType = Object.keys(typeLabels).length > 1;
 
-  const add = async () => {
+  const add = async (list: SearchEntry[] = chosen) => {
     setBusy(true);
     setError(null);
     try {
-      await onAdd(chosen);
+      await onAdd(list);
       onClose();
     } catch (e: any) {
       setError(e?.message ?? 'Не получилось');
@@ -123,14 +127,16 @@ export function AdvancedEntitySearchDialog({
               className="border-zinc-700 bg-zinc-900 pl-8"
             />
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-xs text-gray-500">Типы:</span>
-            {Object.entries(typeLabels).map(([t, l]) => (
-              <button key={t} type="button" className={chip(types.includes(t))} onClick={() => setTypes((x) => toggle(x, t))}>
-                {l}
-              </button>
-            ))}
-          </div>
+          {multiType && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-xs text-gray-500">Типы:</span>
+              {Object.entries(typeLabels).map(([t, l]) => (
+                <button key={t} type="button" className={chip(types.includes(t))} onClick={() => setTypes((x) => toggle(x, t))}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          )}
           {tagOptions.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="mr-1 text-xs text-gray-500">Теги:</span>
@@ -144,6 +150,7 @@ export function AdvancedEntitySearchDialog({
 
           <div className="flex items-center justify-between text-xs text-gray-400">
             <span>Найдено: {found.length}</span>
+            {!single && (
             <div className="flex gap-3">
               <button
                 type="button"
@@ -157,6 +164,7 @@ export function AdvancedEntitySearchDialog({
                 Снять выбор
               </button>
             </div>
+            )}
           </div>
 
           <ul className="max-h-[45vh] space-y-0.5 overflow-y-auto pr-1">
@@ -166,14 +174,17 @@ export function AdvancedEntitySearchDialog({
                 <li key={keyOf(e)}>
                   <button
                     type="button"
-                    onClick={() => togglePick(e)}
+                    disabled={busy}
+                    onClick={() => (single ? void add([e]) : togglePick(e))}
                     className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left text-sm ${on ? 'bg-violet-900/40' : 'hover:bg-zinc-900'}`}
                   >
-                    <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${on ? 'border-violet-400 bg-violet-600' : 'border-zinc-600'}`}>
-                      {on && <Check className="h-3 w-3" />}
-                    </span>
+                    {!single && (
+                      <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${on ? 'border-violet-400 bg-violet-600' : 'border-zinc-600'}`}>
+                        {on && <Check className="h-3 w-3" />}
+                      </span>
+                    )}
                     <span className="min-w-0 flex-1 truncate">{e.name}</span>
-                    <span className="text-[11px] text-gray-500">{typeLabels[e.type] ?? e.type}</span>
+                    {multiType && <span className="text-[11px] text-gray-500">{typeLabels[e.type] ?? e.type}</span>}
                   </button>
                 </li>
               );
@@ -184,10 +195,12 @@ export function AdvancedEntitySearchDialog({
           {error && <div className="text-sm text-red-400">{error}</div>}
           <div className="flex justify-end gap-2 border-t border-zinc-800 pt-3">
             <Button type="button" variant="ghost" onClick={onClose}>Отмена</Button>
-            <Button type="button" disabled={!chosen.length || busy} onClick={() => void add()}>
-              {busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-              {addLabel} ({chosen.length})
-            </Button>
+            {!single && (
+              <Button type="button" disabled={!chosen.length || busy} onClick={() => void add()}>
+                {busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
+                {addLabel} ({chosen.length})
+              </Button>
+            )}
           </div>
         </div>
       </DialogContent>

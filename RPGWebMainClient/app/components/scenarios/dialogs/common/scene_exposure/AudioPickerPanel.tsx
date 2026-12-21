@@ -19,7 +19,7 @@ function linkToIdName(link: ExposureAudioLink): IdName {
 }
 
 export function AudioPickerPanel(props: { audioOptions?: AudioTrack[] | null }) {
-  const { readOnly, selected, addAudio, removeAudio } = useSceneExposures();
+  const { readOnly, selected, addAudio, addAudios, removeAudio } = useSceneExposures();
   const [query, setQuery] = useState('');
   const [activeTags, setActiveTags] = useState<string[]>([]);
 
@@ -79,6 +79,7 @@ export function AudioPickerPanel(props: { audioOptions?: AudioTrack[] | null }) 
         const track = audioById[String(id)];
         if (track) addAudio(track);
       }}
+      onPickMany={(ids) => addAudios(ids.map((id) => audioById[id]).filter(Boolean))}
       onRemove={removeAudio}
       renderCard={({ item, readOnly: ro, onRemove }: EntityCardRenderProps) => {
         const link = (item as any)._link as ExposureAudioLink | undefined;

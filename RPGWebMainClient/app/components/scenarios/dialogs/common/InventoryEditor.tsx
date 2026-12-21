@@ -91,6 +91,25 @@ export function InventoryEditor({
     setPicker(null);
   };
 
+  // Несколько сразу из расширенного поиска: чужие — одним вопросом на всех.
+  const addMany = (ids: string[]) => {
+    if (readOnly) return;
+    const have = new Set(value.map((v) => String(v.id)));
+    const picked = ids.map((id) => itemsById[String(id)]).filter((it) => it && !have.has(String(it.id)));
+    if (!picked.length) return;
+    const foreign = picked.filter((it) => isOwnedByOther(it));
+    let take = picked;
+    if (foreign.length) {
+      const names = foreign.map((it) => `${it.name}${it.owner ? ` (${it.owner.type}: ${it.owner.name})` : ''}`).join(', ');
+      if (window.confirm(`Эти предметы сейчас у других владельцев: ${names}. Отнять и добавить сюда?`)) {
+        for (const it of foreign) onMarkTakeFromOtherOwner?.(it.id as any);
+      } else {
+        take = picked.filter((it) => !isOwnedByOther(it));
+      }
+    }
+    if (take.length) onChange([...value, ...take.map(toOut)]);
+  };
+
   const removeItem = (id: string) => {
     if (readOnly) return;
     onChange(value.filter((v) => String(v.id) !== String(id)));
@@ -112,6 +131,8 @@ export function InventoryEditor({
               placeholder="Добавить предмет..."
               readOnly={readOnly}
               onChange={(id) => setPicker(id)}
+              onPickMany={addMany}
+              excludeIds={value.map((v) => String(v.id))}
               // подсветка "чужих" в выдаче
               renderItem={(x, selected) => {
                 const it = itemsById[x.id];

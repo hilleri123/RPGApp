@@ -18,6 +18,7 @@ export function TemplateItemsPickerPanel(props: { itemOptions?: GameItemWithOwne
     readOnly,
     selected,
     addTemplateItem,
+    addTemplateItems,
     removeTemplateItem,
     setTemplateItemQty,
   } = useSceneExposures();
@@ -42,6 +43,10 @@ export function TemplateItemsPickerPanel(props: { itemOptions?: GameItemWithOwne
               )
           : undefined
       }
+      onPickMany={(ids) =>
+        addTemplateItems(ids.map((id) => itemById[id] as GameItemWithOwnerShort).filter(Boolean))
+      }
+      selectedId={(x) => String(x.template_item.id)}
       onRemove={removeTemplateItem}
       renderCard={({ item, onRemove }) => (
         <div className="space-y-1">
