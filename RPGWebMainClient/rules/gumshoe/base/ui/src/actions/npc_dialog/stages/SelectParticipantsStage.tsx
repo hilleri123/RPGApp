@@ -2,7 +2,7 @@
 'use client';
 import React, { useEffect, useState } from 'react';
 import { Users, Bot } from 'lucide-react';
-import { EntitySquareOf } from '../../../shared/EntityBadge';
+import { SceneEntitySquare } from '@/rules/common/ui';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
@@ -72,7 +72,7 @@ export function SelectParticipantsStage({ user_id, action, onSubmit, setSubmitEn
                   ? 'border-purple-400 bg-purple-500/10 text-purple-200'
                   : 'border-white/20 hover:border-white/40 text-white/80'}`}
             >
-              <EntitySquareOf action={action} kind="character" entity={ch} size="2.5rem" />
+              <SceneEntitySquare action={action} kind="character" entity={ch} showName={false} />
               <div className="min-w-0">
                 <div className="font-semibold">{asStr(ch.name, 'Безымянный')}</div>
                 <div className="text-xs text-white/40 mt-0.5">
@@ -108,7 +108,7 @@ export function SelectParticipantsStage({ user_id, action, onSubmit, setSubmitEn
                   ? 'border-amber-400 bg-amber-500/10 text-amber-200'
                   : 'border-white/20 hover:border-white/40 text-white/80'}`}
             >
-              <EntitySquareOf action={action} kind="npc" entity={npc} size="2.5rem" />
+              <SceneEntitySquare action={action} kind="npc" entity={npc} showName={false} />
               <div className="min-w-0">
                 <div className="font-semibold">{asStr(npc.name, 'Безымянный НПС')}</div>
                 {plainText(npc.description_for_master) && (

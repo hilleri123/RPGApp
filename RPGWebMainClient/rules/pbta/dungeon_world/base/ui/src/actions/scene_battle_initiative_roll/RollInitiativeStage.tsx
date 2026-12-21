@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { usePreparedSeeds } from '@/app/services/hooks/usePreparedSeeds';
-import { CanvasSeed, DiceRollDisplay, SeedTooltip, neutralDiceInterpreter, seedImageUrl } from '@/rules/common/ui';
+import { CanvasSeed, DiceRollDisplay, SceneEntityLabel, SeedTooltip, neutralDiceInterpreter, seedImageUrl } from '@/rules/common/ui';
 import { Dices as DicesIcon } from 'lucide-react';
 import type { ActionHandlerProps } from '@/app/rules/types';
 import { ArrowDown, ArrowUp, Dices, Trash2 } from 'lucide-react';
@@ -186,9 +186,8 @@ function RollPhase(props: ActionHandlerProps) {
               key={e.entity_id}
               className="flex items-center gap-2 rounded border border-gray-800 bg-gray-900/30 px-2 py-1.5 text-xs text-gray-500"
             >
-              <span className="min-w-0 flex-1 truncate text-gray-300">
-                {e.name || '—'}
-                {e.kind === 'npc' ? <span className="ml-1 text-gray-500">NPC</span> : null}
+              <span className="min-w-0 flex-1">
+                <SceneEntityLabel action={action} kind={e.kind === 'npc' ? 'npc' : 'character'} id={e.entity_id} name={e.name || '—'} nameClassName="truncate text-gray-300" />
               </span>
               <span>{e.kind === 'npc' || !e.owner_user_id ? 'бросит мастер' : 'ждёт броска игрока'}</span>
             </li>
@@ -273,10 +272,7 @@ function ReviewPhase(props: ActionHandlerProps) {
             <span className="w-5 text-xs tabular-nums text-gray-500">{idx + 1}</span>
 
             <div className="min-w-0 flex-1">
-              <div className="truncate text-gray-100">
-                {e.name || '—'}
-                {e.kind === 'npc' ? <span className="ml-1 text-xs text-gray-500">NPC</span> : null}
-              </div>
+              <SceneEntityLabel action={action} kind={e.kind === 'npc' ? 'npc' : 'character'} id={e.entity_id} name={e.name || '—'} nameClassName="truncate text-gray-100" />
               <div className="text-xs text-gray-500 tabular-nums">
                 {e.manual
                   ? 'значение задано мастером'

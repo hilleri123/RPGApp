@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import { usePreparedSeeds } from '@/app/services/hooks/usePreparedSeeds';
 import { Dice6, User, Bot } from 'lucide-react';
 import { CanvasSeed, DiceRollDisplay, DiceInterpreter } from '@/rules/common/ui';
+import { SideLabel } from '../SideLabel';
 
 function asStr(x: any, fb = '') {
   return String(x ?? '').trim() || fb;
@@ -90,8 +91,8 @@ export function ContestRollStage({ user_id, action, value, patch, onSubmit, setS
 
       {/* ── Карточки сторон ── */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-        <RollSideCard sideKey="a" side={sideA} mySideKey={mySideKey} bothRolled={bothRolled} />
-        <RollSideCard sideKey="b" side={sideB} mySideKey={mySideKey} bothRolled={bothRolled} />
+        <RollSideCard action={action} sideKey="a" side={sideA} mySideKey={mySideKey} bothRolled={bothRolled} />
+        <RollSideCard action={action} sideKey="b" side={sideB} mySideKey={mySideKey} bothRolled={bothRolled} />
       </div>
 
       {/* ── Ввод броска ── */}
@@ -134,8 +135,8 @@ export function ContestRollStage({ user_id, action, value, patch, onSubmit, setS
         <div className="flex flex-col gap-2">
           <div className="text-xs text-white/50 uppercase tracking-wide">Результаты</div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            <DiceResultCard sideKey="a" side={sideA} />
-            <DiceResultCard sideKey="b" side={sideB} />
+            <DiceResultCard action={action} sideKey="a" side={sideA} />
+            <DiceResultCard action={action} sideKey="b" side={sideB} />
           </div>
         </div>
       )}
@@ -143,9 +144,11 @@ export function ContestRollStage({ user_id, action, value, patch, onSubmit, setS
   );
 }
 
+
 // ── RollSideCard ─────────────────────────────────────────────────────────────
 
-function RollSideCard({ sideKey, side, mySideKey, bothRolled }: {
+function RollSideCard({ action, sideKey, side, mySideKey, bothRolled }: {
+  action: any;
   sideKey: 'a' | 'b';
   side: any;
   mySideKey: 'a' | 'b' | null;
@@ -174,11 +177,7 @@ function RollSideCard({ sideKey, side, mySideKey, bothRolled }: {
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 text-sm font-semibold">
-        {kind === 'character' && <User className="w-3.5 h-3.5 text-blue-400" />}
-        {kind === 'npc'       && <Bot  className="w-3.5 h-3.5 text-red-400"  />}
-        {asStr(side?.name, '—')}
-      </div>
+      <SideLabel action={action} side={side} fallback="—" />
 
       <div className="text-xs text-white/50">
         Поинты: {side?.skill_points ?? 0}
@@ -194,14 +193,14 @@ function RollSideCard({ sideKey, side, mySideKey, bothRolled }: {
 
 // ── DiceResultCard ────────────────────────────────────────────────────────────
 
-function DiceResultCard({ sideKey, side }: { sideKey: 'a' | 'b'; side: any }) {
+function DiceResultCard({ action, sideKey, side }: { action: any; sideKey: 'a' | 'b'; side: any }) {
   const roll   = side?.dice?.[0] ?? 0;
   const pts    = side?.skill_points ?? 0;
   const total  = side?.roll_total ?? 0;
 
   return (
     <div className="rounded border border-white/10 p-3 flex flex-col gap-1.5">
-      <div className="font-semibold text-sm">Сторона {sideKey.toUpperCase()} — {asStr(side?.name, '—')}</div>
+      <div className="flex items-center gap-2 font-semibold text-sm">Сторона {sideKey.toUpperCase()} — <SideLabel action={action} side={side} fallback="—" /></div>
       <div className="text-xs text-white/50">
         d6: <span className="text-white/80 font-semibold">{roll}</span>
         {' '}+ поинты: <span className="text-white/80 font-semibold">{pts}</span>

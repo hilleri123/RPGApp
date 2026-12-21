@@ -4,6 +4,7 @@
 import React, { useEffect, useMemo } from 'react';
 import { Crown, Trophy, Minus } from 'lucide-react';
 import { DiceRollDisplay, DiceInterpreter } from '@/rules/common/ui';
+import { SideLabel } from '../SideLabel';
 
 function asStr(x: any, fb = '') {
   return String(x ?? '').trim() || fb;
@@ -124,8 +125,8 @@ export function ContestResultStage({ user_id, action, value, patch, onSubmit, se
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <SideResultCard sideKey="a" side={sideA} autoWinner={autoRoundWinner} />
-        <SideResultCard sideKey="b" side={sideB} autoWinner={autoRoundWinner} />
+        <SideResultCard action={action} sideKey="a" side={sideA} autoWinner={autoRoundWinner} />
+        <SideResultCard action={action} sideKey="b" side={sideB} autoWinner={autoRoundWinner} />
       </div>
 
       {rounds.length > 0 && (
@@ -220,7 +221,7 @@ export function ContestResultStage({ user_id, action, value, patch, onSubmit, se
                         : 'border-white/20 text-white/70 hover:border-white/40'
                     }`}
                   >
-                    {w === 'a' ? asStr(sideA.name, 'Сторона A') : asStr(sideB.name, 'Сторона B')}
+                    <SideLabel action={action} side={w === 'a' ? sideA : sideB} fallback={w === 'a' ? 'Сторона A' : 'Сторона B'} />
                   </button>
                 ))}
                 <button
@@ -254,11 +255,11 @@ export function ContestResultStage({ user_id, action, value, patch, onSubmit, se
             <div className="flex items-center gap-2 rounded border border-yellow-400/30 bg-yellow-500/5 px-3 py-2 text-sm text-yellow-200">
               <Trophy className="w-4 h-4 shrink-0" />
               Победитель:{' '}
-              <span className="font-semibold">
-                {entry.final_winner === 'a'
-                  ? asStr(sideA.name, 'Сторона A')
-                  : asStr(sideB.name, 'Сторона B')}
-              </span>
+              <SideLabel
+                action={action}
+                side={entry.final_winner === 'a' ? sideA : sideB}
+                fallback={entry.final_winner === 'a' ? 'Сторона A' : 'Сторона B'}
+              />
             </div>
           )}
           {entry.final_winner === 'draw' && (
@@ -276,7 +277,9 @@ export function ContestResultStage({ user_id, action, value, patch, onSubmit, se
   );
 }
 
-function SideResultCard({ sideKey, side, autoWinner }: {
+
+function SideResultCard({ action, sideKey, side, autoWinner }: {
+  action: any;
   sideKey: 'a' | 'b';
   side: any;
   autoWinner: 'a' | 'b' | 'draw' | null;
@@ -320,7 +323,7 @@ function SideResultCard({ sideKey, side, autoWinner }: {
         <div className="font-semibold flex items-center gap-1.5">
           {isWinner && <Trophy className="w-3.5 h-3.5 text-yellow-400" />}
           {isDraw && <Minus className="w-3.5 h-3.5 text-white/40" />}
-          {asStr(side?.name, `Сторона ${sideKey.toUpperCase()}`)}
+          <SideLabel action={action} side={side} fallback={`Сторона ${sideKey.toUpperCase()}`} />
         </div>
         <span className={`text-xs ${isHit ? 'text-green-300' : 'text-red-300'}`}>
           {isHit ? 'успех' : 'неудача'}

@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Crosshair, User, Bot } from 'lucide-react';
 import { Skill, SkillGroup } from '../../../types';
 import { Input } from '@/components/ui/input';
+import { SceneEntityLabel } from '@/rules/common/ui';
 
 function asStr(x: any, fb = '') {
   return String(x ?? '').trim() || fb;
@@ -179,6 +180,7 @@ export function ContestSetupStage({ user_id, action, value, patch, onSubmit, set
       {/* ── Стороны ── */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <SidePanel
+          action={action}
           sideLabel="A"
           kind={sideAKind}
           onKindChange={(k: any) => { setSideAKind(k as any); setSideACharId(''); setSideANpcId(''); }}
@@ -197,6 +199,7 @@ export function ContestSetupStage({ user_id, action, value, patch, onSubmit, set
         />
 
         <SidePanel
+          action={action}
           sideLabel="B"
           kind={sideBMode}
           onKindChange={(k: any) => { setSideBMode(k as any); setSideBCharId(''); setSideBNpcId(''); }}
@@ -235,7 +238,7 @@ export function ContestSetupStage({ user_id, action, value, patch, onSubmit, set
 // ── SidePanel ──────────────────────────────────────────────────────────────
 
 function SidePanel({
-  sideLabel, kind, onKindChange,
+  action, sideLabel, kind, onKindChange,
   charId, npcId, onCharChange, onNpcChange,
   chars, npcs,
   skillPts, selectedSkill, selectedGroup,
@@ -301,7 +304,7 @@ function SidePanel({
                   : 'border-white/20 hover:border-white/40 text-white/80'
               }`}
             >
-              <div className="font-semibold">{asStr(ch.name, 'Персонаж')}</div>
+              <SceneEntityLabel action={action} kind="character" entity={ch} name={asStr(ch.name, 'Персонаж')} nameClassName="truncate font-semibold" />
             </button>
           ))}
           {chars.length === 0 && (
@@ -327,7 +330,7 @@ function SidePanel({
                     : 'border-white/20 hover:border-white/40 text-white/80'}
                 `}
               >
-                <div className="font-semibold">{asStr(n.name, 'NPC')}</div>
+                <SceneEntityLabel action={action} kind="npc" entity={n} name={asStr(n.name, 'NPC')} nameClassName="truncate font-semibold" />
               </button>
             );
           })}

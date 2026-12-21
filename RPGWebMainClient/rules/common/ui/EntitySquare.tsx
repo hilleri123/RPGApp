@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { SquareTile } from '@/app/components/common/SquareTile';
-import { TYPE_COLORS, TYPE_ICONS, getNpcStyle } from '@/lib/constants';
+import { characterLook, npcLook } from '@/app/components/common/squares/entityLook';
 
 export type EntitySquareKind = 'character' | 'npc';
 
@@ -37,31 +37,17 @@ export function EntitySquare({
   className,
   style,
 }: EntitySquareProps) {
-  const { color, Icon } =
+  const look =
     kind === 'character'
-      ? { color: TYPE_COLORS.character, Icon: TYPE_ICONS.character }
-      : (() => {
-          const st = getNpcStyle(isDead, isEnemy);
-          return { color: st.color, Icon: st.icon };
-        })();
-
-  const icon = iconUrl ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={iconUrl}
-      alt={name}
-      className="w-8 h-8 object-contain rounded"
-    />
-  ) : (
-    <Icon className="w-6 h-6" />
-  );
+      ? characterLook({ name, icon_url: iconUrl }, ownColor)
+      : npcLook({ name, icon_url: iconUrl, tags: [isEnemy ? 'enemy' : '', isDead ? 'dead' : ''] });
 
   return (
     <SquareTile
       name={name}
-      color={ownColor || color}
-      ornament={ownColor ? color : undefined}
-      icon={icon}
+      color={look.color}
+      ornament={look.ornament}
+      icon={look.icon}
       overlay={overlay}
       showName={showName}
       className={className}

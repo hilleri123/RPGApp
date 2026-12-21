@@ -3,7 +3,7 @@
 import React, { useEffect } from 'react';
 import { CheckCircle, XCircle, Sword, Skull } from 'lucide-react';
 import { DiceRollDisplay } from '@/rules/common/ui';
-import { attackInterpreter, targetName, weaponName } from './AttackRollStage';
+import { attackInterpreter, targetName, weaponName, AttackSide } from './AttackRollStage';
 import { damageInterpreter } from './AttackDamageStage';
 
 
@@ -51,10 +51,10 @@ export function AttackResultStage({ user_id, action, setSubmitEnabled, onSubmit 
       {/* Сводка */}
       <div className="rounded border px-3 py-2 bg-zinc-950/30 text-sm space-y-0.5">
         <div>
-          Атакующий: <span className="text-white/80">{asStr(entry.attackerCharacterName, '—')}</span>
+          <span className="flex items-center gap-2">Атакующий: <AttackSide action={action} entry={entry} side="attacker" /></span>
         </div>
         <div>
-          Цель: <span className="text-white/80">{targetName(entry)}</span>
+          <span className="flex items-center gap-2">Цель: <AttackSide action={action} entry={entry} side="target" /></span>
         </div>
         <div>
           Оружие:{' '}

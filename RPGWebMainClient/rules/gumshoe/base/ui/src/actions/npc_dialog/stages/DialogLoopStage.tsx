@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { MessageCircle, ShoppingCart, LogOut, Bot, ChevronDown, ChevronRight } from 'lucide-react';
 
 import { skillTitle } from '../skillTitle';
-import { EntityBadge } from '../../../shared/EntityBadge';
+import { SceneEntityLabel } from '@/rules/common/ui';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
@@ -114,7 +114,7 @@ export function DialogLoopStage({ user_id, action, value, patch, onSubmit, setSu
                   onClick={() => setExpandedNpc(expanded ? null : String(npc.id))}
                   className="w-full flex items-center justify-between px-3 py-2 text-sm text-amber-200"
                 >
-                  <EntityBadge action={action} kind="npc" entity={npc} name={asStr(npc.name, 'НПС')} nameClassName="truncate font-semibold" />
+                  <SceneEntityLabel action={action} kind="npc" entity={npc} name={asStr(npc.name, 'НПС')} nameClassName="truncate font-semibold" />
                   {hasAnyDesc
                     ? (expanded
                         ? <ChevronDown className="w-3.5 h-3.5 shrink-0" />
@@ -155,7 +155,7 @@ export function DialogLoopStage({ user_id, action, value, patch, onSubmit, setSu
         {participantChars.map((ch: any) => (
           <div key={ch.id} className="rounded border border-white/10 bg-zinc-950/30 px-3 py-2 text-sm">
             <div className="mb-1.5">
-              <EntityBadge action={action} kind="character" entity={ch} name={asStr(ch.name, 'Персонаж')} nameClassName="truncate font-semibold text-white/90" />
+              <SceneEntityLabel action={action} kind="character" entity={ch} name={asStr(ch.name, 'Персонаж')} nameClassName="truncate font-semibold text-white/90" />
             </div>
             <div className="flex flex-wrap gap-2">
               {Object.entries(ch?.data?.skills ?? {})
@@ -265,7 +265,7 @@ export function DialogLoopStage({ user_id, action, value, patch, onSubmit, setSu
                           ? 'border-white/15 hover:border-white/30 text-white/80'
                           : 'border-white/5 text-white/25 cursor-not-allowed'}`}
                   >
-                    <span>{asStr(ch.name, '—')}</span>
+                    <SceneEntityLabel action={action} kind="character" entity={ch} name={asStr(ch.name, '—')} nameClassName="truncate" />
                     <span className={`text-xs tabular-nums font-semibold
                       ${avail > 0 ? 'text-green-300' : 'text-white/25'}`}>
                       {avail} pts
@@ -309,9 +309,9 @@ export function DialogLoopStage({ user_id, action, value, patch, onSubmit, setSu
               <div key={i} className="rounded border border-green-500/25 bg-green-500/5 px-3 py-2 text-sm">
                 <div className="flex justify-between items-start gap-2">
                   <div>
-                    <span className="font-semibold text-green-200">{skillTitle(action, r.skill_name)}</span>
-                    {' '}
-                    <span className="text-white/50 text-xs">({asStr(ch?.name, r.character_id)})</span>
+                    <SceneEntityLabel action={action} kind="character" entity={ch} id={r.character_id} name={asStr(ch?.name, '')} nameClassName="truncate text-xs text-white/50">
+                      <span className="font-semibold text-green-200">{skillTitle(action, r.skill_name)}</span>
+                    </SceneEntityLabel>
                   </div>
                   <span className="text-red-300 text-xs tabular-nums shrink-0">−{r.cost} pts</span>
                 </div>

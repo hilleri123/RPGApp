@@ -5,7 +5,7 @@ import { PlayerCharacter, GameItemOut } from "@/app/services/types2";
 import { ContextItem, DraggableSquare } from "../DraggableSquare";
 import { Crown, PersonStanding } from "lucide-react";
 import { Player } from "@/app/services/types/lobby";
-import { TYPE_COLORS, TYPE_ICONS } from "@/lib/constants";
+import { characterLook } from "./entityLook";
 
 
 
@@ -43,36 +43,13 @@ export function CharacterDraggableSquare({
 
   // Заливка — цвет игрока (по нему персонажа узнают и с кастомной иконкой),
   // тип «персонаж» остаётся синим орнаментом-рамкой.
-  const playerColor = player?.color || null;
-  const iconColor = "#ffffff";
-
-  let icon: React.ReactNode;
-
-  if (isFullSize && character.img_url) {
-    icon = (
-      <img
-        src={character.img_url}
-        alt={character.name}
-        className="w-12 h-12 object-cover rounded-lg shadow"
-      />
-    );
-  } else if (character.icon_url) {
-    icon = (
-      <img
-        src={character.icon_url}
-        alt={character.name}
-        className="w-8 h-8 object-contain rounded"
-      />
-    );
-  } else {
-    icon = <TYPE_ICONS.character color={iconColor} className="w-6 h-6" />;
-  }
+  const { color, ornament, icon } = characterLook(character, player?.color, { isFullSize });
 
   return (
     <DraggableSquare
       name={character.name}
-      color={playerColor ?? TYPE_COLORS.character}
-      ornament={playerColor ? TYPE_COLORS.character : undefined}
+      color={color}
+      ornament={ornament}
       icon={icon}
       onContextMenu={onContextMenu}
       contextItems={contextItems}

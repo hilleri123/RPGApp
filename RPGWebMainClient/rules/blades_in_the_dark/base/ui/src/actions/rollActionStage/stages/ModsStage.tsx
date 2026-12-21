@@ -1,6 +1,7 @@
 'use client';
 
 import { Choice, Stage, charactersOf, contextOf, poolOf, poolText, type StageProps } from '../ui';
+import { EntityPicker } from '@/rules/common/ui';
 
 export function ModsStage({ action, value, patch, submit }: StageProps) {
   const ctx = contextOf(action);
@@ -27,14 +28,14 @@ export function ModsStage({ action, value, patch, submit }: StageProps) {
         />
       </div>
       {value?.help ? (
-        <div className="flex flex-wrap gap-2">
-          {helpers.map((c) => (
-            <Choice
-              key={c.id} title={c.name} color="#60a5fa" chosen={value?.helper_character_id === c.id}
-              onClick={() => patch({ helper_character_id: c.id })}
-            />
-          ))}
-        </div>
+        <EntityPicker
+          action={action}
+          kind="character"
+          entities={helpers}
+          selectedId={value?.helper_character_id ?? null}
+          allowNone={false}
+          onSelect={(id) => id && patch({ helper_character_id: id })}
+        />
       ) : null}
       <div className="text-sm">Бросок: <span className="font-semibold text-white">{poolText(pool)}</span></div>
       <button

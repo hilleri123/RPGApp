@@ -4,6 +4,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Crosshair, User, Bot } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { SideLabel } from '../SideLabel';
 
 function asStr(x: any, fb = '') {
   return String(x ?? '').trim() || fb;
@@ -97,8 +98,8 @@ export function ContestSpendStage({ user_id, action, value, patch, onSubmit, set
 
       {/* ── Карточки сторон ── */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-        <SideCard sideKey="a" side={sideA} mySideKey={mySideKey} />
-        <SideCard sideKey="b" side={sideB} mySideKey={mySideKey} />
+        <SideCard action={action} sideKey="a" side={sideA} mySideKey={mySideKey} />
+        <SideCard action={action} sideKey="b" side={sideB} mySideKey={mySideKey} />
       </div>
 
       {/* ── Ввод поинтов ── */}
@@ -172,9 +173,11 @@ export function ContestSpendStage({ user_id, action, value, patch, onSubmit, set
   );
 }
 
+
 // ── SideCard ──────────────────────────────────────────────────────────────
 
-function SideCard({ sideKey, side, mySideKey }: {
+function SideCard({ action, sideKey, side, mySideKey }: {
+  action: any;
   sideKey: 'a' | 'b';
   side: any;
   mySideKey: 'a' | 'b' | null;
@@ -204,11 +207,7 @@ function SideCard({ sideKey, side, mySideKey }: {
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 text-sm font-semibold">
-        {kind === 'character' && <User className="w-3.5 h-3.5 text-blue-400" />}
-        {kind === 'npc'       && <Bot  className="w-3.5 h-3.5 text-red-400"  />}
-        {String(side?.name ?? '—')}
-      </div>
+      <SideLabel action={action} side={side} fallback="—" />
 
       <div className="text-xs text-white/40">
         {kind === 'character' ? 'Персонаж' : kind === 'npc' ? 'NPC' : 'Никого'}

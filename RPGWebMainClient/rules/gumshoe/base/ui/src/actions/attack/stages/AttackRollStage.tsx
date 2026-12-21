@@ -2,11 +2,28 @@
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Target } from 'lucide-react';
-import { CanvasSeed, DiceInterpreter, DiceRollDisplay } from '@/rules/common/ui';
+import { CanvasSeed, DiceInterpreter, DiceRollDisplay, SceneEntityLabel } from '@/rules/common/ui';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
 export const targetName = (entry: any) => asStr(entry?.targetNpcName || entry?.targetCharacterName, '—');
+/** Кто бьёт или по кому бьют — квадратом, как на сцене. */
+export function AttackSide({ action, entry, side }: { action: any; entry: any; side: 'attacker' | 'target' }) {
+  const npcId = side === 'target' ? entry?.targetNpcId : entry?.attackerNpcId;
+  const charId = side === 'target' ? entry?.targetCharacterId : entry?.attackerCharacterId;
+  const name = side === 'target' ? targetName(entry) : asStr(entry?.attackerCharacterName, '—');
+  if (!npcId && !charId) return <span className="text-white/80">{name}</span>;
+  return (
+    <SceneEntityLabel
+      action={action}
+      kind={npcId ? 'npc' : 'character'}
+      id={npcId || charId}
+      name={name}
+      nameClassName="truncate text-white/80"
+    />
+  );
+}
+
 export const weaponName = (entry: any) => asStr(entry?.weaponName || entry?.attackName, '—');
 
 // Попал или нет, решают правила: у цели может быть своя сложность.
@@ -53,7 +70,7 @@ export function AttackRollStage({ user_id, action, value, patch, onSubmit, setSu
       {/* Контекст */}
       <div className="rounded border px-3 py-2 bg-zinc-950/30 text-sm space-y-0.5">
         <div>
-          Цель: <span className="text-white/80">{targetName(entry)}</span>
+          <span className="flex items-center gap-2">Цель: <AttackSide action={action} entry={entry} side="target" /></span>
         </div>
         <div>
           Оружие:{' '}

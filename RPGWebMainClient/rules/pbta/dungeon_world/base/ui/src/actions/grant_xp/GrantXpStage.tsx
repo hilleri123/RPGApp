@@ -5,6 +5,7 @@ import type { ActionHandlerProps } from '@/app/rules/types';
 import { Input } from '@/components/ui/input';
 import { MentionField } from '@/app/components/mentions/MentionField';
 import { useSessionScenarioApi } from '@/app/services/hooks/session/useSessionScenarioApi';
+import { SceneEntityLabel } from '@/rules/common/ui';
 
 type CharacterOption = { id: string; name: string };
 
@@ -55,7 +56,7 @@ export default function GrantXpStage({
               disabled={readOnly}
               onChange={() => toggle(character.id)}
             />
-            {character.name || character.id}
+            <SceneEntityLabel action={action} kind="character" entity={character} name={character.name || character.id} nameClassName="truncate" />
           </label>
         ))}
       </div>

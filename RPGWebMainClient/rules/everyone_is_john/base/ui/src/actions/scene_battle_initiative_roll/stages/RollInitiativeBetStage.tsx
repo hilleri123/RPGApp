@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
+import { SceneEntityLabel, sceneKindOf } from '@/rules/common/ui';
 
 function isPlainObject(x: any): x is Record<string, any> {
   return !!x && typeof x === 'object' && !Array.isArray(x);
@@ -153,7 +154,7 @@ export function RollInitiativeBetStage({
         <div className="space-y-1">
           {stats.map((e) => (
             <div key={e.id} className="flex items-center justify-between text-xs">
-              <span className="text-white/80">{e.name}</span>
+              <SceneEntityLabel action={action} kind={sceneKindOf(action, e.id)} id={e.id} name={e.name} nameClassName="truncate text-white/80" />
               {e.hasBet ? (
                 <span className="text-white/70 tabular-nums">поставил</span>
               ) : (

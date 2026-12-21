@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { CheckCircle, Coins } from 'lucide-react';
 
 import { skillTitle } from '../skillTitle';
+import { SceneEntitySquare, SceneEntityLabel } from '@/rules/common/ui';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
@@ -48,13 +49,14 @@ export function DialogResultStage({ user_id, action, onSubmit, setSubmitEnabled 
       {/* Участники */}
       <div className="flex flex-col gap-1 text-sm">
         <div className="text-xs text-white/50 uppercase tracking-wide mb-1">Участники</div>
-        <div className="text-white/70">
-          Персонажи:{' '}
-          {participantChars.map((c: any) => asStr(c.name, '—')).join(', ') || '—'}
-        </div>
-        <div className="text-white/70">
-          НПС:{' '}
-          {participantNpcs.map((n: any) => asStr(n.name, '—')).join(', ') || '—'}
+        <div className="flex flex-wrap items-start gap-2">
+          {participantChars.map((c: any) => (
+            <SceneEntitySquare key={c.id} action={action} kind="character" entity={c} />
+          ))}
+          {participantNpcs.map((n: any) => (
+            <SceneEntitySquare key={n.id} action={action} kind="npc" entity={n} />
+          ))}
+          {!participantChars.length && !participantNpcs.length && <span className="text-white/40">—</span>}
         </div>
       </div>
 
@@ -67,11 +69,9 @@ export function DialogResultStage({ user_id, action, onSubmit, setSubmitEnabled 
             return (
               <div key={i} className="rounded border border-green-500/25 bg-green-500/5 px-3 py-2 text-sm">
                 <div className="flex justify-between items-start gap-2">
-                  <div>
+                  <SceneEntityLabel action={action} kind="character" entity={ch} id={r.character_id} name={asStr(ch?.name, '')} nameClassName="truncate text-xs text-white/50">
                     <span className="font-semibold text-green-200">{skillTitle(action, r.skill_name)}</span>
-                    {' '}
-                    <span className="text-white/40 text-xs">({asStr(ch?.name, r.character_id)})</span>
-                  </div>
+                  </SceneEntityLabel>
                   <span className="text-red-300 text-xs tabular-nums shrink-0">−{r.cost} pts</span>
                 </div>
                 {r.note && (
@@ -95,7 +95,9 @@ export function DialogResultStage({ user_id, action, onSubmit, setSubmitEnabled 
             const ch = characters.find((c: any) => String(c.id) === charId);
             return (
               <div key={charId}>
-                <div className="text-white/50 text-xs mb-0.5">{asStr(ch?.name, charId)}</div>
+                <div className="mb-1">
+                  <SceneEntityLabel action={action} kind="character" entity={ch} id={charId} name={asStr(ch?.name, '')} nameClassName="truncate text-xs text-white/60" />
+                </div>
                 {Object.entries(skills).map(([skill, pts]) => (
                   <div key={skill} className="flex justify-between pl-2">
                     <span className="text-white/70">{skillTitle(action, skill)}</span>

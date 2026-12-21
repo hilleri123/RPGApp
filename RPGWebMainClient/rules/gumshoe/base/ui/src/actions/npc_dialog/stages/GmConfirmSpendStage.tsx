@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { CheckCircle, ShoppingCart, XCircle } from 'lucide-react';
 
 import { skillTitle } from '../skillTitle';
+import { SceneEntityLabel } from '@/rules/common/ui';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
@@ -38,11 +39,9 @@ export function GmConfirmSpendStage({ user_id, action, onSubmit, setSubmitEnable
       ) : (
         <>
           <div className="rounded border border-yellow-500/30 bg-yellow-500/5 px-3 py-3 space-y-2 text-sm">
-            <div>
-              Мастер запрашивает трату навыка у{' '}
-              <span className="font-semibold text-yellow-200">
-                {asStr(ch?.name, pending.character_id)}
-              </span>
+            <div className="flex flex-wrap items-center gap-2">
+              Мастер запрашивает трату навыка у
+              <SceneEntityLabel action={action} kind="character" entity={ch} id={pending.character_id} name={asStr(ch?.name, '')} nameClassName="truncate font-semibold text-yellow-200" />
             </div>
             <div className="flex items-center gap-3 text-white/70">
               <span>
@@ -68,9 +67,14 @@ export function GmConfirmSpendStage({ user_id, action, onSubmit, setSubmitEnable
               {spendRecords.filter((r: any) => r.confirmed).map((r: any, i: number) => {
                 const c = characters.find((x: any) => String(x.id) === r.character_id);
                 return (
-                  <div key={i}>
-                    ✓ {asStr(c?.name, '—')} · {skillTitle(action, r.skill_name)} −{r.cost} pts
-                    {r.note && <span className="text-white/30"> ({r.note})</span>}
+                  <div key={i} className="flex items-center gap-2">
+                    ✓
+                    <SceneEntityLabel action={action} kind="character" entity={c} id={r.character_id} name={asStr(c?.name, '')} nameClassName="truncate">
+                      <span>
+                        {skillTitle(action, r.skill_name)} −{r.cost} pts
+                        {r.note && <span className="text-white/30"> ({r.note})</span>}
+                      </span>
+                    </SceneEntityLabel>
                   </div>
                 );
               })}

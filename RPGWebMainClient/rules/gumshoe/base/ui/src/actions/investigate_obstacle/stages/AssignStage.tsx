@@ -2,6 +2,7 @@
 'use client';
 import React, { useEffect, useState } from 'react';
 import { UserSearch, Map } from 'lucide-react';
+import { SceneEntityLabel } from '@/rules/common/ui';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
@@ -54,7 +55,7 @@ export function AssignStage({ user_id, action, value, patch, onSubmit, setSubmit
                   : 'border-white/20 hover:border-white/40 text-white/80'}
               `}
             >
-              <div className="font-semibold">{asStr(ch.name, 'Безымянный')}</div>
+              <SceneEntityLabel action={action} kind="character" entity={ch} name={asStr(ch.name, 'Безымянный')} nameClassName="truncate font-semibold" />
               <div className="text-xs text-white/40 mt-0.5">
                 {Object.entries(ch?.data?.skills ?? {})
                   .filter(([, v]: any) => v > 0)
@@ -117,9 +118,9 @@ export function AssignStage({ user_id, action, value, patch, onSubmit, setSubmit
 
       {/* Итог + кнопка */}
       {selectedCharId && selectedObstacleId && (
-        <div className="rounded border border-blue-500/20 bg-blue-500/5 px-3 py-2 text-sm text-blue-200">
-          {asStr(characters.find((c: any) => c.id === selectedCharId)?.name, '—')}
-          {' '}→{' '}
+        <div className="flex flex-wrap items-center gap-2 rounded border border-blue-500/20 bg-blue-500/5 px-3 py-2 text-sm text-blue-200">
+          <SceneEntityLabel action={action} kind="character" id={selectedCharId} entity={characters.find((c: any) => c.id === selectedCharId)} nameClassName="truncate" />
+          →
           {asStr(obstacles.find((o: any) => o.id === selectedObstacleId)?.name, '—')}
         </div>
       )}

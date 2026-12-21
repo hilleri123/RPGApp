@@ -2,6 +2,7 @@
 'use client';
 import React, { useEffect } from 'react';
 import { CheckCircle, Star, ClipboardList, X } from 'lucide-react';
+import { SceneEntityLabel } from '@/rules/common/ui';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
@@ -47,7 +48,8 @@ export function PlayerRequestStage({ user_id, action, onSubmit, setSubmitEnabled
       <div className="flex items-center justify-between">
         <div className="font-medium flex items-center gap-2">
           <ClipboardList className="w-4 h-4 text-yellow-300" />
-          Задания для {myChar?.name}
+          Задания для
+          {myChar ? <SceneEntityLabel action={action} kind="character" entity={myChar} nameClassName="truncate" /> : null}
         </div>
         <button
           type="button"

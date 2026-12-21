@@ -1,5 +1,6 @@
 'use client';
 import React, { useMemo } from 'react';
+import { SceneEntityLabel, sceneKindOf } from '@/rules/common/ui';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
@@ -72,7 +73,7 @@ export function RollInitiativeTieRollStage({
                         : 'text-white/80'
                     }
                   >
-                    {asStr(e?.name, asStr(e?.entityId))}
+                    <SceneEntityLabel action={action} kind={sceneKindOf(action, e?.entityId)} id={e?.entityId} name={asStr(e?.name, asStr(e?.entityId))} nameClassName="truncate" />
                   </span>
                   {isWinner && !isTie && (
                     <span className="text-yellow-400 text-xs">👑</span>

@@ -2,6 +2,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Crosshair, Sword, Rocket, User, Bot } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { SceneEntityLabel } from '@/rules/common/ui';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
 
@@ -139,7 +140,7 @@ export function AttackSetupStage({ user_id, action, value, patch, onSubmit, setS
                     ? 'border-blue-400 bg-blue-500/10 text-blue-200'
                     : btnIdle}`}
                 >
-                  <div className="font-semibold">{asStr(ch.name, 'Персонаж')}</div>
+                  <SceneEntityLabel action={action} kind="character" entity={ch} name={asStr(ch.name, 'Персонаж')} nameClassName="truncate font-semibold" />
                 </button>
               ))}
             </div>
@@ -162,7 +163,7 @@ export function AttackSetupStage({ user_id, action, value, patch, onSubmit, setS
                         ? 'border-blue-400 text-blue-200'
                         : 'border-white/20 hover:border-white/40 text-white/80'}`}
                   >
-                    <div className="font-semibold">{asStr(npc.name, 'NPC')}</div>
+                    <SceneEntityLabel action={action} kind="npc" entity={npc} name={asStr(npc.name, 'NPC')} nameClassName="truncate font-semibold" />
                   </button>
                 );
               })}
@@ -196,7 +197,7 @@ export function AttackSetupStage({ user_id, action, value, patch, onSubmit, setS
                       ? 'border-red-400 text-red-200'
                       : 'border-white/20 hover:border-white/40 text-white/80'}`}
                 >
-                  <div className="font-semibold">{asStr(npc.name, 'NPC')}</div>
+                  <SceneEntityLabel action={action} kind="npc" entity={npc} name={asStr(npc.name, 'NPC')} nameClassName="truncate font-semibold" />
                   {npc?.data?.hitThreshold && (
                     <div className="text-xs text-white/40 mt-0.5">
                       Hit Threshold: {npc.data.hitThreshold}
@@ -221,7 +222,7 @@ export function AttackSetupStage({ user_id, action, value, patch, onSubmit, setS
                   ? 'border-red-400 bg-red-500/10 text-red-200'
                   : btnIdle}`}
               >
-                <div className="font-semibold">{asStr(ch.name, 'Персонаж')}</div>
+                <SceneEntityLabel action={action} kind="character" entity={ch} name={asStr(ch.name, 'Персонаж')} nameClassName="truncate font-semibold" />
               </button>
             ))}
           </div>

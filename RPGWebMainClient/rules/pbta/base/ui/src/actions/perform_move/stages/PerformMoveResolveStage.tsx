@@ -14,6 +14,7 @@ import {
   type OutcomeKind,
 } from "../types";
 import { MoveCard } from "../components/MoveCard";
+import { SceneEntityLabel } from '@/rules/common/ui';
 
 // ── Типы ──────────────────────────────────────────────────────────────────────
 
@@ -142,7 +143,8 @@ function ResourceFactoryCard({ factory, selected, onClick }: {
 
 // ── CharacterContainer ────────────────────────────────────────────────────────
 
-function CharacterContainer({ character, assignments, selectedFactory, onAssign, onRemove }: {
+function CharacterContainer({ action, character, assignments, selectedFactory, onAssign, onRemove }: {
+  action:          any;
   character:       any;
   assignments:     ResourceAssignment[];
   selectedFactory: ResourceFactory | null;
@@ -163,7 +165,7 @@ function CharacterContainer({ character, assignments, selectedFactory, onAssign,
     >
       {/* Шапка */}
       <div className="flex items-center justify-between mb-2">
-        <span className="text-sm font-medium text-white/80">{character.name}</span>
+        <SceneEntityLabel action={action} kind="character" entity={character} nameClassName="truncate text-sm font-medium text-white/80" />
         {isTarget && (
           <span className="text-[10px] text-cyan-300/70 border border-cyan-300/30 rounded px-1.5 py-0.5">
             нажми чтобы назначить
@@ -490,6 +492,7 @@ export function PerformMoveResolveStage({
             {characters.map((ch: any) => (
               <CharacterContainer
                 key={ch.id}
+                action={action}
                 character={ch}
                 assignments={assignments}
                 selectedFactory={selectedFactory}

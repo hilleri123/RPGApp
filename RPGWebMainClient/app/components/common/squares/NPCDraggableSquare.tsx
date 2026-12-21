@@ -3,8 +3,7 @@
 import React from "react";
 import { NPC } from "@/app/services/types2";
 import { ContextItem, DataRevealedBadge, DraggableSquare } from "../DraggableSquare";
-import { Flame, Frown, LucideIcon, PersonStanding, Skull, Smile } from "lucide-react";
-import { getNpcStyle } from "@/lib/constants";
+import { npcLook } from "./entityLook";
 
 
 interface NPCDraggableSquareProps {
@@ -35,32 +34,8 @@ export function NPCDraggableSquare({
     e.dataTransfer.setData("application/json", JSON.stringify(npc));
   };
   const tags = npc?.tags ?? [];
-
-  const is_dead = tags.includes("dead");
   const is_enemy = tags.includes("enemy");
-  const { color, icon: Icon } = getNpcStyle(is_dead, is_enemy);
-
-  let icon: React.ReactNode;
-
-  if (isFullSize && npc.img_url) {
-    icon = (
-      <img
-        src={npc.img_url}
-        alt={npc.name}
-        className="w-12 h-12 object-cover rounded-lg shadow"
-      />
-    );
-  } else if (npc.icon_url) {
-    icon = (
-      <img
-        src={npc.icon_url}
-        alt={npc.name}
-        className="w-8 h-8 object-contain rounded"
-      />
-    );
-  } else {
-    icon = <Icon className="w-6 h-6" />;
-  }
+  const { color, icon } = npcLook(npc, { isFullSize });
 
   return (
     <DraggableSquare

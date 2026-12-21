@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { notifyPreparedSeedsChanged, usePreparedSeeds } from '@/app/services/hooks/usePreparedSeeds';
 import { ArrowLeft, ClipboardList, Gift, Heart, Sword, Trash2, X } from 'lucide-react';
-import { CanvasSeed, DiceRollDisplay, neutralDiceInterpreter } from '@/rules/common/ui';
+import { CanvasSeed, DiceRollDisplay, SceneEntityLabel, neutralDiceInterpreter } from '@/rules/common/ui';
 import { getSceneBundle } from '@/rules/common/types/actionSelectors';
 import { MoveResolutionCard } from '../components/MoveResolutionCard';
 import { extractMoveResolution } from '../components/moveResolution';
@@ -61,6 +61,24 @@ const DEFAULT_SPECS = [
   { id: 'forward', title: 'Forward' },
   { id: 'ongoing', title: 'Ongoing' },
 ];
+
+/** Ход, к которому относится оформление: формам ниже он нужен только для квадратов участников. */
+const ManifestAction = createContext<any>(null);
+
+/** Участник в заголовке формы — тот же квадрат, что на сцене. Окружение — просто имя. */
+function EntityHead({ entity }: { entity: SceneEntityRef }) {
+  const action = useContext(ManifestAction);
+  if (entity.kind !== 'npc' && entity.kind !== 'character') return <span>{entity.name}</span>;
+  return (
+    <SceneEntityLabel
+      action={action}
+      kind={entity.kind}
+      id={entity.id}
+      name={entity.name}
+      nameClassName="truncate font-medium"
+    />
+  );
+}
 
 function newId(prefix: string) {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -227,7 +245,7 @@ function DamageLineForm({
         ) : (
           <Sword className="w-4 h-4 text-red-300" />
         )}
-        Урон / лечение → {entity.name}
+        Урон / лечение → <EntityHead entity={entity} />
       </div>
 
       <div className="flex gap-2">
@@ -454,7 +472,7 @@ function ResourceLineForm({
     <div className="rounded border border-white/10 p-3 space-y-3">
       <div className="font-medium flex items-center gap-2">
         <Gift className="w-4 h-4 text-violet-300" />
-        Ресурс → {entity.name}
+        Ресурс → <EntityHead entity={entity} />
       </div>
 
       {factories.length > 0 && (
@@ -577,7 +595,7 @@ function DebilityLineForm({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="font-medium">Травмы · {entity.name}</div>
+      <div className="font-medium flex items-center gap-2">Травмы · <EntityHead entity={entity} /></div>
       <div className="text-xs text-white/40">Включённая травма даёт −1 к броску своей характеристики.</div>
       <div className="flex flex-wrap gap-2">
         {DW_DEBILITIES.map((d) => {
@@ -627,7 +645,15 @@ function DebilityLineForm({
   );
 }
 
-export function PerformMoveChangeManifestStage({
+export function PerformMoveChangeManifestStage(props: any) {
+  return (
+    <ManifestAction.Provider value={props.action}>
+      <ManifestBody {...props} />
+    </ManifestAction.Provider>
+  );
+}
+
+function ManifestBody({
   user_id,
   action,
   value,
@@ -833,7 +859,7 @@ export function PerformMoveChangeManifestStage({
         >
           <ArrowLeft className="w-4 h-4" /> Назад к заявке
         </button>
-        <div className="font-medium">Что сделать с {selectedEntity.name}?</div>
+        <div className="font-medium flex items-center gap-2">Что сделать с <EntityHead entity={selectedEntity} />?</div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <button
             type="button"

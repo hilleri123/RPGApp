@@ -6,6 +6,7 @@ import React, { useEffect } from "react";
 import { Users } from "lucide-react";
 import { getSceneBundle } from "rules/common/types/actionSelectors";
 import { getActorName } from "../types";
+import { EntityPicker } from '@/rules/common/ui';
 
 type Props = {
   action: any;
@@ -55,16 +56,13 @@ export function PerformMoveAidStage({ action, value, patch, onSubmit, setSubmitE
       {requestAid && (
         <div className="space-y-2">
           <div className="text-sm text-white60">Помощник</div>
-          <select
-            className="w-full rounded border bg-zinc-950/30 px-2 py-2 text-sm"
-            value={helperCharacterId}
-            onChange={(e) => patch({ helper_character_id: e.target.value || null })}
-          >
-            <option value="">— выбери персонажа —</option>
-            {helpers.map((ch: any) => (
-              <option key={ch.id} value={ch.id}>{ch.name}</option>
-            ))}
-          </select>
+          <EntityPicker
+            action={action}
+            kind="character"
+            entities={helpers}
+            selectedId={helperCharacterId || null}
+            onSelect={(id) => patch({ helper_character_id: id })}
+          />
         </div>
       )}
 

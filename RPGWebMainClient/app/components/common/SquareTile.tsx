@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { isLightColor } from './squares/entityLook';
 
 export interface SquareTileProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'color'> {
   name: string;
@@ -22,6 +23,7 @@ export const SquareTile = React.forwardRef<HTMLDivElement, SquareTileProps>(func
   { name, color, icon, overlay, ornament, showName = true, className = '', style, ...rest },
   ref,
 ) {
+  const ink = isLightColor(color) ? 'text-gray-800' : 'text-white';
   return (
     <div
       ref={ref}
@@ -35,9 +37,9 @@ export const SquareTile = React.forwardRef<HTMLDivElement, SquareTileProps>(func
         ...style,
       }}
     >
-      <div className="text-white text-xl">{icon}</div>
+      <div className={`${ink} text-xl`}>{icon}</div>
       {showName ? (
-        <div className="font-semibold text-white text-xs mt-1 text-center leading-tight">
+        <div className={`font-semibold ${ink} text-xs mt-1 text-center leading-tight`}>
           {name.length > 8 ? name.slice(0, 6) + '..' : name}
         </div>
       ) : null}

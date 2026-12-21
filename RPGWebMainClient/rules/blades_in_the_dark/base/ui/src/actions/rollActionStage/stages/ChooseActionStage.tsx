@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react';
 import { ACTION_GROUPS } from '../../../types';
 import { ACTION_RU, ATTR_RU } from '../../../i18n';
 import { Choice, Stage, charactersOf, isGM, ownerOf, type StageProps } from '../ui';
+import { EntityPicker } from '@/rules/common/ui';
 
 export function ChooseActionStage({ user_id, action, value, patch }: StageProps) {
   const mine = useMemo(
@@ -23,17 +24,17 @@ export function ChooseActionStage({ user_id, action, value, patch }: StageProps)
   const select = 'w-full rounded px-3 py-2 text-sm text-white bg-gray-800 border border-gray-600 disabled:opacity-60';
   return (
     <Stage title="Что делает персонаж">
-      <label className="text-sm text-muted-foreground">
+      <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         Персонаж
-        <select
-          className={select}
-          value={hero?.id ?? ''}
-          disabled={mine.length === 1}
-          onChange={(e) => patch({ character_id: e.target.value, item_id: null })}
-        >
-          {mine.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </label>
+        <EntityPicker
+          action={action}
+          kind="character"
+          entities={mine}
+          selectedId={hero?.id ?? null}
+          allowNone={false}
+          onSelect={(id) => id && patch({ character_id: id, item_id: null })}
+        />
+      </div>
 
       {ACTION_GROUPS.map((group) => (
         <div key={group.key} className="flex flex-col gap-1">

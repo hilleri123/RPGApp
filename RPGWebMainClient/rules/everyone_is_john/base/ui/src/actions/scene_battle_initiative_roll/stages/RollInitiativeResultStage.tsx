@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
+import { SceneEntityLabel, sceneKindOf } from '@/rules/common/ui';
 
 function isPlainObject(x: any): x is Record<string, any> {
   return !!x && typeof x === 'object' && !Array.isArray(x);
@@ -72,8 +73,8 @@ export function RollInitiativeResultStage({
         {winner && (
           <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-400/40">
             <span className="text-base">👑</span>
-            <div className="text-xs text-amber-200">
-              Ходит первым: <span className="font-semibold">{winner.name || winner.entityId}</span>
+            <div className="flex items-center gap-2 text-xs text-amber-200">
+              Ходит первым: <SceneEntityLabel action={action} kind={sceneKindOf(action, winner.entityId)} id={winner.entityId} name={winner.name || winner.entityId} nameClassName="truncate font-semibold" />
             </div>
           </div>
         )}
@@ -118,9 +119,7 @@ export function RollInitiativeResultStage({
                     </div>
                     <div className="flex flex-col">
                       <div className="text-sm text-white/90 flex items-center gap-2">
-                        <span className="font-semibold">
-                          {e.name || e.entityId || '—'}
-                        </span>
+                        <SceneEntityLabel action={action} kind={sceneKindOf(action, e.entityId)} id={e.entityId} name={e.name || e.entityId || '—'} nameClassName="truncate font-semibold" />
                         {badge && (
                           <span className="text-base" aria-hidden="true">
                             {badge}
