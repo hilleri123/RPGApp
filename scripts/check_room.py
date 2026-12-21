@@ -168,7 +168,10 @@ def watch(room: Room, until: float) -> None:
         people = {p["id"]: p["display_name"] for run in runs for p in run["participants"]}
         sent = sum(p["seconds"] for run in runs for p in run["stats"]["participants"])
         heard = ", ".join(f"{p['display_name']} {p['seconds']:.0f} с" for p in table.get("participants", [])) or "никого не слышно"
-        now = f"{table.get('status_label') or 'бот заходит'} · записано: {heard} · на сервере {sent:.0f} с {view['warning']}"
+        state = table.get("status_label") or "бот заходит"
+        if table.get("status") == "error":
+            state += f": {table.get('status_detail')}"
+        now = f"{state} · записано: {heard} · на сервере {sent:.0f} с {view['warning']}"
         if now != before:
             say(now)
             before = now

@@ -179,6 +179,11 @@ func (s *Session) read() {
 				_ = s.send(fmt.Sprintf(`<iq xmlns='jabber:client' to='%s' type='result' id='%s'/>`, from, id))
 			}
 			s.Events <- Event{Kind: "sources", Data: xml, From: from}
+		case strings.Contains(xml, "<presence") && attr(xml, "type") == "error":
+			// Комната не пустила: без этого бот молча висел бы в «подключается».
+			log.Printf("переговорка не пустила: %.600s", xml)
+			s.Events <- Event{Kind: "closed", Data: refusal(xml)}
+			return
 		case strings.Contains(xml, "http://jitsi.org/protocol/lobby") || strings.Contains(xml, "<lobby"):
 			s.Events <- Event{Kind: "lobby"}
 		case strings.Contains(xml, "code='110'"):
@@ -200,6 +205,29 @@ func (s *Session) read() {
 
 func (s *Session) auth() string {
 	return `<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='ANONYMOUS'/>`
+}
+
+// refusal — почему комната не пустила, словами для мастера.
+func refusal(xml string) string {
+	if text := between(xml, ">", "</text>"); strings.Contains(xml, "<text") && text != "" {
+		text = text[strings.LastIndex(text, ">")+1:]
+		if text = strings.TrimSpace(text); text != "" {
+			return "комната не пустила: " + text
+		}
+	}
+	for condition, text := range map[string]string{
+		"<conflict":              "в комнате уже есть бот «Стол»",
+		"<not-authorized":        "комната требует пароль",
+		"<registration-required": "комната пускает только участников",
+		"<not-allowed":           "комната ещё не открыта: нужен её хозяин",
+		"<service-unavailable":   "комната переполнена",
+		"<forbidden":             "бота в комнате заблокировали",
+	} {
+		if strings.Contains(xml, condition) {
+			return condition[1:] + ": " + text
+		}
+	}
+	return "комната не пустила"
 }
 
 func failureText(xml string) string {
