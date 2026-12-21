@@ -12,8 +12,9 @@ import { ExposureCard } from '../ExposureCard';
 import { AudioPlayerPanel } from '../control/AudioPlayerPanel';
 import ExcalidrawDynamic from '@/app/components/scenarios/dialogs/tabs/location/ExcalidrawDynamic';
 import { SceneCanvasView } from './SceneCanvasView';
+import { SubscenesBoard, sceneFamily } from './SubscenesBoard';
 
-const TABS: readonly SceneWorkspaceTab[] = ['canvas', 'location', 'exposures', 'music'];
+const TABS: readonly SceneWorkspaceTab[] = ['canvas', 'location', 'exposures', 'music', 'subscenes'];
 
 function treeLocations(rootId: string, locations: Location[]): Location[] {
   const children = new Map<string, Location[]>();
@@ -54,6 +55,7 @@ function locationHasMap(loc: Location): boolean {
 
 export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene: Scene }) {
   const {
+    scenes,
     locations,
     characters,
     npcs,
@@ -73,6 +75,7 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
     applySceneExposure,
   } = useSessionWebSocket(sessionId);
   const [tab, setTab] = useUrlTab<SceneWorkspaceTab>(TABS, 'canvas', { paramName: 'sceneTab' });
+  const hasSubscenes = useMemo(() => sceneFamily(scene, (scenes ?? []) as Scene[]).length > 1, [scene, scenes]);
   const [canvasId, setCanvasId] = useState<string | null>(null);
   const [maskId, setMaskId] = useState<string | null>(null);
   const overlaySave = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -160,6 +163,7 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
           ['location', 'Локация'],
           ['exposures', 'Экспозиции'],
           ['music', 'Музыка'],
+          ...(hasSubscenes ? [['subscenes', 'Подсцены'] as const] : []),
         ] as const).map(([id, label]) => (
           <Button key={id} size="sm" variant={tab === id ? 'secondary' : 'outline'} onClick={() => setTab(id)}>
             {label}
@@ -303,6 +307,8 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
           </div>
         </div>
       )}
+
+      {tab === 'subscenes' && <SubscenesBoard sessionId={sessionId} scene={scene} />}
 
       {tab === 'location' && (
         <div className="p-3 space-y-3 text-sm text-gray-200 overflow-auto">

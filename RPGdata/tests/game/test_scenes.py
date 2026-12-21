@@ -172,3 +172,32 @@ async def test_deleting_one_scene_leaves_the_other(table):
     assert table.m.one("scene", forest) is None
     assert comparable({("scene", village): table.m.scene(village)}) == before
     assert table.m.one("npc", table.npc("Гоблин")), "NPC удалённой сцены остаётся в сценарии"
+
+
+async def test_merged_subscenes_are_seen_by_the_whole_family(table):
+    """Галочка у сцены: её игроки и игроки подсцен видят их все. Снял — снова каждый своё."""
+    village, forest = await _two_scenes(table)
+    await table.m.act("scene_expand", scene_id=forest)
+    cave = (await eventually(
+        lambda: next((s for s in table.m.all("scene") if s["parent_scene_id"] == forest), None),
+        what="подсцена пещеры"))["id"]
+    await table.m.act("move_character_to_scene", scene_id=forest, character_id=table.hero("Бран"))
+    await table.m.act("move_character_to_scene", scene_id=cave, character_id=table.hero("Искра"))
+    wolf = table.npc("Волк")
+    await table.m.act("move_out_scene", scene_id=forest, npc_id=wolf)
+    await table.m.act("move_to_scene", scene_id=cave, npc_id=wolf)
+    await table.m.act("make_element_public", scene_id=cave, npc_id=wolf, public=True)
+    await table.settle()
+    assert table.a.one("scene", cave) is None, "без галочки чужая подсцена не видна"
+    assert table.b.one("scene", forest) is None
+
+    await table.m.act("set_merge_subscenes", scene_id=forest, value=True)
+    await table.settle()
+    assert wolf in table.a.scene(cave)["public"]["npc_ids"], "игрок леса видит пещеру и волка в ней"
+    assert table.a.one("npc", wolf) is not None
+    assert table.b.scene(forest), "игрок пещеры видит лес"
+    assert table.a.one("scene", village) is None, "деревня в семью не входит"
+
+    await table.m.act("set_merge_subscenes", scene_id=forest, value=False)
+    await table.settle()
+    assert table.a.one("scene", cave) is None, "галочку сняли — пещера снова не видна"

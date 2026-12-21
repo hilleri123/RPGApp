@@ -129,6 +129,8 @@ export interface Scene {
   in_top_row?: boolean;
   /** Подсцена показывает карту локации родительской сцены. */
   show_parent_scene_map?: boolean;
+  /** Игроки этой сцены и её подсцен видят их все, чужие объекты — серыми. */
+  merge_subscenes?: boolean;
   /** Локация родительской сцены, когда показ её карты включён. */
   parent_scene_location?: Location | null;
   /** Старое поле копии. Новые сцены его не ставят. */
@@ -355,6 +357,12 @@ export interface MasterSetMainScene extends MasterSessionActionBase {
 export interface MasterExpandScene extends MasterSessionActionBase {
   msg_type: 'scene_expand';
   scene_id: string;
+}
+
+export interface MasterSetMergeSubscenes extends MasterSessionActionBase {
+  msg_type: 'set_merge_subscenes';
+  scene_id: string;
+  value: boolean;
 }
 
 export interface MasterSetShowParentSceneMap extends MasterSessionActionBase {

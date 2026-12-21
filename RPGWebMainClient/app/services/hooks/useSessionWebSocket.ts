@@ -34,6 +34,7 @@ import {
   MasterToggleLocationHidden,
   MasterExpandScene,
   MasterSetShowParentSceneMap,
+  MasterSetMergeSubscenes,
   MasterCollapseScene,
   AudioCommandEnqueueTrack,
   RevokeDispatch,
@@ -140,6 +141,16 @@ export function useSessionWebSocket(sessionId: string) {
     const action: MasterSetShowParentSceneMap = {
       user_role: MASTER_ROLE,
       msg_type: 'set_show_parent_scene_map',
+      scene_id: sceneId,
+      value,
+    };
+    sendAction(action);
+  }, [sendAction]);
+
+  const setMergeSubscenes = useCallback((sceneId: string, value: boolean) => {
+    const action: MasterSetMergeSubscenes = {
+      user_role: MASTER_ROLE,
+      msg_type: 'set_merge_subscenes',
       scene_id: sceneId,
       value,
     };
@@ -867,7 +878,7 @@ export function useSessionWebSocket(sessionId: string) {
     session, locations, characters, npcs, items, scenes, mapOverlays, containers, wallets, notes, counters, logs, actions, observers, settings,
     audio_queue, audio_player, presentedEntity, dataRevealedEntities, playerSeen,
     isMaster, isPlayer, notifications, dispatches, message_replies, storyBeats, factories, rulesUI, timeline, audio,
-    setLocationCheck, addScene, updateScene, delScene, expandScene, setShowParentSceneMap, collapseScene, moveCharacterToScene, makeNPCDead,
+    setLocationCheck, addScene, updateScene, delScene, expandScene, setShowParentSceneMap, setMergeSubscenes, collapseScene, moveCharacterToScene, makeNPCDead,
     createSceneCanvases, deleteSceneCanvas, setShownCanvas, setPlayerCanvas, updateSceneCanvas,
     saveMapOverlay, deleteMapOverlay, mergeMapOverlay, setLocationMapGrid,
     createContainer, updateContainer, deleteContainer, moveToContainer,
@@ -885,7 +896,7 @@ export function useSessionWebSocket(sessionId: string) {
     connected, selfPlayer, session, locations, characters, npcs, items, scenes, mapOverlays, containers, wallets, observers, settings,
     audio_queue, audio_player, presentedEntity, dataRevealedEntities, playerSeen,
     notes, counters, logs, actions, isMaster, isPlayer, notifications, dispatches, message_replies, storyBeats, factories, rulesUI, timeline, audio,
-    setLocationCheck, addScene, updateScene, delScene, expandScene, setShowParentSceneMap, collapseScene, moveCharacterToScene, makeNPCDead,
+    setLocationCheck, addScene, updateScene, delScene, expandScene, setShowParentSceneMap, setMergeSubscenes, collapseScene, moveCharacterToScene, makeNPCDead,
     createSceneCanvases, deleteSceneCanvas, setShownCanvas, setPlayerCanvas, updateSceneCanvas,
     saveMapOverlay, deleteMapOverlay, mergeMapOverlay, setLocationMapGrid,
     createContainer, updateContainer, deleteContainer, moveToContainer,

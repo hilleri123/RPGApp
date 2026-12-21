@@ -87,6 +87,40 @@ def _empty_elements() -> SceneElementsInner:
     return SceneElementsInner()
 
 
+def merged_family_scene_ids(scenes: list, own_scene_ids: set) -> set:
+    """Сцены, которые игрок видит вдобавок к своим: семьи с «объединять подсцены».
+
+    Семья — сцена с галочкой и все её подсцены вглубь. Если персонаж игрока стоит
+    в любой из них, игрок видит всю семью.
+    """
+    def field(scene, name):
+        return scene.get(name) if isinstance(scene, dict) else getattr(scene, name, None)
+
+    def uid(value):
+        return UUID(str(value)) if value else None
+
+    children: dict = {}
+    for scene in scenes or []:
+        parent = uid(field(scene, "parent_scene_id"))
+        if parent:
+            children.setdefault(parent, []).append(uid(field(scene, "id")))
+    own = {uid(x) for x in own_scene_ids}
+    out: set = set()
+    for scene in scenes or []:
+        if not field(scene, "merge_subscenes"):
+            continue
+        family, stack = set(), [uid(field(scene, "id"))]
+        while stack:
+            current = stack.pop()
+            if current in family:
+                continue
+            family.add(current)
+            stack.extend(children.get(current, []))
+        if family & own:
+            out |= family
+    return out - own
+
+
 def sync_scene_projection(scene: "SceneInner") -> None:
     """Корень сцены зеркалит свои списки. character_ids — объединение всех локаций дерева."""
     if not scene.containers:
@@ -183,6 +217,8 @@ class Scene(BaseModel):
     in_top_row: bool = False
     # Подсцена показывает карту локации родительской сцены. Видят и мастер, и игроки.
     show_parent_scene_map: bool = False
+    # Игрок любой сцены этой семьи (сама сцена и её подсцены) видит их все; чужие объекты — серыми.
+    merge_subscenes: bool = False
     # Старые сессии: копия, которую больше не создаём. Поле оставлено, чтобы Redis читался.
     sublocation_of_scene_id: Optional[UUID] = None
     # Локация родительской сцены, если включён показ её карты. В Redis не хранится.
@@ -211,6 +247,7 @@ class SceneInner(BaseModel):
     expanded: bool = False
     in_top_row: bool = False
     show_parent_scene_map: bool = False
+    merge_subscenes: bool = False
     sublocation_of_scene_id: Optional[UUID] = None
 
     datetime: Optional[str] = None

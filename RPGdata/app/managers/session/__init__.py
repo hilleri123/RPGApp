@@ -272,6 +272,12 @@ class CurrentSessionManager(
             )
 
         scenes_out: list[scheme.Scene] = []
+        own_scene_ids = {
+            si.id for si in (inner.scenes or [])
+            for p in (inner.players or [])
+            if p.user.id == current_user_id and p.character_id in si.character_ids
+        }
+        merged = scheme.merged_family_scene_ids(inner.scenes or [], own_scene_ids)
 
         for si in (inner.scenes or []):
             loc = loc_by_id.get(si.location_id)
@@ -331,7 +337,12 @@ class CurrentSessionManager(
                     update={"description_for_master": ""}
                 )
 
-            add_scene = role == "gm" or inner.settings.merge_scenes_for_players or scene.id == observer_scene_id
+            add_scene = (
+                role == "gm"
+                or inner.settings.merge_scenes_for_players
+                or scene.id == observer_scene_id
+                or scene.id in merged
+            )
             if not add_scene:
                 for p in (inner.players or []):
                     if p.user.id == current_user_id and p.character_id in si.character_ids:
@@ -839,13 +850,14 @@ class CurrentSessionManager(
     def _player_inner_scenes(self, inner: scheme.GameSessionInner, user_id: uuid.UUID) -> list:
         if getattr(inner.settings, "merge_scenes_for_players", False):
             return list(inner.scenes or [])
-        scenes = []
+        own = set()
         for scene in inner.scenes or []:
             for player in inner.players or []:
                 if str(player.user.id) == str(user_id) and player.character_id in (scene.character_ids or []):
-                    scenes.append(scene)
+                    own.add(scene.id)
                     break
-        return scenes
+        merged = scheme.merged_family_scene_ids(inner.scenes or [], own)
+        return [scene for scene in inner.scenes or [] if scene.id in own or scene.id in merged]
 
     async def build_player_init(self, current_user_id: uuid.UUID) -> scheme.PlayerSessionInit:
         """Оболочка сессии. Объекты зоны видимости клиент берёт GET /visible."""

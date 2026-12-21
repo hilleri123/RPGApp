@@ -69,6 +69,12 @@ class SetShowParentSceneMap(MasterSessionActionBase):
     scene_id: UUID
     value: bool
 
+class SetMergeSubscenes(MasterSessionActionBase):
+    """Игроки этой сцены и её подсцен видят их все, чужие объекты — серыми."""
+    msg_type: Literal['set_merge_subscenes'] = 'set_merge_subscenes'
+    scene_id: UUID
+    value: bool
+
 class CollapseScene(MasterSessionActionBase):
     msg_type: Literal['scene_collapse'] = 'scene_collapse'
     scene_id: UUID

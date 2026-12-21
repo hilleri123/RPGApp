@@ -331,6 +331,17 @@ class SessionSceneManager(SessionDataManager):
         await self._save_scenes(scenes)
         return True, ["scenes"]
 
+    async def set_merge_subscenes(self, scene_id: UUID, value: bool) -> Tuple[bool, list[str]]:
+        """Игроки сцены и её подсцен видят их все; чужие объекты у них серые."""
+        inner = await self.get_inner()
+        scenes = list(inner.scenes or [])
+        scene = next((s for s in scenes if s.id == scene_id), None)
+        if not scene or bool(scene.merge_subscenes) == bool(value):
+            return False, []
+        scene.merge_subscenes = bool(value)
+        await self._save_scenes(scenes)
+        return True, ["scenes"]
+
     async def collapse_scene(self, scene_id: UUID) -> Tuple[bool, list[str]]:
         """
         Схлопывает прямых детей этой сцены.

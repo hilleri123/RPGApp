@@ -94,13 +94,15 @@ async def scene_data_and_time(t):
     await eventually(lambda: (t.m.init["timeline"]["current_time"] or "").startswith("1200-05-02"), what="время игры")
 
 
-@case(master="scene_expand set_show_parent_scene_map scene_collapse set_scene_location")
+@case(master="scene_expand set_show_parent_scene_map set_merge_subscenes scene_collapse set_scene_location")
 async def subscenes(t):
     await t.m.act("scene_expand", scene_id=t.forest)
     cave = await eventually(lambda: next(
         (s["id"] for s in t.m.all("scene") if s["parent_scene_id"] == t.forest), None), what="подсцена")
     await t.m.act("set_show_parent_scene_map", scene_id=cave, value=True)
     await eventually(lambda: t.m.scene(cave)["show_parent_scene_map"], what="карта родителя")
+    await t.m.act("set_merge_subscenes", scene_id=t.forest, value=True)
+    await eventually(lambda: t.m.scene(t.forest)["merge_subscenes"], what="подсцены объединены")
     await t.settle()
     await t.m.act("scene_collapse", scene_id=t.forest)
     await eventually(lambda: t.m.one("scene", cave) is None, what="подсцена схлопнута")

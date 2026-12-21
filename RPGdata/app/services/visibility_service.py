@@ -13,6 +13,7 @@ from app.infrastructure.database import AsyncSessionLocal
 from app.models.inventory import InventoryItem, InventoryParticipant
 from app.models.object_change import ObjectChange
 from app.models.visibility import VisibilityMember
+from app.scheme.session.scene import merged_family_scene_ids
 
 
 def _uid(value: Any) -> UUID | None:
@@ -101,9 +102,12 @@ def wanted_ids(
         oid = _id_of(obj)
         if oid in character_ids:
             add("player_character", oid)
+    own_scene_ids = {_id_of(scene) for scene in scenes if set(_scene_character_ids(scene)) & character_ids}
+    # Сцены семьи с «объединять подсцены»: игрок видит их публичную часть, как свою.
+    merged = merged_family_scene_ids(scenes, own_scene_ids)
     for scene in scenes:
         members = set(_scene_character_ids(scene))
-        if not members & character_ids:
+        if not members & character_ids and _id_of(scene) not in merged:
             continue
         add("scene", _id_of(scene))
         loc = scene.get("location_id") if isinstance(scene, dict) else getattr(scene, "location_id", None)
