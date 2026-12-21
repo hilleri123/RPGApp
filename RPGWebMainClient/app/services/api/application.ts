@@ -6,6 +6,7 @@ import {
   ApplicationReview,
   AppAuthor,
   ApplicationUpdatePayload,
+  GrantedItem,
   ItemRequest,
   ItemRequestCreatePayload,
   MasterReviewPayload,
@@ -199,6 +200,15 @@ export class MasterApplicationApiService extends BaseApiClient {
       `${this.ep}/${appId}/decide-item-request/${reqId}`,
       { status, master_comment: masterComment },
     );
+  }
+
+  /** Выдать персонажу копию предмета (шаблона из набора или предмета сценария). */
+  async grantItem(appId: string, itemId: string): Promise<GrantedItem> {
+    return this.post<GrantedItem>(`${this.ep}/${appId}/grant-item`, { item_id: itemId });
+  }
+
+  async revokeItem(appId: string, grantedId: string): Promise<void> {
+    return this.delete<void>(`${this.ep}/${appId}/grant-item/${grantedId}`);
   }
 
   async approveAndCreate(id: string): Promise<Application> {

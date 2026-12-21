@@ -47,6 +47,13 @@ export interface GrantedItem {
   master_comment?: string | null;
   granted_at: string;
   granted_by_id?: string | null;
+  /** Копия предмета, которая лежит у персонажа. */
+  item?: {
+    id: string;
+    name: string;
+    icon_url?: string | null;
+    description_for_players?: string | null;
+  } | null;
 }
 
 // ── Списочная карточка (игрок + мастер) ──────────────────────────────────────
@@ -75,6 +82,8 @@ export interface Application extends ApplicationListItem {
   data?: Record<string, unknown> | null;
   img_url?: string | null;
   player_comment?: string | null;
+  /** Какие предметы игрок хочет, свободным текстом. Выдаёт мастер. */
+  items_wish?: string | null;
   reviews: ApplicationReview[];
   item_requests: ItemRequest[];
   granted_items: GrantedItem[];
@@ -91,6 +100,7 @@ export interface ApplicationCreatePayload {
   tags?: string[];
   data?: Record<string, unknown>;
   player_comment?: string;
+  items_wish?: string;
   reviewer_id?: string;
 }
 
@@ -103,6 +113,7 @@ export interface ApplicationUpdatePayload {
   tags?: string[];
   data?: Record<string, unknown>;
   player_comment?: string;
+  items_wish?: string;
   icon_url?: string;
   img_url?: string;
 }

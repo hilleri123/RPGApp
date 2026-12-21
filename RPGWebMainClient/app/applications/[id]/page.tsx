@@ -11,6 +11,7 @@ import { Separator } from '@/components/ui/separator';
 import { applicationApiService } from '@/app/services/api/application';
 import { ApplicationEditDialog } from '@/app/components/applications/ApplicationEditDialog';
 import { CharacterMainTab } from '@/app/components/scenarios/dialogs/tabs/character';
+import { GrantedItemsList } from '@/app/components/applications/GrantedItemsPanel';
 import { DialogModeProvider } from '@/app/components/scenarios/dialogs/common/DialogModeContext';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Application } from '@/app/services/types2';
@@ -288,6 +289,29 @@ export default function ApplicationDetailPage() {
             </CardHeader>
             <CardContent className="pt-0">
               <p className="text-gray-300 text-sm whitespace-pre-wrap">{app.player_comment}</p>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Предметы: пожелание игрока и то, что выдал мастер */}
+        {(app.items_wish || (app.granted_items ?? []).length > 0) && (
+          <Card className="bg-gray-800 border-gray-700">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm text-gray-400 flex items-center gap-2">
+                <Package className="w-4 h-4" /> Предметы
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0 space-y-3">
+              {app.items_wish && (
+                <div>
+                  <div className="text-gray-500 text-xs mb-0.5">Ваше пожелание</div>
+                  <p className="text-gray-300 text-sm whitespace-pre-wrap">{app.items_wish}</p>
+                </div>
+              )}
+              <div>
+                <div className="text-gray-500 text-xs mb-1">Выдал мастер</div>
+                <GrantedItemsList granted={app.granted_items ?? []} />
+              </div>
             </CardContent>
           </Card>
         )}

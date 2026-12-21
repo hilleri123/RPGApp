@@ -292,33 +292,34 @@ async def grant_item_to_application_character(
     if item is None:
         raise ValueError("item not found")
 
-    pool_item = item
-    if item.scenario_id is not None:
-        pool_item = models.GameItem(
-            id=uuid.uuid4(),
-            name=item.name,
-            description_for_master=item.description_for_master,
-            description_for_players=item.description_for_players,
-            tags=_ensure_tag(item.tags, BOUND_ITEM_TAG),
-            data=copy.deepcopy(item.data) if item.data else {},
-            icon_url=item.icon_url,
-            icon_path=getattr(item, "icon_path", None),
-            img_url=item.img_url,
-            img_path=getattr(item, "img_path", None),
-            scenario_id=None,
-            copied_from=item.id,
-        )
-        db.add(pool_item)
-        await db.flush()
-
     from app.services import inventory_service
 
-    # Предмет кладётся в основной контейнер персонажа (у персонажа заявки сценария нет).
-    current = await inventory_service.link_of(db, pool_item.id)
+    # Уже у этого персонажа (повторная выдача при одобрении) — ничего не делаем.
+    current = await inventory_service.link_of(db, item.id)
     if current is not None:
         container = await db.get(models.Inventory, current.inventory_id)
         if container is not None and container.character_id == pc.id:
             return current
+
+    # Персонаж получает свою копию. Шаблон из набора, предмет сценария или
+    # чужой предмет остаются на месте: иначе выдача унесла бы сам образец.
+    pool_item = models.GameItem(
+        id=uuid.uuid4(),
+        name=item.name,
+        description_for_master=item.description_for_master,
+        description_for_players=item.description_for_players,
+        tags=_ensure_tag(item.tags, BOUND_ITEM_TAG),
+        data=copy.deepcopy(item.data) if item.data else {},
+        icon_url=item.icon_url,
+        img_url=item.img_url,
+        quest_html_mark=item.quest_html_mark,
+        scenario_id=None,
+        copied_from=item.id,
+    )
+    db.add(pool_item)
+    await db.flush()
+
+    # Предмет кладётся в основной контейнер персонажа (у персонажа заявки сценария нет).
     placed_id = await inventory_service.put_in_default(
         db,
         item_id=pool_item.id,

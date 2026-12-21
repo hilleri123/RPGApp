@@ -15,6 +15,7 @@ from app.infrastructure.database import get_async_session as get_db
 from app.infrastructure import s3_service
 from app.scheme import application as scheme
 from app.services.application_entity_service import (
+    BOUND_ITEM_TAG,
     grant_item_to_application_character,
     sync_application_character_from_application,
 )
@@ -279,17 +280,25 @@ async def grant_item(
     )
     db.add(granted)
     await db.commit()
-    await db.refresh(granted)
-    return granted
+    return (await db.execute(
+        select(models.CharacterApplicationItem)
+        .where(models.CharacterApplicationItem.id == granted.id)
+        .options(selectinload(models.CharacterApplicationItem.item))
+    )).scalars().one()
 
 
-@router.delete("/{application_id}/grant-item/{granted_item_id}", status_code=204)
+@router.delete(
+    "/{application_id}/grant-item/{granted_item_id}",
+    status_code=204,
+    dependencies=[Depends(application_queue)],
+)
 async def revoke_item(
     application_id: UUID,
     granted_item_id: UUID,
     current_user: models.User = Depends(require_master),
     db: AsyncSession = Depends(get_db),
 ):
+    await _get_or_404(db, application_id, current_user)
     obj = (await db.execute(
         select(models.CharacterApplicationItem).where(
             models.CharacterApplicationItem.id == granted_item_id,
@@ -298,7 +307,19 @@ async def revoke_item(
     )).scalars().first()
     if not obj:
         raise HTTPException(404, detail="Выданный предмет не найден")
+    item = await db.get(models.GameItem, obj.item_id)
     await db.delete(obj)
+    # Выданный предмет — копия, сделанная для персонажа: забираем её из инвентаря.
+    # Одинаковые выдачи лежат одной стопкой — тогда уменьшаем стопку.
+    if item is not None and item.copied_from is not None and BOUND_ITEM_TAG in (item.tags or []):
+        from app.services import inventory_service
+
+        link = await inventory_service.link_of(db, item.id)
+        if link is not None and int(link.qty or 1) > 1:
+            link.qty = int(link.qty) - 1
+        else:
+            await inventory_service.release_item(db, item.id)
+            await db.delete(item)
     await db.commit()
 
 

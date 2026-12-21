@@ -54,11 +54,20 @@ class ItemRequestOut(BaseModel):
 
 # ── GrantedItem ───────────────────────────────────────────────────────────────
 
+class GrantedItemBrief(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    name: str
+    icon_url: Optional[str] = None
+    description_for_players: Optional[str] = None
+
+
 class GrantedItemOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     application_id: UUID
     item_id: UUID
+    item: Optional[GrantedItemBrief] = None
     item_request_id: Optional[UUID] = None
     master_comment: Optional[str] = None
     granted_at: datetime
@@ -91,6 +100,7 @@ class ApplicationOut(ApplicationListOut):
     data: Optional[dict] = None
     img_url: Optional[str] = None
     player_comment: Optional[str] = None
+    items_wish: Optional[str] = None
     reviews: List[ReviewOut] = []
     item_requests: List[ItemRequestOut] = []
     granted_items: List[GrantedItemOut] = []
@@ -119,6 +129,7 @@ class ApplicationBase(CharacterProfileFields):
 class ApplicationCreatePayload(CharacterDataBase):
     rule_id_str: str
     player_comment: Optional[str] = None
+    items_wish: Optional[str] = None
     reviewer_id: Optional[UUID] = None
 
 
@@ -130,6 +141,7 @@ class ApplicationUpdatePayload(CharacterDataBase):
     """
     rule_id_str: Optional[str] = None
     player_comment: Optional[str] = None
+    items_wish: Optional[str] = None
 
 
 class PlayerReviewPayload(BaseModel):

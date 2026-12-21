@@ -1,7 +1,7 @@
 // app/master/applications/page.tsx
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Search, Filter, RefreshCw, Eye, Edit2,
@@ -16,6 +16,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { ApplicationStatusBadge } from '@/app/components/applications/ApplicationStatusBadge';
 import { useAccessGate } from '@/app/components/layout/AccessDenied';
+import Header from '@/app/components/layout/Header';
 import { masterApplicationApiService } from '@/app/services/api/application';
 import type { ApplicationListItem, ApplicationStatus } from '@/app/services/types2';
 import { formatDistanceToNow } from 'date-fns';
@@ -48,6 +49,7 @@ function AppRow({
   app: ApplicationListItem;
   onClick: () => void;
 }) {
+  const [broken, setBroken] = useState(false);
   return (
     <tr
       onClick={onClick}
@@ -56,8 +58,8 @@ function AppRow({
       <td className="py-3 px-4">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-gray-700 shrink-0 overflow-hidden flex items-center justify-center">
-            {app.icon_url
-              ? <img src={app.icon_url} alt="" className="w-full h-full object-cover" />
+            {app.icon_url && !broken
+              ? <img src={app.icon_url} alt="" className="w-full h-full object-cover" onError={() => setBroken(true)} />
               : <span className="text-gray-500 text-lg">👤</span>}
           </div>
           <div className="min-w-0">
@@ -104,9 +106,15 @@ function MasterApplications() {
   const [search, setSearch]       = useState('');
   const [statusFilter, setStatus] = useState('_all');
   const [ruleFilter, setRule]     = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  const busy = useRef(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // quiet — фоновое обновление раз в минуту: без «Загрузка…» вместо таблицы.
+  const load = useCallback(async (quiet = false) => {
+    if (busy.current) return;
+    busy.current = true;
+    if (quiet) setRefreshing(true); else setLoading(true);
     try {
       const data = await masterApplicationApiService.getList({
         status:      statusFilter !== '_all' ? statusFilter : undefined,
@@ -121,12 +129,24 @@ function MasterApplications() {
         return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
       });
       setApps(data);
+      setCheckedAt(new Date());
+    } catch {
+      // Фоновое обновление не должно ронять страницу: покажем прежний список.
     } finally {
+      busy.current = false;
       setLoading(false);
+      setRefreshing(false);
     }
   }, [statusFilter, ruleFilter]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void load(true);
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [load]);
 
   // локальная фильтрация по имени / игроку
   const visible = apps.filter((a) => {
@@ -148,8 +168,9 @@ function MasterApplications() {
   const rules = Array.from(new Set(apps.map((a) => a.rule_id_str)));
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white">
-      <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
+    <div className="min-h-screen flex flex-col bg-gray-900 text-white">
+      <Header section="Заявки игроков" />
+      <div className="w-full max-w-6xl mx-auto px-4 py-6 space-y-6">
 
         {/* Шапка */}
         <div className="flex items-center justify-between flex-wrap gap-3">
@@ -161,16 +182,23 @@ function MasterApplications() {
               </p>
             )}
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="border-gray-600 gap-1.5"
-            onClick={() => void load()}
-            disabled={loading}
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            Обновить
-          </Button>
+          <div className="flex items-center gap-3">
+            {checkedAt && (
+              <span className="text-xs text-gray-500" title="Список сам обновляется раз в минуту">
+                обновлено в {checkedAt.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-gray-600 gap-1.5"
+              onClick={() => void load(true)}
+              disabled={loading || refreshing}
+            >
+              <RefreshCw className={`w-4 h-4 ${loading || refreshing ? 'animate-spin' : ''}`} />
+              Обновить
+            </Button>
+          </div>
         </div>
 
         {/* Фильтры */}

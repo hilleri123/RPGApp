@@ -22,6 +22,11 @@ export class EntityPacksApiService extends BaseApiClient {
     return this.patch<EntityPack>(`/entity_packs/${packId}`, body);
   }
 
+  /** Шаблонные предметы набора. */
+  listPackItems(packId: string): Promise<{ id: string; name: string; icon_url?: string | null; description_for_players?: string | null }[]> {
+    return this.get(`/template_sets/${packId}/items`, { limit: 1000 });
+  }
+
   listForRule(ruleIdStr: string): Promise<EntityPack[]> {
     return this.get<EntityPack[]>(`/rules/${encodeURIComponent(ruleIdStr)}/entity_packs`);
   }

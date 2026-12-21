@@ -135,6 +135,7 @@ async def create_application(
         tags=payload.tags,
         data=payload.data or {},
         player_comment=payload.player_comment,
+        items_wish=payload.items_wish,
         status=models.ApplicationStatus.draft,
     )
     db.add(obj)

@@ -7,6 +7,7 @@ import { loadRulesEditorConfigForEntity } from '@/app/services/loadRulesEditorCo
 import { getRulesUI } from '@/app/rules/uiRegistry';
 import type {
   Application,
+  GrantedItem,
   ApplicationCreatePayload,
   ApplicationUpdatePayload,
 } from '@/app/services/types2';
@@ -24,6 +25,7 @@ export type ApplicationForm = {
   img_url: string | null;
   tags: string[];
   player_comment: string | null;
+  items_wish: string | null;
   data: Record<string, unknown>;
 };
 
@@ -36,6 +38,8 @@ type State = {
   issues: Issue[];
   config: any | null;
   error: string | null;
+  /** Предметы, которые уже выдал мастер (игрок их только видит). */
+  granted: GrantedItem[];
 };
 
 type Action =
@@ -62,6 +66,7 @@ function emptyForm(ruleIdStr = ''): ApplicationForm {
     img_url: null,
     tags: [],
     player_comment: null,
+    items_wish: null,
     data: {},
   };
 }
@@ -76,6 +81,7 @@ function appToForm(app: Application): ApplicationForm {
     img_url: app.img_url ?? null,
     tags: (app.tags as string[]) ?? [],
     player_comment: app.player_comment ?? null,
+    items_wish: app.items_wish ?? null,
     data: (app.data as Record<string, unknown>) ?? {},
   };
 }
@@ -88,7 +94,7 @@ function reducer(s: State, a: Action): State {
     case 'SET_ISSUES':    return { ...s, issues: a.issues };
     case 'SET_CONFIG':    return { ...s, config: a.config };
     case 'LOAD_START':    return { ...s, loading: true, error: null };
-    case 'LOAD_OK':       return { ...s, loading: false, form: appToForm(a.app) };
+    case 'LOAD_OK':       return { ...s, loading: false, form: appToForm(a.app), granted: a.app.granted_items ?? [] };
     case 'LOAD_ERR':      return { ...s, loading: false, error: a.error };
     case 'SAVE_START':    return { ...s, saving: true, error: null };
     case 'SAVE_DONE':     return { ...s, saving: false };
@@ -114,6 +120,7 @@ export function useApplicationDialog(opts: {
     issues:       [],
     config:       null,
     error:        null,
+    granted:      [],
   });
 
   // ── загрузка заявки ───────────────────────────────────────────────────────
@@ -207,6 +214,7 @@ export function useApplicationDialog(opts: {
         tags:           state.form.tags,
         data:           state.form.data,
         player_comment: state.form.player_comment ?? undefined,
+        items_wish:     state.form.items_wish ?? undefined,
         icon_url:       state.form.icon_url ?? undefined,
         img_url:        state.form.img_url ?? undefined,
       };
@@ -221,6 +229,7 @@ export function useApplicationDialog(opts: {
           tags:           state.form.tags,
           data:           state.form.data,
           player_comment: state.form.player_comment ?? undefined,
+          items_wish:     state.form.items_wish ?? undefined,
           reviewer_id:    opts.reviewerId || undefined,
         } satisfies ApplicationCreatePayload);
         if (state.assets.iconFile || state.assets.imgFile) {

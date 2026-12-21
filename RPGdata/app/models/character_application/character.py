@@ -48,6 +48,8 @@ class CharacterApplication(Base):
     img_path  = Column(String, nullable=True)
 
     player_comment = Column(Text, nullable=True)
+    # Какие предметы игрок хочет у персонажа, свободным текстом. Выдаёт их мастер.
+    items_wish = Column(Text, nullable=True)
 
     # ── Статус ────────────────────────────────────────────────────────────────
     status       = Column(SAEnum(ApplicationStatus), nullable=False,

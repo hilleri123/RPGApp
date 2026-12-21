@@ -2,6 +2,7 @@
 'use client';
 
 import { ApplicationCommentTab } from './tabs/ApplicationCommentTab';
+import { ApplicationItemsTab } from './tabs/ApplicationItemsTab';
 import { useApplicationDialog } from '@/app/services/hooks/applications/useApplicationDialog';
 import { EntityEditDialogShell } from '../scenarios/dialogs/common/EntityEditDialogShell';
 import { CharacterMainTab, CharacterRulesTab } from '../scenarios/dialogs/tabs/character';
@@ -47,6 +48,18 @@ export function ApplicationEditDialog({
           key: 'main',
           title: 'Персонаж',
           content: <CharacterMainTab dlg={hook.dlg as any} />,
+        },
+        {
+          key: 'items',
+          title: 'Предметы',
+          content: (
+            <ApplicationItemsTab
+              wish={hook.dlg.form.items_wish ?? ''}
+              granted={hook.granted}
+              readOnly={readOnly}
+              onChange={(v) => hook.setForm((p) => ({ ...p, items_wish: v }))}
+            />
+          ),
         },
         {
           key: 'comment',

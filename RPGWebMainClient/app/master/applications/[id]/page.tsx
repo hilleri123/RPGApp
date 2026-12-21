@@ -13,6 +13,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ApplicationStatusBadge } from '@/app/components/applications/ApplicationStatusBadge';
+import Header from '@/app/components/layout/Header';
+import { GrantedItemsPanel } from '@/app/components/applications/GrantedItemsPanel';
 import { masterApplicationApiService, applicationApiService } from '@/app/services/api/application';
 import { loadRulesEditorConfigForEntity } from '@/app/services/loadRulesEditorConfigs';
 import { useMasterApplicationDialog } from '@/app/services/hooks/applications/useMasterApplicationDialog';
@@ -342,18 +344,29 @@ export default function MasterApplicationDetailPage() {
 
   const readOnlyDlg = useReadOnlyDlg(app ?? ({} as Application), rulesConfig);
 
-  if (loading)
-    return <div className="min-h-screen bg-gray-950 flex items-center justify-center text-gray-400">Загрузка...</div>;
+  if (loading && !app)
+    return (
+      <div className="min-h-screen flex flex-col bg-gray-900">
+        <Header section="Заявка игрока" />
+        <div className="flex-1 flex items-center justify-center text-gray-400">Загрузка...</div>
+      </div>
+    );
   if (!app)
-    return <div className="min-h-screen bg-gray-950 flex items-center justify-center text-red-400">Заявка не найдена</div>;
+    return (
+      <div className="min-h-screen flex flex-col bg-gray-900">
+        <Header section="Заявка игрока" />
+        <div className="flex-1 flex items-center justify-center text-red-400">Заявка не найдена</div>
+      </div>
+    );
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white">
-      <div className="max-w-3xl mx-auto px-4 py-8 space-y-5">
+    <div className="min-h-screen flex flex-col bg-gray-900 text-white">
+      <Header section="Заявка игрока" />
+      <div className="w-full max-w-3xl mx-auto px-4 py-6 space-y-5">
 
         {/* ── Шапка ── */}
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" className="text-gray-400 hover:text-white" onClick={() => router.back()}>
+          <Button variant="ghost" size="icon" className="text-gray-400 hover:text-white" onClick={() => router.push('/master/applications')} title="К списку заявок">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div className="flex-1 min-w-0">
@@ -434,7 +447,10 @@ export default function MasterApplicationDetailPage() {
         {/* ── Панель решения ── */}
         <ReviewPanel app={app} onReviewed={() => void load()} />
 
-        {/* ── Запросы предметов ── */}
+        {/* ── Предметы: пожелание игрока и выданное мастером ── */}
+        <GrantedItemsPanel app={app} onChanged={() => void load()} />
+
+        {/* ── Запросы предметов (старые заявки) ── */}
         <ItemRequestsPanel app={app} onUpdated={() => void load()} />
 
         {/* ── История обсуждения ── */}
