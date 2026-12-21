@@ -15,7 +15,7 @@ from app.infrastructure.redis_service import redis_listener
 from app.managers.session.locks import SessionLockTimeout
 from app.rules.client import RulesUnavailable
 from app.services.card_version import StaleCard
-from app.logger import LOG_CONFIG
+from app.logger import LOG_CONFIG, logger
 import app.services.scenario_edited  # noqa: F401  отметка последней правки сценария
 from app.services.work_tags import WorkTagsMiddleware  # и хук рабочих тегов и фронтов
 
@@ -34,6 +34,12 @@ async def lifespan(app: FastAPI):
     from app.services.change_scheduler import scheduler
     from app.services.table_room import watch_music
 
+    from app.managers.lobby_manager import give_lobbies_a_lifetime
+
+    try:
+        await give_lobbies_a_lifetime()
+    except Exception:
+        logger.exception("lobby lifetime backfill failed")
     music = asyncio.create_task(watch_music())
     events = asyncio.create_task(outbox.publisher())
     scheduler.start()

@@ -172,6 +172,8 @@ async def websocket_endpoint(
                 return
             await lobby_m.add_to_lobby(current_user)
 
+        # Человек вошёл: лобби живёт ещё два дня.
+        await lobby_m.touch()
         # Присутствие меняется при каждом входе, в том числе реконнекте игрока,
         # поэтому рассылка не зависит от того, добавляли ли пользователя в список.
         await send_all_lobby()
@@ -183,6 +185,11 @@ async def websocket_endpoint(
 
             raw_data = await websocket.receive_json()
             logger.debug(f"{raw_data=}")
+            # Лобби могло истечь, пока вкладка стояла открытой.
+            if not await lobby_m.lobby_exists():
+                await connection_manager.send_json(current_user.id, {"msg_type": "lobby_closed"})
+                break
+            await lobby_m.touch()
 
             if raw_data.get("msg_type") == "request_sync":
                 payload = await lobby_payload(lobby_m, connection_manager)
@@ -421,6 +428,7 @@ async def open_character_application(
     lobby_m = lobby_manager[lobby_id]
     if not await lobby_m.lobby_exists():
         raise HTTPException(status_code=404, detail="Лобби не найдено")
+    await lobby_m.touch()
     lobby = await lobby_m.get_lobby()
     return await open_lobby_character_application(
         db,

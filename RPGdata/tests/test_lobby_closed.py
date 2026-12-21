@@ -62,6 +62,7 @@ class _AsyncFakeRedis:
 
     def __init__(self):
         self._sync = _FakeRedis()
+        self.ttls: dict[str, int] = {}
 
     def json(self):
         sync_json = self._sync.json()
@@ -85,6 +86,17 @@ class _AsyncFakeRedis:
 
     async def exists(self, key):
         return self._sync.exists(key)
+
+    async def expire(self, key, seconds):
+        if not self._sync.exists(key):
+            return False
+        self.ttls[key] = seconds
+        return True
+
+    async def ttl(self, key):
+        if not self._sync.exists(key):
+            return -2
+        return self.ttls.get(key, -1)
 
     async def scan_iter(self, pattern):  # pragma: no cover - вызывается как async for
         for key in list(self._sync.store):
@@ -123,6 +135,18 @@ def test_lobby_is_created_closed_even_if_client_asks_to_open(monkeypatch):
     lobby = _create(mod, master, is_open=True)
     assert lobby.is_open is False
     assert lobby.invited_users == []
+
+
+def test_new_lobby_lives_two_days_and_old_ones_get_the_same(monkeypatch):
+    mod, fake = _lm(monkeypatch)
+    lobby = _create(mod, _user("gm"))
+    key = f"{mod.LOBBY_KEY_PREFIX}:{lobby.id}"
+    assert asyncio.run(fake.ttl(key)) == 2 * 24 * 60 * 60
+
+    fake.ttls.clear()  # лобби из времён до срока
+    assert asyncio.run(mod.give_lobbies_a_lifetime()) == 1
+    assert asyncio.run(fake.ttl(key)) == 2 * 24 * 60 * 60
+    assert asyncio.run(mod.give_lobbies_a_lifetime()) == 0, "срок есть — не трогаем"
 
 
 def test_client_cannot_preset_invites_or_presence(monkeypatch):

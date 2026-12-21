@@ -15,6 +15,19 @@ from .session_manager import session_manager
 
 
 LOBBY_KEY_PREFIX = "lobby"
+# Лобби, куда два дня никто не заходил и ничего не менял, Redis удаляет сам.
+# Каждое действие человека продлевает срок заново (touch).
+LOBBY_IDLE_SECONDS = 2 * 24 * 60 * 60
+
+
+async def give_lobbies_a_lifetime() -> int:
+    """Лобби без срока (созданные до него) получают его отсчётом от сейчас."""
+    count = 0
+    async for key in redis_client.scan_iter(f"{LOBBY_KEY_PREFIX}:*"):
+        if await redis_client.ttl(key) == -1:
+            await redis_client.expire(key, LOBBY_IDLE_SECONDS)
+            count += 1
+    return count
 
 
 async def _can_run_scenario(db, user: models.User | None, scenario: models.Scenario) -> bool:
@@ -46,6 +59,10 @@ class CurrentLobbyManager:
         return Path(f'.{field_name}')
     
     
+    async def touch(self) -> None:
+        """Кто-то зашёл или что-то поменял: лобби живёт ещё два дня."""
+        await redis_client.expire(self._lobby_key(), LOBBY_IDLE_SECONDS)
+
     async def delete_lobby(self):
         """Полностью удаляет лобби"""
         await redis_client.json().delete(self._lobby_key())
@@ -1056,6 +1073,7 @@ class LobbyManager:
             Path.root_path(),
             lobby.model_dump(mode='json')
         )
+        await self[lobby_id].touch()
         from app.services.bot_notify_service import schedule_lobby_created
 
         schedule_lobby_created(
