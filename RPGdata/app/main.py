@@ -40,6 +40,13 @@ async def lifespan(app: FastAPI):
         await give_lobbies_a_lifetime()
     except Exception:
         logger.exception("lobby lifetime backfill failed")
+    from app.services.merge_scenes_off import turn_off_merge_scenes_once
+
+    try:
+        if count := await turn_off_merge_scenes_once():
+            logger.info("merge_scenes_for_players turned off in %s saved games", count)
+    except Exception:
+        logger.exception("turning off merge_scenes_for_players failed")
     music = asyncio.create_task(watch_music())
     events = asyncio.create_task(outbox.publisher())
     scheduler.start()
