@@ -30,8 +30,20 @@ const ELEMENT_TYPE_LABEL: Record<TodoElementType, string> = {
   other:          'Другое',
 };
 
-type LinkTab = Exclude<TodoLink['kind'], 'expositions'>;
+type LinkTab = Exclude<TodoLink['kind'], 'expositions'> | 'story' | 'counters';
 type Navigate = (tab: LinkTab) => void;
+
+/** Вкладка, на которой правится объект комментария. Сцены и полигоны живут в
+ *  карточке локации, а их id в списке локаций не найти — для них ссылки нет. */
+const ELEMENT_TAB: Partial<Record<TodoElementType, LinkTab>> = {
+  location:   'locations',
+  npc:        'npcs',
+  item:       'items',
+  character:  'characters',
+  note:       'notes',
+  counter:    'counters',
+  story_beat: 'story',
+};
 
 /** Готовое по комментарию: ответ исполнителя и кнопки, открывающие объекты. */
 function TodoResult({ todo, onNavigate }: { todo: ScenarioTodo; onNavigate: Navigate }) {
@@ -144,12 +156,24 @@ function TodoItem({ todo, readOnly, onNavigate }: { todo: ScenarioTodo; readOnly
         )}
 
         <div className="flex items-center gap-2 mt-1 flex-wrap">
-          {todo.element_type !== 'other' && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-gray-500">
-              {ELEMENT_TYPE_LABEL[todo.element_type]}
-              {todo.element_name ? `: ${todo.element_name}` : ''}
-            </span>
-          )}
+          {todo.element_type !== 'other' && (() => {
+            const label = `${ELEMENT_TYPE_LABEL[todo.element_type]}${todo.element_name ? `: ${todo.element_name}` : ''}`;
+            const tab = ELEMENT_TAB[todo.element_type];
+            const elementId = todo.element_id;
+            if (!tab || !elementId) {
+              return <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-gray-500">{label}</span>;
+            }
+            return (
+              <button
+                type="button"
+                title="Открыть"
+                onClick={() => { focusScenarioEntity(elementId); onNavigate(tab); }}
+                className="text-[10px] px-1.5 py-0.5 rounded bg-sky-900/30 text-sky-300 hover:bg-sky-900/60 hover:underline"
+              >
+                {label}
+              </button>
+            );
+          })()}
           <span className="text-[10px] text-gray-600">
             {PRIORITY_LABEL[todo.priority]}
           </span>
