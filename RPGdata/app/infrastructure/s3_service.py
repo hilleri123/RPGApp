@@ -144,6 +144,32 @@ def list_images(folder: Optional[str] = None) -> list[str]:
     ]
 
 
+# Галерея выбора картинки: что показать на запрос «icon», «image», «map».
+# Загрузки лежат по папкам владельцев (character/icon, npc/img, location/map …),
+# поэтому вид собирается из всех таких папок сразу.
+GALLERY_KINDS = {
+    "icon": ("*/icon",),
+    "image": ("*/img", "general"),
+    "map": ("*/map", "maps"),
+}
+
+
+def list_gallery(kind: str) -> list[str]:
+    patterns = GALLERY_KINDS.get(kind)
+    if patterns is None:
+        return []
+    files: dict[Path, float] = {}
+    for pattern in patterns:
+        for root in MEDIA_ROOT.glob(pattern):
+            if not root.is_dir():
+                continue
+            for p in root.rglob("*"):
+                if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS:
+                    files[p] = p.stat().st_mtime
+    newest = sorted(files, key=lambda p: files[p], reverse=True)
+    return [_public_url(p.relative_to(MEDIA_ROOT).as_posix()) for p in newest]
+
+
 def list_audio(folder: Optional[str] = None) -> list[str]:
     root = MEDIA_ROOT / folder if folder else MEDIA_ROOT
     if not root.exists():

@@ -16,8 +16,8 @@ import { useDialogMode } from './common/DialogModeContext';
 import { useLaunchedLineageExtras } from './common/LaunchedLineageExtras';
 
 
-const FALLBACK_IMG = '/static/img/note-default.png';
-const FALLBACK_ICON = '/static/img/icon-default.png';
+const FALLBACK_IMG = '/static/img/note-default.svg';
+const FALLBACK_ICON = '/static/img/icon-default.svg';
 
 export function NoteMainTab({ dlg }: any) {
   const { readOnly } = useDialogMode();

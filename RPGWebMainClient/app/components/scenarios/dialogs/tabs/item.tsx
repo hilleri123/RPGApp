@@ -12,8 +12,8 @@ import { useDialogMode } from '../common/DialogModeContext';
 import { RandomNamePicker } from '@/app/components/common/RandomNamePicker';
 import { getNameGeneratorEntries } from '../common/nameGenerators';
 
-const FALLBACK_IMG = '/static/img/item-default.png';
-const FALLBACK_ICON = '/static/img/icon-default.png';
+const FALLBACK_IMG = '/static/img/item-default.svg';
+const FALLBACK_ICON = '/static/img/icon-default.svg';
 
 export type ItemDlg = {
   form: any;

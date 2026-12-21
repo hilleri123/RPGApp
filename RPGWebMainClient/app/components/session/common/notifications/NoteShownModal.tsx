@@ -24,8 +24,8 @@ interface NoteShownModalProps {
   onDeleteReply?: (replyId: string) => void;
 }
 
-const FALLBACK_IMG = "/static/img/note-default.png";
-const FALLBACK_ICON = "/static/img/icon-default.png";
+const FALLBACK_IMG = "/static/img/note-default.svg";
+const FALLBACK_ICON = "/static/img/icon-default.svg";
 
 export function NoteShownModal({
   open,

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import HtmlEditor from '@/app/components/common/HtmlEditor';
 import { InventoryEditor } from '../common/InventoryEditor';
 import { ContainersPanel } from '../common/ContainersPanel';
-import ImagePicker from '@/app/components/common/MapGallery';
+import { PortraitColumn } from '../common/PortraitColumn';
 import { useDialogMode } from '../common/DialogModeContext';
 import ValidationIssues from '@/app/components/rules/ValidationIssues';
 import { RandomNamePicker } from '@/app/components/common/RandomNamePicker';
@@ -21,8 +21,8 @@ import { GameItemEditDialog } from '../GameItemEditDialog';
 import { CreateItemFromTemplatePickerDialog } from '../CreateItemFromTemplatePickerDialog';
 import type { GameItemTemplateSeed } from '@/app/services/hooks/scenario/dialogs/useGameItemDialog';
 
-const FALLBACK_AVATAR = '/static/img/npc-avatar-default.png';
-const FALLBACK_ICON = '/static/img/icon-default.png';
+const FALLBACK_AVATAR = '/static/img/avatar-default.svg';
+const FALLBACK_ICON = '/static/img/icon-default.svg';
 
 export function NpcMainTab({ dlg }: any) {
   const { readOnly } = useDialogMode();
@@ -55,150 +55,134 @@ export function NpcMainTab({ dlg }: any) {
 
 
   return (
-    <div className="rounded-lg border border-gray-700 overflow-hidden bg-gray-950">
-      <div className="relative h-56">
-        <img src={avatarSrc} alt="Фото NPC" className="w-full h-full object-cover opacity-90" />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
-
-        {!readOnly && (
-          <div className="absolute right-3 top-3">
-            <ImagePicker
-              icon={PersonStanding}
-              filter="image"
-              title="Фото NPC"
-              buttonText="Фото"
-              onSelect={async (url: string) => {
-                dlg.setForm((p: any) => ({ ...p, img_url: url === '' ? null : url }));
-                dlg.setAssets((a: any) => ({ ...a, imgFile: null }));
+    <div className="space-y-4 rounded-lg border border-gray-700 bg-gray-950 p-4">
+      <div className="flex flex-col gap-4 sm:flex-row">
+        <PortraitColumn
+          name={dlg.form.name || 'Безымянный NPC'}
+          iconSrc={iconSrc}
+          imgSrc={avatarSrc}
+          hasImg={Boolean(dlg.assets.imgFile || dlg.form.img_url)}
+          editable={!readOnly}
+          pickerIcon={PersonStanding}
+          icon={{
+            title: 'Иконка NPC',
+            onSelect: async (url: string) => {
+              dlg.setForm((p: any) => ({ ...p, icon_url: url === '' ? null : url }));
+              dlg.setAssets((a: any) => ({ ...a, iconFile: null }));
+            },
+            onUpload: async (file: File) => dlg.setAssets((a: any) => ({ ...a, iconFile: file })),
+          }}
+          img={{
+            title: 'Портрет NPC',
+            onSelect: async (url: string) => {
+              dlg.setForm((p: any) => ({ ...p, img_url: url === '' ? null : url }));
+              dlg.setAssets((a: any) => ({ ...a, imgFile: null }));
+            },
+            onUpload: async (file: File) => dlg.setAssets((a: any) => ({ ...a, imgFile: file })),
+          }}
+          iconExtra={
+            <FlaticonIconPicker
+              onPicked={(file) => {
+                dlg.setForm((p: any) => ({ ...p, icon_url: null }));
+                dlg.setAssets((a: any) => ({ ...a, iconFile: file }));
               }}
-              onUpload={async (file: File) => dlg.setAssets((a: any) => ({ ...a, imgFile: file }))}
+            />
+          }
+        />
+
+        <div className="min-w-0 flex-1 space-y-3">
+          <div className="flex gap-2 items-center">
+            <Input
+              placeholder="Имя"
+              value={dlg.form.name ?? ''}
+              disabled={readOnly}
+              className="flex-1 text-base font-semibold"
+              onChange={(e) => dlg.setForm((p: any) => ({ ...p, name: e.target.value }))}
+            />
+            {!readOnly ? (
+              <RandomNamePicker
+                entries={dlg.nameGeneratorEntries ?? getNameGeneratorEntries(dlg.config)}
+                entityKind="npc"
+                onSelect={({ name, tags: nameTags }) => {
+                  dlg.setForm((p: any) => {
+                    const prev: string[] = p.tags ?? [];
+                    const allowed = nameTags.filter((t) => poolKeys.has(t));
+                    const merged = Array.from(new Set([...prev, ...allowed]));
+                    return { ...p, name, tags: merged };
+                  });
+                }}
+              />
+            ) : null}
+          </div>
+
+          <div>
+            <div className="text-xs text-gray-400 mb-1">Описание (игроки)</div>
+            <HtmlEditor
+              placeholder="Описание (игроки)"
+              value={dlg.form.description_for_players ?? ''}
+              readOnly={readOnly}
+              onChange={(html) =>
+                dlg.setForm((p: any) => ({
+                  ...p,
+                  description_for_players: html === '' ? null : html,
+                }))
+              }
             />
           </div>
-        )}
 
-        <div className="absolute left-3 top-3 flex items-start gap-3">
-          <div className="relative">
-            <img src={iconSrc} alt="Иконка" className="w-14 h-14 rounded-md border border-gray-700 bg-gray-900 object-cover" />
-            {!readOnly && (
-              <div className="absolute -right-2 -bottom-2 flex">
-                <ImagePicker
-                  icon={PersonStanding}
-                  filter="icon"
-                  title="Иконка NPC"
-                  buttonText="Иконка"
-                  onSelect={async (url: string) => {
-                    dlg.setForm((p: any) => ({ ...p, icon_url: url === '' ? null : url }));
-                    dlg.setAssets((a: any) => ({ ...a, iconFile: null }));
-                  }}
-                  onUpload={async (file: File) => dlg.setAssets((a: any) => ({ ...a, iconFile: file }))}
-                />
-                <FlaticonIconPicker
-                  onPicked={(file) => {
-                    dlg.setForm((p: any) => ({ ...p, icon_url: null }));
-                    dlg.setAssets((a: any) => ({ ...a, iconFile: file }));
-                  }}
-                />
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="absolute left-3 bottom-3 right-3">
-          <div className="text-white text-lg font-semibold">{dlg.form.name || 'Безымянный NPC'}</div>
         </div>
       </div>
 
-      <div className="p-4 space-y-3">
-        <div className="flex gap-2 items-center">
-          <Input
-            placeholder="Имя"
-            value={dlg.form.name ?? ''}
-            disabled={readOnly}
-            className="flex-1"
-            onChange={(e) => dlg.setForm((p: any) => ({ ...p, name: e.target.value }))}
-          />
-          {!readOnly ? (
-            <RandomNamePicker
-              entries={dlg.nameGeneratorEntries ?? getNameGeneratorEntries(dlg.config)}
-              entityKind="npc"
-              onSelect={({ name, tags: nameTags }) => {
-                dlg.setForm((p: any) => {
-                  const prev: string[] = p.tags ?? [];
-                  const allowed = nameTags.filter((t) => poolKeys.has(t));
-                  const merged = Array.from(new Set([...prev, ...allowed]));
-                  return { ...p, name, tags: merged };
-                });
-              }}
+      {/* Блок тегов */}
+      <div>
+        <div className="text-xs text-gray-400 mb-1">Системные теги</div>
+        <div className="flex flex-wrap gap-3 text-sm text-gray-200">
+          <label className="inline-flex items-center gap-2">
+            <input
+              type="checkbox"
+              className="rounded border-gray-600 bg-gray-900"
+              disabled={readOnly}
+              checked={tags.includes('enemy')}
+              onChange={() => toggleTag('enemy')}
             />
-          ) : null}
-        </div>
+            <span>Враг</span>
+          </label>
 
-        {/* Блок тегов */}
-        <div>
-          <div className="text-xs text-gray-400 mb-1">Системные теги</div>
-          <div className="flex flex-wrap gap-3 text-sm text-gray-200">
-            <label className="inline-flex items-center gap-2">
-              <input
-                type="checkbox"
-                className="rounded border-gray-600 bg-gray-900"
-                disabled={readOnly}
-                checked={tags.includes('enemy')}
-                onChange={() => toggleTag('enemy')}
-              />
-              <span>Враг</span>
-            </label>
-
-            <label className="inline-flex items-center gap-2">
-              <input
-                type="checkbox"
-                className="rounded border-gray-600 bg-gray-900"
-                disabled={readOnly}
-                checked={tags.includes('campaign_skip')}
-                onChange={() => toggleTag('campaign_skip')}
-              />
-              <span>Не переносить в кампании</span>
-            </label>
-          </div>
-          {scenarioId ? (
-            <ScenarioTagPicker
-              className="mt-3"
-              scenarioId={scenarioId}
-              value={tags}
-              readOnly={readOnly}
-              onChange={(next) => dlg.setForm((p: any) => ({ ...p, tags: next }))}
+          <label className="inline-flex items-center gap-2">
+            <input
+              type="checkbox"
+              className="rounded border-gray-600 bg-gray-900"
+              disabled={readOnly}
+              checked={tags.includes('campaign_skip')}
+              onChange={() => toggleTag('campaign_skip')}
             />
-          ) : null}
+            <span>Не переносить в кампании</span>
+          </label>
         </div>
-
-        <div>
-          <div className="text-xs text-gray-400 mb-1">Описание (игроки)</div>
-          <HtmlEditor
-            placeholder="Описание (игроки)"
-            value={dlg.form.description_for_players ?? ''}
+        {scenarioId ? (
+          <ScenarioTagPicker
+            className="mt-3"
+            scenarioId={scenarioId}
+            value={tags}
             readOnly={readOnly}
-            onChange={(html) =>
-              dlg.setForm((p: any) => ({
-                ...p,
-                description_for_players: html === '' ? null : html,
-              }))
-            }
+            onChange={(next) => dlg.setForm((p: any) => ({ ...p, tags: next }))}
           />
-        </div>
+        ) : null}
+      </div>
 
-        <div>
-          <div className="text-xs text-gray-400 mb-1">Описание (мастер)</div>
-          <HtmlEditor
-            placeholder="Описание (мастер)"
-            value={dlg.form.description_for_master ?? ''}
-            readOnly={readOnly}
-            onChange={(html) =>
-              dlg.setForm((p: any) => ({
-                ...p,
-                description_for_master: html === '' ? null : html,
-              }))
-            }
-          />
-        </div>
+      <div>
+        <div className="text-xs text-gray-400 mb-1">Описание (мастер)</div>
+        <HtmlEditor
+          placeholder="Описание (мастер)"
+          value={dlg.form.description_for_master ?? ''}
+          readOnly={readOnly}
+          onChange={(html) =>
+            dlg.setForm((p: any) => ({
+              ...p,
+              description_for_master: html === '' ? null : html,
+            }))
+          }
+        />
       </div>
     </div>
   );

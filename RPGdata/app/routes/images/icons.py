@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends
 from typing import List
 
 from app.auth.user import get_current_user
-from app.infrastructure.s3_service import list_images
+from app.infrastructure.s3_service import list_gallery
 from app import models
 
 router = APIRouter(
@@ -16,4 +16,4 @@ async def get_images(
     field: str,
     current_user: models.User = Depends(get_current_user),
 ):
-    return list_images(field)
+    return list_gallery(field)

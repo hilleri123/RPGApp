@@ -13,6 +13,8 @@ interface ImagePickerProps {
   filter?: string;
   title?: string;
   buttonText?: string;
+  /** Подпись на кнопке рядом со значком. Без неё — только значок. */
+  label?: string;
 }
 
 export default function ImagePicker({
@@ -22,7 +24,9 @@ export default function ImagePicker({
   filter,
   title = "Выбор фона карты",
   buttonText = "Выбрать фон карты",
+  label,
 }: ImagePickerProps) {
+  const square = filter === "icon";
   const [open, setOpen] = useState(false);
   const [images, setImages] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -80,35 +84,38 @@ export default function ImagePicker({
 
   return (
     <>
-      <Button variant="ghost" className="sm" onClick={() => setOpen(true)}>
+      <Button variant="ghost" size={label ? "sm" : "default"} className={label ? "h-7 gap-1 px-2 text-xs" : ""} title={title} onClick={() => setOpen(true)}>
         {icon && <IconComponent className="w-4 h-4" />}
+        {label}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
           <div className="flex gap-6 flex-col md:flex-row">
             {/* Галерея: прокручиваемая */}
             <div className="flex-1 min-w-[140px]">
-              <div className="font-medium mb-2 text-xs text-gray-400">Галерея</div>
+              <div className="font-medium mb-2 text-xs text-gray-400">
+                Уже загруженные{images.length ? ` · ${images.length}` : ""}
+              </div>
               <div
-                className="grid grid-cols-2 sm:grid-cols-3 gap-2 overflow-y-auto"
-                style={{ maxHeight: 260, minHeight: 110 }}
+                className={`grid ${square ? "grid-cols-5 sm:grid-cols-8 lg:grid-cols-12" : "grid-cols-3 sm:grid-cols-5 lg:grid-cols-7"} gap-2 overflow-y-auto pr-1`}
+                style={{ maxHeight: "60vh", minHeight: 110 }}
               >
                 {loading ? (
                   <div>Загрузка...</div>
                 ) : images.map((url) => (
                   <button
                     key={url}
-                    className="aspect-[4/3] bg-gray-100 rounded border hover:border-blue-500 overflow-hidden"
+                    className={`${square ? "aspect-square" : "aspect-[4/3]"} bg-gray-800 rounded border border-gray-700 hover:border-blue-500 overflow-hidden`}
                     type="button"
                     onClick={() => {
                       setOpen(false);
                       onSelect(url);
                     }}
                   >
-                    <img src={url} alt="" className="object-cover w-full h-full" />
+                    <img src={url} alt="" loading="lazy" className={`${square ? "object-cover" : "object-contain"} w-full h-full`} />
                   </button>
                 ))}
                 {!loading && images.length === 0 && (
@@ -117,17 +124,17 @@ export default function ImagePicker({
               </div>
             </div>
             {/* Большая зона загрузки */}
-            <div className="w-full max-w-xs flex flex-col gap-4">
+            <div className="w-full md:max-w-[15rem] flex flex-col gap-4">
               <div className="font-medium mb-2 text-xs text-gray-400">Загрузить файл</div>
               <label
                 htmlFor="img-upload"
-                className="flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-lg bg-gray-50 py-6 px-3 cursor-pointer hover:bg-gray-100 transition"
+                className="flex flex-col items-center justify-center border-2 border-dashed border-gray-600 rounded-lg bg-gray-900 py-6 px-3 cursor-pointer hover:bg-gray-800 transition"
                 style={{ minHeight: 120 }}
                 onDrop={handleDrop}
                 onDragOver={handleDragOver}
               >
                 <Plus className="w-6 h-6 text-blue-500 mb-2" />
-                <span className="text-base text-gray-700 mb-2">Перетащите или выберите изображение</span>
+                <span className="text-sm text-gray-300 mb-2 text-center">Перетащите или выберите изображение</span>
                 <input
                   id="img-upload"
                   type="file"
@@ -137,7 +144,7 @@ export default function ImagePicker({
                   onChange={handleUpload}
                   disabled={uploading}
                 />
-                {uploading && <div className="text-xs text-blue-600 mt-2">Загрузка...</div>}
+                {uploading && <div className="text-xs text-blue-400 mt-2">Загрузка...</div>}
                 {!uploading && (
                   <Button
                     type="button"

@@ -6,7 +6,7 @@ import Header from '@/app/components/layout/Header';
 import { RequireAuth } from '@/app/components/auth/RequireAuth';
 import { playerCabinetApi, MyCharacter } from '@/app/services/api/playerCabinet';
 
-const FALLBACK = '/static/img/npc-avatar-default.png';
+const FALLBACK = '/static/img/avatar-default.svg';
 
 function CharactersPage() {
   const [items, setItems] = useState<MyCharacter[]>([]);

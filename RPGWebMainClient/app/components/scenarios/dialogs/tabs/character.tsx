@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { UserIcon, Plus, CopyPlus, Loader2 } from 'lucide-react';
 
 import HtmlEditor from '@/app/components/common/HtmlEditor';
-import ImagePicker from '../../../common/MapGallery';
+import { PortraitColumn } from '../common/PortraitColumn';
 import ValidationIssues from '@/app/components/rules/ValidationIssues';
 import { InventoryEditor } from '../common/InventoryEditor';
 import { ContainersPanel } from '../common/ContainersPanel';
@@ -24,8 +24,8 @@ import type { GameItemTemplateSeed } from '@/app/services/hooks/scenario/dialogs
 import type { Counter, GameItemOut } from '@/app/services/types2';
 import { isLineageProtectedEntity } from '@/app/lib/launchedLineage';
 
-const FALLBACK_AVATAR = '/static/img/character-avatar-default.png';
-const FALLBACK_ICON = '/static/img/icon-default.png';
+const FALLBACK_AVATAR = '/static/img/avatar-default.svg';
+const FALLBACK_ICON = '/static/img/icon-default.svg';
 
 export type CharacterDlg = {
   form: any;
@@ -92,124 +92,91 @@ export function CharacterMainTab({
       ? URL.createObjectURL(dlg.assets.iconFile)
       : dlg.form?.icon_url || FALLBACK_ICON;
 
+  const hasImg = liveImg !== undefined ? Boolean(liveImg) : Boolean(dlg.assets?.imgFile || dlg.form?.img_url);
+
   return (
-    <div className="rounded-lg border border-gray-700 overflow-hidden bg-gray-950">
-      <div className="relative h-56">
-        <img src={avatarSrc} alt="Фото персонажа" className="w-full h-full object-cover opacity-90" />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+    <div className="flex flex-col gap-4 rounded-lg border border-gray-700 bg-gray-950 p-4 sm:flex-row">
+      <PortraitColumn
+        name={dlg.form?.name || 'Безымянный персонаж'}
+        iconSrc={iconSrc}
+        imgSrc={avatarSrc}
+        hasImg={hasImg}
+        editable={photosOpen}
+        pickerIcon={UserIcon}
+        icon={{
+          title: 'Иконка персонажа',
+          onSelect: async (url: string) => {
+            const next = url === '' ? null : url;
+            if (readOnly) {
+              await commitPhoto('icon', { iconUrl: next }, next);
+              return;
+            }
+            dlg.setForm?.((p: any) => ({ ...p, icon_url: next }));
+            dlg.setAssets?.((a: any) => ({ ...a, iconFile: null }));
+          },
+          onUpload: async (file: File) => {
+            if (readOnly) {
+              await commitPhoto('icon', { iconFile: file }, URL.createObjectURL(file));
+              return;
+            }
+            dlg.setAssets?.((a: any) => ({ ...a, iconFile: file }));
+            dlg.setForm?.((p: any) => ({ ...p, icon_url: null }));
+          },
+        }}
+        img={{
+          title: 'Портрет персонажа',
+          onSelect: async (url: string) => {
+            const next = url === '' ? null : url;
+            if (readOnly) {
+              await commitPhoto('img', { imgUrl: next }, next);
+              return;
+            }
+            dlg.setForm?.((p: any) => ({ ...p, img_url: next }));
+            dlg.setAssets?.((a: any) => ({ ...a, imgFile: null }));
+          },
+          onUpload: async (file: File) => {
+            if (readOnly) {
+              await commitPhoto('img', { imgFile: file }, URL.createObjectURL(file));
+              return;
+            }
+            dlg.setAssets?.((a: any) => ({ ...a, imgFile: file }));
+            dlg.setForm?.((p: any) => ({ ...p, img_url: null }));
+          },
+        }}
+      />
 
-        {photosOpen && (
-          <div className="absolute right-3 top-3">
-            <ImagePicker
-              icon={UserIcon}
-              filter="image"
-              title="Фото персонажа"
-              buttonText="Фото"
-              onSelect={async (url: string) => {
-                const next = url === '' ? null : url;
-                if (readOnly) {
-                  await commitPhoto('img', { imgUrl: next }, next);
-                  return;
-                }
-                dlg.setForm?.((p: any) => ({ ...p, img_url: next }));
-                dlg.setAssets?.((a: any) => ({ ...a, imgFile: null }));
-              }}
-              onUpload={async (file: File) => {
-                if (readOnly) {
-                  await commitPhoto('img', { imgFile: file }, URL.createObjectURL(file));
-                  return;
-                }
-                dlg.setAssets?.((a: any) => ({ ...a, imgFile: file }));
-                dlg.setForm?.((p: any) => ({ ...p, img_url: null }));
-              }}
-            />
-          </div>
-        )}
-
-        <div className="absolute left-3 top-3 flex items-start gap-3">
-          <div className="relative">
-            <img
-              src={iconSrc}
-              alt="Иконка"
-              className="w-14 h-14 rounded-md border border-gray-700 bg-gray-900 object-cover"
-            />
-
-            {photosOpen && (
-              <div className="absolute -right-2 -bottom-2">
-                <ImagePicker
-                  icon={UserIcon}
-                  filter="icon"
-                  title="Иконка персонажа"
-                  buttonText="Иконка"
-                  onSelect={async (url: string) => {
-                    const next = url === '' ? null : url;
-                    if (readOnly) {
-                      await commitPhoto('icon', { iconUrl: next }, next);
-                      return;
-                    }
-                    dlg.setForm?.((p: any) => ({ ...p, icon_url: next }));
-                    dlg.setAssets?.((a: any) => ({ ...a, iconFile: null }));
-                  }}
-                  onUpload={async (file: File) => {
-                    if (readOnly) {
-                      await commitPhoto('icon', { iconFile: file }, URL.createObjectURL(file));
-                      return;
-                    }
-                    dlg.setAssets?.((a: any) => ({ ...a, iconFile: file }));
-                    dlg.setForm?.((p: any) => ({ ...p, icon_url: null }));
-                  }}
-                />
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="absolute left-3 bottom-3 right-3">
-          <div className="text-white text-lg font-semibold">
-            {dlg.form?.name || 'Безымянный персонаж'}
-          </div>
-          {dlg.form?.short_desc ? (
-            <div className="text-gray-200 text-sm line-clamp-2">{dlg.form.short_desc}</div>
-          ) : (
-            <div className="text-gray-400 text-sm">Добавь короткое описание.</div>
-          )}
-        </div>
-      </div>
-
-      <div className="p-4 space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-          <div className="flex gap-2 items-center">
-            <Input
-              placeholder="Имя"
-              value={dlg.form?.name ?? ''}
-              disabled={readOnly}
-              className="flex-1"
-              onChange={(e) =>
-                dlg.setForm?.((p: any) => ({ ...p, name: e.target.value }))
-              }
-            />
-            {!readOnly ? (
-              <RandomNamePicker
-                entries={dlg.nameGeneratorEntries ?? getNameGeneratorEntries(dlg.config)}
-                entityKind="character"
-                onSelect={({ name, tags: nameTags }) =>
-                  dlg.setForm?.((p: any) => {
-                    const prev: string[] = p.tags ?? [];
-                    return { ...p, name, tags: Array.from(new Set([...prev, ...nameTags])) };
-                  })
-                }
-              />
-            ) : null}
-          </div>
+      <div className="min-w-0 flex-1 space-y-3">
+        <div className="flex gap-2 items-center">
           <Input
-            placeholder="Короткое описание"
-            value={dlg.form?.short_desc ?? ''}
+            placeholder="Имя"
+            value={dlg.form?.name ?? ''}
             disabled={readOnly}
+            className="flex-1 text-base font-semibold"
             onChange={(e) =>
-              dlg.setForm?.((p: any) => ({ ...p, short_desc: e.target.value }))
+              dlg.setForm?.((p: any) => ({ ...p, name: e.target.value }))
             }
           />
+          {!readOnly ? (
+            <RandomNamePicker
+              entries={dlg.nameGeneratorEntries ?? getNameGeneratorEntries(dlg.config)}
+              entityKind="character"
+              onSelect={({ name, tags: nameTags }) =>
+                dlg.setForm?.((p: any) => {
+                  const prev: string[] = p.tags ?? [];
+                  return { ...p, name, tags: Array.from(new Set([...prev, ...nameTags])) };
+                })
+              }
+            />
+          ) : null}
         </div>
+        <Input
+          placeholder="Короткое описание"
+          value={dlg.form?.short_desc ?? ''}
+          disabled={readOnly}
+          onChange={(e) =>
+            dlg.setForm?.((p: any) => ({ ...p, short_desc: e.target.value }))
+          }
+        />
 
         <div>
           <div className="text-xs text-gray-400 mb-1">История</div>
@@ -225,30 +192,6 @@ export function CharacterMainTab({
             }
           />
         </div>
-
-        <details className="text-sm">
-          <summary className="cursor-pointer text-gray-400">Расширенное (URL)</summary>
-          <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-2">
-            <Input
-              placeholder="icon_url"
-              value={dlg.form?.icon_url ?? ''}
-              disabled={readOnly}
-              onChange={(e) => {
-                const v = e.target.value;
-                dlg.setForm?.((p: any) => ({ ...p, icon_url: v === '' ? null : v }));
-              }}
-            />
-            <Input
-              placeholder="img_url"
-              value={dlg.form?.img_url ?? ''}
-              disabled={readOnly}
-              onChange={(e) => {
-                const v = e.target.value;
-                dlg.setForm?.((p: any) => ({ ...p, img_url: v === '' ? null : v }));
-              }}
-            />
-          </div>
-        </details>
       </div>
     </div>
   );
