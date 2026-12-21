@@ -105,6 +105,14 @@ def wanted_ids(
     own_scene_ids = {_id_of(scene) for scene in scenes if set(_scene_character_ids(scene)) & character_ids}
     # Сцены семьи с «объединять подсцены»: игрок видит их публичную часть, как свою.
     merged = merged_family_scene_ids(scenes, own_scene_ids)
+    # Общая настройка «Объединять сцены для игроков» — то же для всех сцен игры.
+    settings = getattr(inner, "settings", None)
+    merge_all = (
+        settings.get("merge_scenes_for_players") if isinstance(settings, dict)
+        else getattr(settings, "merge_scenes_for_players", False)
+    )
+    if merge_all:
+        merged = {_id_of(scene) for scene in scenes} - own_scene_ids
     for scene in scenes:
         members = set(_scene_character_ids(scene))
         if not members & character_ids and _id_of(scene) not in merged:
@@ -119,7 +127,6 @@ def wanted_ids(
         owner = note.get("owner_user_id") if isinstance(note, dict) else getattr(note, "owner_user_id", None)
         if _uid(owner) == user_id:
             add("note", _id_of(note))
-    settings = getattr(inner, "settings", None)
     audio_mode = settings.get("audio_mode") if isinstance(settings, dict) else getattr(settings, "audio_mode", None)
     if audio_mode == "local":
         for entry in audio_queue:

@@ -7,7 +7,7 @@ from uuid import UUID
 
 class Settings(BaseModel):
     show_action_to_everyone: bool = False
-    merge_scenes_for_players: bool = True
+    merge_scenes_for_players: bool = False
     audio_mode: Literal["local", "observer"] = "local"
     hide_audio_name: bool = True
     allow_character_swap: bool = False

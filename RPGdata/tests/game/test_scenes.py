@@ -201,3 +201,20 @@ async def test_merged_subscenes_are_seen_by_the_whole_family(table):
     await table.m.act("set_merge_subscenes", scene_id=forest, value=False)
     await table.settle()
     assert table.a.one("scene", cave) is None, "галочку сняли — пещера снова не видна"
+
+
+async def test_merge_all_scenes_setting_shows_other_scenes_public_part(table):
+    """Общая настройка: игрок видит открытую часть всех сцен, но не их тайное."""
+    village, forest = await _two_scenes(table)
+    assert table.a.one("scene", forest) is None, "по умолчанию чужая сцена не видна"
+
+    await table.m.act("set_settings", settings={**table.m.init["settings"], "merge_scenes_for_players": True})
+    await table.settle()
+    goblin, wolf = table.npc("Гоблин"), table.npc("Волк")
+    assert goblin in table.a.scene(forest)["public"]["npc_ids"], "открытый гоблин леса виден из деревни"
+    assert table.a.one("npc", goblin) is not None
+    assert table.a.one("npc", wolf) is None, "волк в засаде остаётся тайной"
+
+    await table.m.act("set_settings", settings={**table.m.init["settings"], "merge_scenes_for_players": False})
+    await table.settle()
+    assert table.a.one("scene", forest) is None, "настройку сняли — лес снова не виден"
