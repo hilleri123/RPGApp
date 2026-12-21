@@ -7,7 +7,7 @@ logs=$(mktemp -d)
 run() { # run <имя> <номер части> <аргументы pytest…>
   local name=$1 part=$2; shift 2
   docker compose -f compose.dev.yml exec -T -e GAME_TESTS_PART="$part" app \
-    python -m pytest -q -p no:warnings -p no:cacheprovider --show-capture=no --tb=short "$@" >"$logs/$name" 2>&1 </dev/null
+    nice -n 10 python -m pytest -q -p no:warnings -p no:cacheprovider --show-capture=no --tb=short "$@" >"$logs/$name" 2>&1 </dev/null
   local code=$?
   echo "== $name: $(tail -n 1 "$logs/$name")"
   [ $code -eq 0 ] || { grep -vE '^[.sF]+ +\[' "$logs/$name" | tail -n 60; return 1; }

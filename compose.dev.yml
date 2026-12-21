@@ -6,6 +6,8 @@ services:
       context: ./RPGdata
       target: dev
     restart: unless-stopped
+    # Тесты идут внутри этого контейнера: половина ядер, чтобы рабочий стол не вставал.
+    cpus: 4
     environment:
       BASE_URL: http://localhost:6602/api
       PG_ENDPOINT: postgresql://db:5432
@@ -105,8 +107,12 @@ services:
       context: ./RPGWebMainClient
       target: dev
     restart: unless-stopped
+    # next dev за день разрастается до 6–7 ГБ и забирает всю память машины.
+    cpus: 3
+    mem_limit: 5g
     working_dir: /app
     environment:
+      NODE_OPTIONS: --max-old-space-size=4096
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
       # Кнопка «Комментарий» поверх всего — только на дев-стенде.
       NEXT_PUBLIC_DEV_FEEDBACK: "1"

@@ -139,7 +139,11 @@ build_images() {
   grep -o '\${[A-Z_]*:?' "$WORK/compose.prod.yml" | sort -u | sed 's/^\${\(.*\):?$/\1=build/' > "$WORK/.env"
 
   log "Building $(git log -1 --oneline "$REVISION")"
-  docker compose --project-directory "$WORK" -f "$WORK/compose.prod.yml" build
+  # По одному образу: все сразу (Next, Go, Python) съедают память машины целиком.
+  local service
+  for service in $(docker compose --project-directory "$WORK" -f "$WORK/compose.prod.yml" config --services); do
+    docker compose --project-directory "$WORK" -f "$WORK/compose.prod.yml" build "$service"
+  done
   mapfile -t IMAGES < <(docker compose --project-directory "$WORK" -f "$WORK/compose.prod.yml" config --images | grep '^rpgzona/' | sort -u)
 }
 
