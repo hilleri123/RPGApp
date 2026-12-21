@@ -60,6 +60,25 @@ func TestRollIsAskedFromCore(t *testing.T) {
 	}
 }
 
+func TestFreeRollTakesASumOfDice(t *testing.T) {
+	const key = "common.free_dice_roll"
+	_, start := ask(t, book(), request("start", key, nil, nil))
+	_, empty := ask(t, book(), request("submit", key, start.Workflow, map[string]any{"expression": ""}))
+	if empty.OK || len(empty.Issues) == 0 {
+		t.Fatal("без кубов бросать нечего")
+	}
+	_, declared := ask(t, book(), request("submit", key, start.Workflow, map[string]any{"expression": "2d6 + d8"}))
+	throw := request("submit", key, declared.Workflow, map[string]any{"roll_seed": "рисунок"})
+	_, asked := ask(t, book(), throw)
+	if len(asked.Need) != 1 || asked.Need[0].Expression != "2d6+1d8" {
+		t.Fatalf("сумма кубов: %+v", asked.Need)
+	}
+	_, many := ask(t, book(), request("submit", key, start.Workflow, map[string]any{"expression": "60d6+50d8"}))
+	if many.OK {
+		t.Fatal("больше 100 кубов разом")
+	}
+}
+
 func TestFinishedTurnIsNotRepeated(t *testing.T) {
 	_, start := ask(t, book(), request("start", "grant_xp", nil, nil))
 	give := map[string]any{"character_ids": []string{"bran", "bran"}, "amount": 1}

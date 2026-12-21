@@ -22,7 +22,8 @@ func book() *rules.Book {
 // Ответы прежних правил на Python сняты до удаления их кода. Новые обязаны ответить так же.
 //
 // Намеренные отличия: английские отказы переведены, а бросок больше не попадает в журнал дважды
-// (в прежнем ответе он лежал и в logEvents, и в broadcasts).
+// (в прежнем ответе он лежал и в logEvents, и в broadcasts). Свободный бросок начинается
+// без кубов (раньше подставлял 1d6) и принимает их сумму, поэтому и отказ о формате другой.
 func TestSameAsBefore(t *testing.T) {
 	raw, err := os.ReadFile("testdata/old_small.json")
 	if err != nil {
@@ -67,10 +68,22 @@ func TestSameAsBefore(t *testing.T) {
 				if len(got.Operations) > 0 || len(got.LogEvents) > 0 {
 					t.Fatal("отклонённый шаг что-то меняет")
 				}
-				if was := old.Issues[0].Message; !strings.ContainsAny(was, "abcdefghijklmnopqrstuvwxyz") || strings.Contains(was, "NdM") {
+				was := old.Issues[0].Message
+				if c.Request.ActionKey == "common.free_dice_roll" && strings.Contains(was, "NdM") {
+					if !strings.Contains(got.Issues[0].Message, "2d6+1d8") {
+						t.Fatalf("отказ о формате должен показать сумму кубов: %q", got.Issues[0].Message)
+					}
+				} else if !strings.ContainsAny(was, "abcdefghijklmnopqrstuvwxyz") || strings.Contains(was, "NdM") {
 					same(t, "отказ", got.Issues[0].Message, was)
 				}
 				return
+			}
+			if c.Request.ActionKey == "common.free_dice_roll" && c.Request.Kind == "start" {
+				context := old.Workflow["context"].(map[string]any)
+				if context["expression"] != "1d6" {
+					t.Fatalf("прежде бросок начинался с 1d6: %v", context["expression"])
+				}
+				context["expression"] = "" // теперь без кубов
 			}
 			same(t, "ход", got.Workflow, old.Workflow)
 			same(t, "кому виден", got.ParticipantIDs, old.ParticipantIDs)

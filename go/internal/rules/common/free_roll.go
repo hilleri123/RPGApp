@@ -53,7 +53,8 @@ func (FreeRoll) Visible(t *rules.Turn) []string {
 }
 
 func (FreeRoll) Start(t *rules.Turn) error {
-	t.Begin(freeDeclare, freeContext{SceneID: t.Scene.ID, Actor: t.Actor, Expression: "1d6"})
+	// Кубы не подставляем: игрок набирает их кнопками или пишет сам.
+	t.Begin(freeDeclare, freeContext{SceneID: t.Scene.ID, Actor: t.Actor})
 	return nil
 }
 
@@ -66,7 +67,7 @@ func (FreeRoll) Patch(t *rules.Turn) error {
 		return err
 	}
 	c.read(t.Input)
-	if t.Input["expression"] != nil {
+	if t.Input["expression"] != nil && c.Expression != "" {
 		if err := checkDice(c.Expression); err != nil {
 			return err
 		}
@@ -159,27 +160,54 @@ func (c *freeContext) read(input map[string]any) {
 	if text, ok := input["declaration"].(string); ok {
 		c.Declaration = text
 	}
-	if text := rules.Text(input["expression"]); text != "" {
-		c.Expression = text
-	} else if input["expression"] != nil {
-		c.Expression = "1d6"
+	if input["expression"] != nil {
+		c.Expression = normalDice(rules.Text(input["expression"]))
 	}
 }
 
-var diceForm = regexp.MustCompile(`(?i)^\s*(\d+)\s*d\s*(\d+)\s*$`)
+var (
+	diceTerm = regexp.MustCompile(`(?i)^(\d*)d(\d+)$`)
+	maxDice  = 100
+)
 
+// normalDice — «2d6 + d8» → «2d6+1d8»: пробелы убраны, у куба без числа — один.
+func normalDice(expression string) string {
+	text := strings.Join(strings.Fields(expression), "")
+	if text == "" {
+		return ""
+	}
+	parts := strings.Split(text, "+")
+	for i, part := range parts {
+		if found := diceTerm.FindStringSubmatch(part); found != nil && found[1] == "" {
+			parts[i] = "1" + part
+		}
+	}
+	return strings.Join(parts, "+")
+}
+
+// checkDice: сумма групп NdM, например 1d6, 3d8 или 2d6+1d8.
 func checkDice(expression string) error {
-	found := diceForm.FindStringSubmatch(expression)
-	if found == nil {
-		return rules.Refuse("expression", "Неверный формат: используйте NdM (например 1d6, 3d8)")
+	if strings.TrimSpace(expression) == "" {
+		return rules.Refuse("expression", "Добавьте хотя бы один куб")
 	}
-	count, errCount := strconv.Atoi(found[1])
-	sides, errSides := strconv.Atoi(found[2])
-	if errCount != nil || count < 1 || count > 100 {
-		return rules.Refuse("expression", "Число кубов должно быть от 1 до 100")
+	total := 0
+	for _, part := range strings.Split(normalDice(expression), "+") {
+		found := diceTerm.FindStringSubmatch(part)
+		if found == nil {
+			return rules.Refuse("expression", "Неверный формат: используйте NdM или их сумму (например 1d6, 3d8, 2d6+1d8)")
+		}
+		count, errCount := strconv.Atoi(found[1])
+		sides, errSides := strconv.Atoi(found[2])
+		if errCount != nil || count < 1 || count > maxDice {
+			return rules.Refuse("expression", "Число кубов должно быть от 1 до 100")
+		}
+		if errSides != nil || sides < 2 || sides > 1000 {
+			return rules.Refuse("expression", "Число граней должно быть от 2 до 1000")
+		}
+		total += count
 	}
-	if errSides != nil || sides < 2 || sides > 1000 {
-		return rules.Refuse("expression", "Число граней должно быть от 2 до 1000")
+	if total > maxDice {
+		return rules.Refuse("expression", "Всего кубов должно быть не больше 100")
 	}
 	return nil
 }

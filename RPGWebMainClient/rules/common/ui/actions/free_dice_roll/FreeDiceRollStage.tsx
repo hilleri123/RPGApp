@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { DiceInterpreter } from '../../DiceRollDisplay';
 import { DiceRollDisplay } from '../../DiceRollDisplay';
 import { RollStageShell } from '@/app/components/roll/RollStageShell';
@@ -10,10 +10,52 @@ const DECLARE_KEY = 'common.free_dice_roll.declare';
 const ROLL_KEY = 'common.free_dice_roll.roll';
 const RESULT_KEY = 'common.free_dice_roll.result';
 
-const DICE_RE = /^\s*(\d+)\s*d\s*(\d+)\s*$/i;
+const TERM_RE = /^(\d*)d(\d+)$/i;
+const DIE_BUTTONS = [4, 6, 8, 10, 12, 20, 100];
+const MAX_DICE = 100;
+
+type DiceGroup = { count: number; sides: number };
+type ParsedDice = { groups: DiceGroup[]; error: string | null };
+
+/** Та же проверка, что у правил: сумма групп NdM, всего не больше 100 кубов. */
+function parseDice(expr: string): ParsedDice {
+  const text = (expr || '').replace(/\s+/g, '');
+  if (!text) return { groups: [], error: 'Добавьте хотя бы один куб' };
+  const groups: DiceGroup[] = [];
+  for (const part of text.split('+')) {
+    const m = TERM_RE.exec(part);
+    if (!m) return { groups, error: `Не понял «${part || '+'}»: нужно NdM или их сумма, например 2d6+1d8` };
+    const count = m[1] === '' ? 1 : Number(m[1]);
+    const sides = Number(m[2]);
+    if (count < 1 || count > MAX_DICE) return { groups, error: 'Число кубов должно быть от 1 до 100' };
+    if (sides < 2 || sides > 1000) return { groups, error: 'Число граней должно быть от 2 до 1000' };
+    groups.push({ count, sides });
+  }
+  if (groups.reduce((n, g) => n + g.count, 0) > MAX_DICE) return { groups, error: 'Всего кубов должно быть не больше 100' };
+  return { groups, error: null };
+}
 
 function isValidExpression(expr: string): boolean {
-  return DICE_RE.test((expr || '').trim());
+  return parseDice(expr).error === null;
+}
+
+/** Одинаковые кубы складываются в одну группу: 1d6+1d6 → 2d6. Порядок — как добавляли. */
+function formatGroups(groups: DiceGroup[]): string {
+  const merged: DiceGroup[] = [];
+  for (const g of groups) {
+    const same = merged.find((x) => x.sides === g.sides);
+    if (same) same.count += g.count;
+    else merged.push({ ...g });
+  }
+  return merged.filter((g) => g.count > 0).map((g) => `${g.count}d${g.sides}`).join('+');
+}
+
+function withDie(expr: string, sides: number, delta: number): string {
+  const { groups, error } = parseDice(expr);
+  if (error && groups.length === 0 && expr.trim()) {
+    return delta > 0 ? `${expr.trim()}+1d${sides}` : expr;
+  }
+  return formatGroups([...groups, { count: delta, sides }]);
 }
 
 const genericInterpreter: DiceInterpreter = ({ dice }) => ({
@@ -92,7 +134,9 @@ function FreeDiceDeclareStage({
   readOnly?: boolean;
 }) {
   const declaration = String(value?.declaration ?? ctx.declaration ?? '');
-  const expression = String(value?.expression ?? ctx.expression ?? '1d6');
+  const expression = String(value?.expression ?? ctx.expression ?? '');
+  const parsed = parseDice(expression);
+  const totalDice = parsed.groups.reduce((n, g) => n + g.count, 0);
 
   useEffect(() => {
     onPatch?.({ declaration, expression });
@@ -103,15 +147,22 @@ function FreeDiceDeclareStage({
     setSubmitEnabled(isValidExpression(expression));
   }, [expression, setSubmitEnabled]);
 
+  // Клики быстрее перерисовки не должны терять кубы: строка берётся из последней правки.
+  const latest = useRef({ declaration, expression });
+  latest.current = { declaration, expression };
   const sync = (patch: Record<string, unknown>) => {
-    onPatch?.(patch);
+    latest.current = { ...latest.current, ...patch } as typeof latest.current;
+    onPatch?.(latest.current);
   };
+  const addDie = (sides: number, delta: number) =>
+    sync({ expression: withDie(latest.current.expression, sides, delta) });
 
   return (
     <div className="rounded border border-zinc-700 p-4 space-y-4">
       <div className="font-medium text-gray-100">Свободный бросок</div>
       <p className="text-xs text-gray-400">
-        Опишите заявку и укажите кубы в формате NdM (например 1d6, 2d6, 4d8). На следующем шаге нарисуйте seed и бросьте.
+        Опишите заявку и наберите кубы кнопками — одинаковые складываются. Строку можно править руками:
+        NdM или их сумма, например 2d6+1d8. На следующем шаге нарисуйте seed и бросьте.
       </p>
       <label className="flex flex-col gap-1 text-xs text-gray-400">
         <span>Описание заявки</span>
@@ -120,22 +171,83 @@ function FreeDiceDeclareStage({
           value={declaration}
           disabled={readOnly}
           placeholder="Что вы делаете и зачем бросаете кубы…"
-          onChange={(e) => sync({ declaration: e.target.value, expression })}
+          onChange={(e) => sync({ declaration: e.target.value })}
         />
       </label>
-      <label className="flex flex-col gap-1 text-xs text-gray-400 max-w-xs">
+      <div className="flex flex-col gap-1.5 text-xs text-gray-400">
         <span>Кубы</span>
+        <div className="flex flex-wrap gap-1.5">
+          {DIE_BUTTONS.map((sides) => (
+            <button
+              key={sides}
+              type="button"
+              disabled={readOnly}
+              title={`Добавить d${sides}`}
+              onClick={() => addDie(sides, 1)}
+              className="rounded border border-zinc-600 bg-zinc-900 px-2.5 py-1 font-mono text-sm text-gray-100 hover:border-violet-400 hover:text-violet-100 disabled:opacity-40"
+            >
+              d{sides}
+            </button>
+          ))}
+          {expression.trim() ? (
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={() => sync({ expression: '', declaration })}
+              className="rounded px-2 py-1 text-xs text-gray-500 hover:text-gray-200 disabled:opacity-40"
+            >
+              Сбросить
+            </button>
+          ) : null}
+        </div>
+        {parsed.error === null && parsed.groups.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {formatGroups(parsed.groups).split('+').map((term) => {
+              const sides = Number(term.split(/d/i)[1]);
+              return (
+                <span key={term} className="inline-flex items-center gap-1 rounded-full border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 font-mono text-violet-100">
+                  {term}
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    title={`Убрать один d${sides}`}
+                    onClick={() => addDie(sides, -1)}
+                    className="text-violet-300/70 hover:text-white"
+                  >
+                    −
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        ) : null}
         <input
-          className="rounded border border-zinc-700 bg-zinc-950/60 text-sm font-mono text-gray-100 px-2 py-1.5"
+          className={`max-w-xs rounded border bg-zinc-950/60 text-sm font-mono text-gray-100 px-2 py-1.5 ${
+            expression.trim() && parsed.error ? 'border-amber-500/70' : 'border-zinc-700'
+          }`}
           value={expression}
           disabled={readOnly}
-          placeholder="1d6"
-          onChange={(e) => sync({ expression: e.target.value, declaration })}
+          placeholder="нажмите куб или впишите, например 2d6+1d8"
+          onChange={(e) => sync({ expression: e.target.value })}
+          onBlur={() => {
+            // Приводим к виду «2d6+1d8», если строка верная.
+            if (!parsed.error && parsed.groups.length) {
+              const tidy = formatGroups(parsed.groups);
+              if (tidy !== expression) sync({ expression: tidy, declaration });
+            }
+          }}
         />
-        {!isValidExpression(expression) && expression.trim() ? (
-          <span className="text-amber-400/90">Формат: число d число, например 2d6</span>
-        ) : null}
-      </label>
+        {parsed.error === null ? (
+          <span className="text-emerald-300/80">
+            {totalDice} {totalDice === 1 ? 'куб' : totalDice < 5 ? 'куба' : 'кубов'} · сумма от {totalDice} до{' '}
+            {parsed.groups.reduce((n, g) => n + g.count * g.sides, 0)}
+          </span>
+        ) : expression.trim() ? (
+          <span className="text-amber-400/90">{parsed.error}</span>
+        ) : (
+          <span className="text-gray-500">Кубы ещё не выбраны</span>
+        )}
+      </div>
     </div>
   );
 }
