@@ -4,7 +4,6 @@ import { Users } from "lucide-react";
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { motion } from 'framer-motion';
 import { useLobbyWebSocket } from '@/app/services/hooks/useLobbyWebSocket';
 
 
@@ -31,9 +30,9 @@ export const Players: React.FC<PlayersCardProps> = ({
   const list = (
     <div className={variant === 'embedded' ? 'space-y-2' : 'space-y-3'}>
       {players?.map((player) => (
-        <motion.div key={player.id} whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }}>
+        <div key={player.id} className="transition-[filter] hover:brightness-110">
           <PlayerCard lobbyId={lobbyId} player={player} compact={variant === 'embedded'} />
-        </motion.div>
+        </div>
       ))}
       {players.length === 0 ? (
         <p className="text-sm text-gray-500 text-center py-8">Пока никого нет</p>
@@ -77,12 +76,12 @@ export const Players: React.FC<PlayersCardProps> = ({
       <ScrollArea className="h-96">
         <div className="space-y-3">
           {players?.map((player) => (
-            <motion.div key={player.id} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+            <div key={player.id} className="transition-[filter] hover:brightness-110">
               <PlayerCard
                 lobbyId={lobbyId}
                 player={player}
               />
-            </motion.div>
+            </div>
           ))}
         </div>
       </ScrollArea>
