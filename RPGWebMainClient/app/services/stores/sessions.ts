@@ -382,7 +382,15 @@ function hydrateAction(action: any, session: any): any {
     scene: {
       // Действие видят игроки: приватная часть сцены мастера в него не попадает,
       // иначе формы правил предлагают скрытых НПС и раскрывают их игрокам.
-      scene: { ...scene, private: EMPTY_SCENE_SIDE },
+      // Плоские списки — как SceneContext у сервиса правил: экраны ходов берут NPC
+      // и предметы из scene.npcs / scene.items, а не из public.
+      scene: {
+        ...scene,
+        private: EMPTY_SCENE_SIDE,
+        npcs: scene.public?.npcs ?? scene.npcs ?? [],
+        items: scene.public?.items ?? scene.items ?? [],
+        obstacles: scene.public?.obstacles ?? scene.obstacles ?? [],
+      },
       players: action?.scene?.players ?? players,
       links: action?.scene?.links ?? characterLinks(players),
     },
