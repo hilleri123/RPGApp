@@ -155,3 +155,17 @@ async def test_player_who_is_also_a_master_cannot_export_the_game(table):
         assert done.status_code == 403, f"{kind}: {done.status_code}"
         own = await table.gm.http.get(f"/scenarios/{table.launched_id}/export/{kind}")
         assert own.status_code == 200, own.text[:300]
+
+
+async def test_lobby_member_reads_card_schema_but_not_the_scenario(table):
+    """Схема карточки — поля правил; игроку лобби она нужна до игры. Сам сценарий — нет."""
+    stranger = await Person(table.server, f"Чужой {uuid.uuid4().hex[:6]}").sign_up()
+    table.people.append(stranger)
+    prep = table.prep.id
+
+    member = await table.p1.http.get(f"/scenarios/{prep}/character/schema")
+    assert member.status_code == 200, member.text
+    assert (await table.p1.http.get(f"/scenarios/{prep}")).status_code == 403, "сценарий игроку закрыт"
+
+    outsider = await stranger.http.get(f"/scenarios/{prep}/character/schema")
+    assert outsider.status_code == 403, outsider.text

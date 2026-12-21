@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +13,7 @@ from app import models
 from app.auth import get_current_user
 from app.auth.permissions import PERM_READ
 from app.infrastructure.database import get_async_session as get_db
+from app.managers import lobby_manager
 from app.rules.resolver import checked_rule, rule_of
 from app.routes._helpers import require_scenario_by_id
 from app.services.name_generators import enrich_editor_schema_with_name_packs
@@ -60,7 +61,13 @@ async def editor_schema_for_scenario(
     db: AsyncSession = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    await require_scenario_by_id(db, current_user, scenario_id, PERM_READ)
+    try:
+        await require_scenario_by_id(db, current_user, scenario_id, PERM_READ)
+    except HTTPException as denied:
+        # Схема — только поля правил, без содержимого сценария. Игроку в лобби
+        # она нужна, чтобы показать карточки персонажей ещё до игры.
+        if denied.status_code != 403 or not await lobby_manager.user_lobby_has_scenario(current_user.id, scenario_id):
+            raise
     schema = await rule_card(await rule_of(db, scenario_id=scenario_id), "schema", entity)
     schema = await enrich_editor_schema_with_name_packs(db, schema, scenario_id=scenario_id)
     return _schema_response(schema, request)

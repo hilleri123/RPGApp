@@ -1032,6 +1032,21 @@ class LobbyManager:
             return True
         return any(p.user and p.user.id == user_id for p in (lobby.players or []))
 
+    async def user_lobby_has_scenario(self, user_id: uuid.UUID, scenario_id: uuid.UUID) -> bool:
+        """Сценарий выбран в лобби, где человек мастер, приглашён или уже внутри."""
+        async for key in redis_client.scan_iter(f'{LOBBY_KEY_PREFIX}:*'):
+            data = await redis_client.json().get(key)
+            if not data:
+                continue
+            try:
+                lobby = scheme.Lobby(**data)
+            except Exception:
+                continue
+            chosen = {lobby.launched_scenario_id, lobby.scenario.id if lobby.scenario else None}
+            if scenario_id in chosen and self.lobby_visible_to(lobby.model_copy(update={"is_open": False}), user_id):
+                return True
+        return False
+
     async def list_lobbies(self, viewer_id: Optional[uuid.UUID] = None) -> List[scheme.LobbyPreview]:
         lobbies = []
         async for key in redis_client.scan_iter(f'{LOBBY_KEY_PREFIX}:*'):
