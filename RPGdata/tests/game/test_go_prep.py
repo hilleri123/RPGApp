@@ -2753,3 +2753,169 @@ async def test_master_application_edit_answers_like_python(server):
         await twin.close()
         for p in (gm, player):
             await p.close()
+
+
+async def gm_post_character(gm: stand.Person, scenario: str, title: str) -> str:
+    """Персонаж прямо в запущенной копии: у него ещё нет заявки."""
+    made = await gm.post(f"/scenarios/{scenario}/characters", form={"name": title, "data": world.HERO, "force": True})
+    return made["character"]["id"]
+
+
+async def test_launched_scenarios_answer_like_python(server):
+    table = await world.Table(server).gather()
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    twin, stranger, guest = Twin(table.gm), Twin(other), Twin(table.p1)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+
+    async def status_only(client: Twin, method: str, path: str, what: str, **kwargs: Any) -> None:
+        """Python падает на неизвестной или закрытой копии — сверяем только код."""
+        go, py = await client.both(method, path, **kwargs)
+        assert go.status_code == py.status_code == 500, f"{what}: {go.status_code} {py.status_code}"
+
+    try:
+        await table.start()
+        lid = table.launched_id
+        launch = {"prep_scenario_id": table.prep.id, "name": "Запас"}
+        spare = (await table.gm.post("/launched-scenarios/launch", launch))["launched_scenario"]["id"]
+        shut = (await table.gm.post("/launched-scenarios/launch", launch | {"name": "Закрытый"}))["launched_scenario"]["id"]
+        await table.gm.post(f"/launched-scenarios/{shut}/close")
+
+        # Брошенная игра на запасной копии: Redis её не держит, список её закрывает.
+        stale = uuid.uuid4()
+        await conn.execute("""INSERT INTO game_session (id, name, master_id, created_at, is_active, status, launched_scenario_id)
+                              VALUES ($1, 'Брошенная', $2, now(), true, 'active', $3)""",
+                           stale, uuid.UUID(table.gm.id), uuid.UUID(spare))
+        # Чужой вёл игру на запасной копии — она есть и в его списке.
+        await conn.execute("""INSERT INTO game_session (id, name, master_id, created_at, is_active, status, launched_scenario_id)
+                              VALUES ($1, 'Чужая', $2, now(), false, 'finished_ok', $3)""",
+                           uuid.uuid4(), uuid.UUID(other.id), uuid.UUID(spare))
+        for what, client in {"мастер": twin, "чужой": stranger, "игрок": guest}.items():
+            # Время создания копия берёт у заготовки: у копий одной заготовки оно равно, порядок — ничья.
+            go, py = await client.both("GET", "/launched-scenarios")
+            alike(go, py, f"список: {what}")
+        go = {x["id"]: x for x in (await twin.person.http.get("/launched-scenarios")).json()}
+        assert set(go) == {spare, lid}, go
+        assert go[lid]["active_approach_session_id"] == table.session_id
+        assert go[spare]["active_approach_session_id"] is None
+        assert tuple(await conn.fetchrow("SELECT is_active, status::text, finished_at IS NOT NULL FROM game_session WHERE id = $1",
+                                         stale)) == (False, "finished_forced", True)
+
+        for what, (client, path) in {"своя": (twin, lid), "чужая": (stranger, spare), "игрок": (guest, lid),
+                                     "не id": (twin, "abc")}.items():
+            for tail in ("", "/parties", "/players"):
+                go, py = await client.both("GET", f"/launched-scenarios/{path}{tail}")
+                same(go, py, f"{what}{tail}")
+        for path in (shut, str(uuid.uuid4())):
+            for tail in ("", "/parties", "/players"):
+                await status_only(twin, "GET", f"/launched-scenarios/{path}{tail}", f"нет {tail}")
+
+        # Партии: новая на обе стороны, кривые тела, чужой.
+        body = {"name": "Вторая", "filter_tags": ["лес"], "sort_order": "2"}
+        go, py = await twin.both("POST", f"/launched-scenarios/{lid}/parties", json=body)
+        same(go, py, "партия", fresh=True)
+        assert go.json()["filter_tags"] == ["лес"] and go.json()["sort_order"] == 2
+        go, py = await twin.both("POST", f"/launched-scenarios/{lid}/parties", json={"name": "Третья"})
+        same(go, py, "партия по умолчанию", fresh=True)
+        for what, (path, sent) in {
+            "без имени": (lid, {}), "не строка": (lid, {"name": 3}), "теги null": (lid, {"name": "x", "filter_tags": None}),
+            "кривой порядок": (lid, {"name": "x", "sort_order": "x"}), "не объект": (lid, [1]),
+            "не id": ("abc", {"filter_tags": [1]}), "не id и не объект": ("abc", "x"),
+        }.items():
+            go, py = await twin.both("POST", f"/launched-scenarios/{path}/parties", json=sent)
+            same(go, py, f"партия: {what}")
+        go, py = await stranger.both("POST", f"/launched-scenarios/{lid}/parties", json={"name": "x"})
+        same(go, py, "партия: чужой")
+        await status_only(twin, "POST", f"/launched-scenarios/{shut}/parties", "партия: закрыт", json={"name": "x"})
+        go, py = await twin.both("GET", f"/launched-scenarios/{lid}/parties")
+        alike(go, py, "партии")
+        assert len(go.json()) == 5, go.json()
+
+        for what, (client, path) in {"идёт подход": (twin, lid), "чужой": (stranger, spare), "нет": (twin, str(uuid.uuid4())),
+                                     "заготовка": (twin, table.prep.id), "не id": (twin, "abc")}.items():
+            go, py = await client.both("POST", f"/launched-scenarios/{path}/close")
+            same(go, py, f"закрыть: {what}")
+
+        # Игроки после игры: цвет и персонаж из подхода, закреплённый выбор, игрок без игры.
+        await table.finish()
+        bran, iskra = table.prep.heroes["Бран"], table.prep.heroes["Искра"]
+        heroes = {r["name"]: str(r["id"]) for r in await conn.fetch(
+            "SELECT pc.id, pc.name FROM player_character pc JOIN character_scenario cs ON cs.character_id = pc.id "
+            "WHERE cs.scenario_id = $1", uuid.UUID(lid))}
+        assert set(heroes) >= {"Бран", "Искра"} and bran and iskra
+        await conn.execute("""INSERT INTO launched_scenario_player (id, launched_scenario_id, user_id, character_id, color)
+                              VALUES ($1, $2, $3, $4, '#ff0000'), ($5, $2, $6, NULL, '#00ff00')
+                              ON CONFLICT (launched_scenario_id, user_id)
+                              DO UPDATE SET character_id = EXCLUDED.character_id, color = EXCLUDED.color""",
+                           uuid.uuid4(), uuid.UUID(lid), uuid.UUID(table.p2.id), heroes["Бран"],
+                           uuid.uuid4(), uuid.UUID(other.id))
+        for what, client in {"мастер": twin, "игрок после игры": guest, "чужой": stranger}.items():
+            go, py = await client.both("GET", f"/launched-scenarios/{lid}/players")
+            same(go, py, f"игроки: {what}")
+        players = (await twin.person.http.get(f"/launched-scenarios/{lid}/players")).json()["players"]
+        assert {p["user_id"]: p["color"] for p in players}[table.p2.id] == "#ff0000", players
+        assert len(players) == 3, players
+
+        # Назначение игрока повторяется без изменений: первая сторона делает, вторая видит готовое.
+        # Если первая ошиблась, вторая исправит — и снимки базы разойдутся.
+        added = await gm_post_character(table.gm, lid, "Новичок")
+
+        async def state() -> Any:
+            pcs = [tuple(r) for r in await conn.fetch(
+                "SELECT pc.id, pc.bound_user_id FROM player_character pc JOIN character_scenario cs ON cs.character_id = pc.id "
+                "WHERE cs.scenario_id = $1 ORDER BY pc.id", uuid.UUID(lid))]
+            prefs = [tuple(r) for r in await conn.fetch(
+                "SELECT user_id, character_id, color FROM launched_scenario_player WHERE launched_scenario_id = $1 ORDER BY user_id",
+                uuid.UUID(lid))]
+            apps = [dict(r) for r in await conn.fetch(
+                """SELECT id, user_id, rule_id_str, name, short_desc, story, tags::jsonb::text AS tags, data::jsonb::text AS data,
+                          icon_url, img_url, status::text AS status, source_kind, is_result_snapshot, updated_at
+                   FROM character_application WHERE player_character_id = ANY($1::uuid[]) ORDER BY id""",
+                [pc for pc, _ in pcs])]
+            return pcs, prefs, apps
+
+        steps = [
+            ("go", "игрок на другого", table.p1.id, {"character_id": heroes["Искра"], "color": "#123456"}),
+            ("py", "без персонажа", table.p2.id, {"character_id": None}),
+            ("go", "чужой на занятого", other.id, {"character_id": heroes["Бран"], "color": ""}),
+            ("go", "новый персонаж без заявки", table.p2.id, {"character_id": added, "color": "#00ffff"}),
+            ("py", "снова тот же", table.p2.id, {"character_id": added}),
+        ]
+        for first, what, user, sent in steps:
+            path = f"/launched-scenarios/{lid}/players/{user}"
+            one = await (twin.person.http.put(path, json=sent) if first == "go" else twin.py.put(path, json=sent))
+            after_one = await state()
+            two = await (twin.py.put(path, json=sent) if first == "go" else twin.person.http.put(path, json=sent))
+            after_two = await state()
+            same(one, two, f"назначение: {what}")
+            assert one.status_code == 200, one.text
+            assert after_one == after_two, f"назначение: {what}:\n{differ(after_one, after_two)}"
+        made = next(a for a in after_two[2] if a["name"] == "Новичок")
+        assert (made["user_id"], made["status"], made["source_kind"], made["is_result_snapshot"]) == \
+            (uuid.UUID(table.p2.id), "approved", "session_result", True), made
+
+        for what, (client, launched, user, sent) in {
+            "чужой персонаж": (twin, lid, table.p1.id, {"character_id": str(uuid.uuid4())}),
+            "нет человека": (twin, lid, str(uuid.uuid4()), {"character_id": None}),
+            "кривое тело": (twin, lid, table.p1.id, {"character_id": "x", "color": 5}),
+            "не объект": (twin, lid, table.p1.id, [1]),
+            "кривые id": (twin, "abc", "def", {"character_id": "x"}),
+            "чужой мастер": (stranger, lid, table.p1.id, {}),
+            "игрок": (guest, lid, table.p1.id, {}),
+        }.items():
+            go, py = await client.both("PUT", f"/launched-scenarios/{launched}/players/{user}", json=sent)
+            same(go, py, f"назначение: {what}")
+        await status_only(twin, "PUT", f"/launched-scenarios/{shut}/players/{table.p1.id}", "назначение: закрыт", json={})
+
+        go, py = await twin.both("POST", f"/launched-scenarios/{spare}/close")
+        same(go, py, "закрыть")
+        assert await conn.fetchval("SELECT lifecycle_status FROM scenario WHERE id = ANY($1::uuid[]) GROUP BY 1",
+                                   [uuid.UUID(spare), uuid.UUID(shut)]) == "closed"
+        go, py = await twin.both("GET", "/launched-scenarios")
+        same(go, py, "список после закрытия")
+        assert [x["id"] for x in go.json()] == [lid]
+    finally:
+        await conn.close()
+        for t in (twin, stranger, guest):
+            await t.close()
+        await other.close()
+        await table.close()

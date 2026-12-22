@@ -253,13 +253,26 @@ func (b *Body) Strs(name string) []string {
 	if !ok || isNull(raw) {
 		return nil
 	}
-	var out []string
-	if json.Unmarshal(raw, &out) != nil {
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil {
 		b.bad(name, "list_type", "Input should be a valid list")
 		return nil
 	}
-	if out == nil {
-		out = []string{}
+	// Не строка в списке — ошибка с номером элемента, как у pydantic.
+	out, ok := make([]string, 0, len(items)), true
+	for i, item := range items {
+		var s string
+		if json.Unmarshal(item, &s) != nil {
+			root := b.top()
+			root.problems = append(root.problems, problem{Type: "string_type",
+				Loc: append(slices.Clone(b.path()), name, i), Msg: "Input should be a valid string"})
+			ok = false
+			continue
+		}
+		out = append(out, s)
+	}
+	if !ok {
+		return nil
 	}
 	return out
 }
