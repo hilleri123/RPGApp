@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Map as MapIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,7 +8,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import type { Location } from '@/app/services/types2';
 import type { MapOverlay, SceneCanvasBoard } from '@/app/services/types/session';
 import MapViewerPure from '@/app/components/session/common/MapViewerPure';
-import { SceneCanvasView, locationWithMasks, type TokenLook } from './SceneCanvasView';
+import { locationWithMasks } from './SceneCanvasView';
+import { DEFAULT_MAP_HEIGHT, DEFAULT_MAP_WIDTH } from '@/app/components/common/map/mapCanvasUtils';
 import { cn } from '@/lib/utils';
 
 export type MapGrid = NonNullable<Location['map_grid']>;
@@ -134,44 +135,79 @@ export function CreateCanvasDialog({
   );
 }
 
-export function defaultGrid(location: Location): MapGrid {
-  return location.map_grid ?? {
-    cols: 10,
-    rows: 10,
-    origin_x: 0,
-    origin_y: 0,
-    cell_w: Math.round((location.map_width || 1000) / 10),
-    cell_h: Math.round((location.map_height || 1000) / 10),
-  };
+/** Размер карты в точках: заданный у локации, иначе по самой картинке. */
+export function useMapSize(location: Location | null | undefined): { w: number; h: number } | null {
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  const url = location?.map_url ?? null;
+  useEffect(() => {
+    setNatural(null);
+    if (!url || (location?.map_width && location?.map_height)) return;
+    const img = new Image();
+    img.onload = () => setNatural({ w: img.naturalWidth, h: img.naturalHeight });
+    img.src = url;
+    return () => { img.onload = null; };
+  }, [url, location?.map_width, location?.map_height]);
+  if (location?.map_width && location?.map_height) return { w: location.map_width, h: location.map_height };
+  if (natural) return natural;
+  if (location?.excalidraw_map_json?.elements?.length) return { w: DEFAULT_MAP_WIDTH, h: DEFAULT_MAP_HEIGHT };
+  return null;
 }
 
+export function defaultGrid(location: Location, size?: { w: number; h: number } | null): MapGrid {
+  if (location.map_grid) return location.map_grid;
+  const w = size?.w || location.map_width || DEFAULT_MAP_WIDTH;
+  const h = size?.h || location.map_height || DEFAULT_MAP_HEIGHT;
+  return { cols: 10, rows: Math.max(1, Math.round((10 * h) / w)), origin_x: 0, origin_y: 0, cell_w: Math.round(w / 10), cell_h: Math.round(w / 10) };
+}
+
+/**
+ * Сетка делит саму карту: меняешь колонки — меняется ширина клетки, и наоборот.
+ * Сдвиг уменьшает место под клетки.
+ */
+export function linkGrid(grid: MapGrid, key: keyof MapGrid, value: number, size: { w: number; h: number } | null): MapGrid {
+  const next = { ...grid, [key]: value };
+  if (!size || !Number.isFinite(value) || value <= 0) return next;
+  const spanW = Math.max(1, size.w - next.origin_x);
+  const spanH = Math.max(1, size.h - next.origin_y);
+  if (key === 'cols') next.cell_w = Math.max(1, Math.round(spanW / value));
+  if (key === 'cell_w') next.cols = Math.max(1, Math.floor(spanW / value));
+  if (key === 'rows') next.cell_h = Math.max(1, Math.round(spanH / value));
+  if (key === 'cell_h') next.rows = Math.max(1, Math.floor(spanH / value));
+  if (key === 'origin_x') next.cols = Math.max(1, Math.floor(spanW / next.cell_w));
+  if (key === 'origin_y') next.rows = Math.max(1, Math.floor(spanH / next.cell_h));
+  return next;
+}
+
+/** Окно сетки: только карта и сетка поверх, без токенов. */
 export function GridDialog({
   open,
   onClose,
   location,
-  canvas,
-  overlays,
-  looks,
+  initialOn = true,
+  showToggle = true,
   onApply,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Карта для предпросмотра (на холсте — уже с показанными рисунками). */
   location: Location;
-  canvas: SceneCanvasBoard;
-  overlays: MapOverlay[];
-  looks: Record<string, TokenLook>;
+  initialOn?: boolean;
+  /** На холсте сетку можно включить и выключить; в подготовке она просто сохраняется у карты. */
+  showToggle?: boolean;
   onApply: (grid: MapGrid, on: boolean) => void;
 }) {
-  const [grid, setGrid] = useState<MapGrid>(() => defaultGrid(location));
-  const [on, setOn] = useState(true);
+  const size = useMapSize(location);
+  const [grid, setGrid] = useState<MapGrid>(() => defaultGrid(location, size));
+  const [on, setOn] = useState(initialOn);
   const field = (key: keyof MapGrid, label: string) => (
     <label className="text-xs text-gray-300">
       {label}
       <Input
         className="h-8 mt-1"
         type="number"
+        min={key.startsWith('origin') ? 0 : 1}
         value={grid[key]}
-        onChange={(event) => setGrid({ ...grid, [key]: Number(event.target.value) })}
+        onChange={(event) => setGrid(linkGrid(grid, key, Number(event.target.value), size))}
       />
     </label>
   );
@@ -183,13 +219,18 @@ export function GridDialog({
         </DialogHeader>
         <div className="flex gap-4">
           <div className="flex-1 h-[60vh] min-w-0 overflow-hidden rounded border border-gray-700">
-            <SceneCanvasView location={location} canvas={canvas} overlays={overlays} looks={looks} mapGrid={grid} gridOn={on} />
+            <MapViewerPure location={location} dimHidden mapGrid={grid} gridOn={on || !showToggle} className="h-full w-full" />
           </div>
           <div className="w-56 shrink-0 space-y-2">
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={on} onChange={(event) => setOn(event.target.checked)} />
-              Показывать сетку
-            </label>
+            <div className="text-xs text-gray-400">
+              Карта: {size ? `${size.w} × ${size.h}` : 'размер неизвестен'}
+            </div>
+            {showToggle ? (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={on} onChange={(event) => setOn(event.target.checked)} />
+                Показывать сетку на холсте
+              </label>
+            ) : null}
             <div className="grid grid-cols-2 gap-2">
               {field('cols', 'Колонки')}
               {field('rows', 'Ряды')}
@@ -198,7 +239,9 @@ export function GridDialog({
               {field('origin_x', 'Сдвиг X')}
               {field('origin_y', 'Сдвиг Y')}
             </div>
-            <div className="text-[11px] text-gray-500">Числа — в точках карты. Сетка общая для всех холстов этой локации.</div>
+            <div className="text-[11px] text-gray-500">
+              Колонки и ширина клетки связаны: сетка делит карту целиком. Сетка хранится у карты и общая для всех её холстов.
+            </div>
           </div>
         </div>
         <DialogFooter>

@@ -104,6 +104,7 @@ export function useLocationDialog(opts: {
           map_width: normalized.map_width,
           map_height: normalized.map_height,
           excalidraw_map_json: normalized.excalidraw_map_json,
+          map_grid: (full as any)?.map_grid ?? (full as any)?.data?.map_grid ?? null,
           tags: full?.tags || [],
           data: (full as any)?.data ?? {},
           map_objects: normalized.map_objects as MapObjectPolygonCreate[],

@@ -12,6 +12,7 @@ import RasterMapTab from './tabs/location/RasterMapTab';
 import ExcalidrawMapTab from './tabs/location/ExcalidrawMapTab';
 import SublocationsTab from './tabs/location/SublocationsTab';
 import { notifyLocationMapSaved } from './locationMapSaved';
+import { GridDialog } from '@/app/components/session/masterView/scene/CanvasDialogs';
 import {
   captureMapBaseline,
   clearMapBaseline,
@@ -30,6 +31,7 @@ function formSignature(form: any, mapFile: File | null) {
     map_width: form?.map_width ?? null,
     map_height: form?.map_height ?? null,
     excalidraw_map_json: form?.excalidraw_map_json ?? null,
+    map_grid: form?.map_grid ?? null,
     map_objects: form?.map_objects ?? [],
     sublocations: form?.sublocations ?? [],
     file: mapFile ? `${mapFile.name}:${mapFile.size}:${mapFile.lastModified}` : '',
@@ -57,6 +59,7 @@ export function LocationMapEditor({
 }) {
   const nameRef = useRef('');
   const [savedHint, setSavedHint] = useState(false);
+  const [gridOpen, setGridOpen] = useState(false);
   const [kept, setKept] = useState(false);
   const [baseline, setBaseline] = useState<MapBaseline | null>(null);
   const [phase, setPhase] = useState<'idle' | 'saving' | 'live' | 'error'>('idle');
@@ -262,11 +265,35 @@ export function LocationMapEditor({
           </div>
 
           <Tabs defaultValue={initialTab} className="flex-1 overflow-hidden">
-            <TabsList className="mb-2">
-              <TabsTrigger value="map-raster">Фон (растр)</TabsTrigger>
-              <TabsTrigger value="map-excalidraw">Вектор (Excalidraw)</TabsTrigger>
-              <TabsTrigger value="sublocations">Подлокации</TabsTrigger>
-            </TabsList>
+            <div className="mb-2 flex items-center gap-2">
+              <TabsList>
+                <TabsTrigger value="map-raster">Фон (растр)</TabsTrigger>
+                <TabsTrigger value="map-excalidraw">Вектор (Excalidraw)</TabsTrigger>
+                <TabsTrigger value="sublocations">Подлокации</TabsTrigger>
+              </TabsList>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="ml-auto"
+                title="Сетка для токенов: хранится у карты и работает во всех играх по этому сценарию"
+                onClick={() => setGridOpen(true)}
+              >
+                Сетка{dlg.form?.map_grid ? ' · есть' : ''}
+              </Button>
+            </div>
+            {gridOpen ? (
+              <GridDialog
+                open
+                showToggle={false}
+                onClose={() => setGridOpen(false)}
+                location={{ ...(dlg.form as any), id: locationId }}
+                onApply={(grid) => {
+                  setSavedHint(false);
+                  dlg.setForm((prev: any) => ({ ...prev, map_grid: grid }));
+                }}
+              />
+            ) : null}
 
             <div className={fill ? 'overflow-y-auto pr-1 max-h-[calc(100vh-16rem)]' : 'overflow-y-auto pr-1 max-h-[70vh]'}>
               <TabsContent value="map-raster" className="space-y-3">

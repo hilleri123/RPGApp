@@ -125,7 +125,7 @@ export function BoardTokensLayer({
   const [drag, setDrag] = useState<{ index: number; pos: TokenMove } | null>(null);
   const [trails, setTrails] = useState<Trail[]>([]);
   const [now, setNow] = useState(0);
-  const previous = useRef<Map<string, Pt>>(new Map());
+  const previous = useRef<Map<string, { at: string; center: Pt }>>(new Map());
   const ownMoves = useRef<Map<string, Pt>>(new Map());
   const trailKey = useRef(0);
 
@@ -133,27 +133,32 @@ export function BoardTokensLayer({
     () => tokens.map((token) => boxOf(token, posOf(token), bgW, bgH, mapGrid, snapped)),
     [tokens, bgW, bgH, mapGrid, snapped],
   );
-  const signature = boxes.map((box, index) => `${tokens[index]?.id}:${Math.round(box.x)}:${Math.round(box.y)}`).join('|');
+  // След рисуем, только когда сдвинулся сам токен. Включили сетку или сменили её —
+  // токен встаёт в клетку без следа.
+  const placeOf = (token: BoardToken) => `${token.col}:${token.row}:${token.x ?? ''}:${token.y ?? ''}`;
+  const signature = tokens.map((token) => `${token.id}=${placeOf(token)}`).join('|') + `#${snapped}:${bgW}:${bgH}`;
 
   useEffect(() => {
     const started = performance.now();
     const fresh: Trail[] = [];
-    const seen = new Map<string, Pt>();
+    const seen = new Map<string, { at: string; center: Pt }>();
     tokens.forEach((token, index) => {
       const box = boxes[index];
       const to = center(box);
-      seen.set(token.id, to);
-      const from = previous.current.get(token.id);
+      const at = placeOf(token);
+      seen.set(token.id, { at, center: to });
+      const before = previous.current.get(token.id);
+      if (!before || before.at === at) return;
       const own = ownMoves.current.get(token.id);
       if (own && Math.hypot(own.x - to.x, own.y - to.y) < 1) {
         ownMoves.current.delete(token.id);
         return;
       }
-      if (from && Math.hypot(from.x - to.x, from.y - to.y) > 1) {
+      if (Math.hypot(before.center.x - to.x, before.center.y - to.y) > 1) {
         fresh.push({
           key: ++trailKey.current,
           id: token.id,
-          from,
+          from: before.center,
           to,
           r: (Math.min(box.w, box.h) / 2) * 0.9,
           color: token.color,

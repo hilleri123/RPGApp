@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,15 +11,14 @@ import type { Location } from '@/app/services/types2';
 import type { MapOverlay, Scene, SceneToken } from '@/app/services/types/session';
 import { ExposureCard } from '../ExposureCard';
 import { AudioPlayerPanel } from '../control/AudioPlayerPanel';
-import ExcalidrawDynamic from '@/app/components/scenarios/dialogs/tabs/location/ExcalidrawDynamic';
-import { SceneCanvasView, canvasOverlays, useTokenLooks } from './SceneCanvasView';
+import { SceneCanvasView, canvasOverlays, locationWithMasks, useTokenLooks } from './SceneCanvasView';
+import { OverlayEditor } from './OverlayEditor';
+import { LocationTreeTab } from './LocationTreeTab';
 import {
   CreateCanvasDialog,
   GridDialog,
-  LocationTree,
   MergeOverlayDialog,
   locationHasMap,
-  locationTreeRows,
 } from './CanvasDialogs';
 import { useSessionScenarioApi } from '@/app/services/hooks/session/useSessionScenarioApi';
 import { ScenarioProvider } from '@/app/components/scenarios/ScenarioContext';
@@ -88,7 +87,6 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
   const hasSubscenes = useMemo(() => sceneFamily(scene, (scenes ?? []) as Scene[]).length > 1, [scene, scenes]);
   const [canvasId, setCanvasId] = useState<string | null>(null);
   const [maskId, setMaskId] = useState<string | null>(null);
-  const overlaySave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [nameFilter, setNameFilter] = useState('');
   const [creating, setCreating] = useState(false);
   const [gridOpen, setGridOpen] = useState(false);
@@ -116,7 +114,6 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
   const active = canvases.find((item) => item.id === (canvasId ?? scene.shown_canvas_id)) ?? canvases[0] ?? null;
   const activeLocation = (locations ?? []).find((loc) => String(loc.id) === String(active?.location_id)) ?? null;
   const overlays = canvasOverlays(active, mapOverlays ?? []);
-  const treeRows = useMemo(() => locationTreeRows(locations ?? [], rootId || null), [locations, rootId]);
   const sceneLocation = (locations ?? []).find((loc) => String(loc.id) === String(scene.location?.id)) ?? scene.location ?? null;
   const sceneNeedsMap = Boolean(sceneLocation && !locationHasMap(sceneLocation)
     && !canvases.some((canvas) => String(canvas.location_id) === String(sceneLocation.id)));
@@ -261,6 +258,16 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
                   <Button size="sm" variant="outline" disabled={!activeLocation} onClick={() => setGridOpen(true)}>
                     Сетка{active.grid_on ? ' · вкл' : ''}
                   </Button>
+                  {scenarioId ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      title="Редактировать карту локации этого холста"
+                      onClick={() => { clearMapBaseline(scenarioId, String(active.location_id)); setMapEditorId(String(active.location_id)); }}
+                    >
+                      Карта
+                    </Button>
+                  ) : null}
                 </div>
                 {(session?.players ?? []).some((player) => player.user?.id) ? <div className="text-gray-400">Кому показывать</div> : null}
                 {(session?.players ?? []).filter((player) => player.user?.id).map((player) => (
@@ -382,15 +389,15 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
       {tab === 'subscenes' && <SubscenesBoard sessionId={sessionId} scene={scene} />}
 
       {tab === 'location' && (
-        <div className="p-3 space-y-2 text-sm text-gray-200 overflow-auto">
-          <div className="text-xs text-gray-400">Где сейчас сцена: {scene.location?.name ?? '—'}</div>
-          <div className="max-w-md">
-            <LocationTree
-              rows={treeRows}
-              isActive={(loc) => String(loc.id) === String(scene.location?.id)}
-              onPick={(loc) => setSceneLocation(scene.id, String(loc.id))}
-            />
-          </div>
+        <div className="flex-1 min-h-0">
+          <LocationTreeTab
+            locations={locations ?? []}
+            rootId={rootId || null}
+            scene={scene}
+            scenes={(scenes ?? []) as Scene[]}
+            looks={looks}
+            onApply={(locationId) => setSceneLocation(scene.id, locationId)}
+          />
         </div>
       )}
 
@@ -425,38 +432,26 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
         </div>
       )}
 
-      {editing && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex flex-col">
-          <div className="flex items-center gap-2 p-2 bg-gray-950">
-            <Input
-              value={editing.name}
-              onChange={(event) => saveMapOverlay({ ...editing, name: event.target.value })}
-              className="h-8 max-w-xs"
-            />
-            <Button size="sm" onClick={() => setMerging(editing)}>Влить в карту</Button>
-            <Button size="sm" variant="destructive" onClick={() => { deleteMapOverlay(editing.id); setMaskId(null); }}>Удалить</Button>
-            <Button size="sm" variant="outline" onClick={() => setMaskId(null)}>Закрыть</Button>
-          </div>
-          <div className="flex-1 min-h-0">
-            <ExcalidrawDynamic
-              initialData={{
-                elements: editing.scene?.elements ?? [],
-                appState: { ...(editing.scene?.appState ?? {}), collaborators: new Map() },
-                files: editing.scene?.files ?? {},
-              }}
-              onChange={(elements: any, appState: any, files: any) => {
-                if (overlaySave.current) clearTimeout(overlaySave.current);
-                overlaySave.current = setTimeout(() => {
-                  saveMapOverlay({
-                    ...editing,
-                    scene: { elements, appState: { ...appState, collaborators: undefined }, files },
-                  });
-                }, 400);
-              }}
-            />
-          </div>
-        </div>
-      )}
+      {editing && active ? (
+        <OverlayEditor
+          key={editing.id}
+          overlay={editing}
+          location={(locations ?? []).find((loc) => String(loc.id) === String(editing.location_id)) ?? activeLocation}
+          shown={(active.mask_ids ?? []).includes(editing.id)}
+          onShownChange={(on) => {
+            const mask_ids = on
+              ? [...(active.mask_ids ?? []).filter((id) => id !== editing.id), editing.id]
+              : (active.mask_ids ?? []).filter((id) => id !== editing.id);
+            updateSceneCanvas(scene.id, active.id, { mask_ids });
+          }}
+          onSave={(drawing) => saveMapOverlay({ ...editing, scene: drawing })}
+          onRename={(name, drawing) => saveMapOverlay({ ...editing, name, scene: drawing })}
+          onMerge={() => setMerging(editing)}
+          onDelete={() => { deleteMapOverlay(editing.id); setMaskId(null); }}
+          onClose={() => setMaskId(null)}
+        />
+      ) : null}
+
       <CreateCanvasDialog
         open={creating}
         onClose={() => setCreating(false)}
@@ -470,10 +465,8 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
         <GridDialog
           open
           onClose={() => setGridOpen(false)}
-          location={activeLocation}
-          canvas={active}
-          overlays={mapOverlays ?? []}
-          looks={looks}
+          location={locationWithMasks(activeLocation, overlays.filter((item) => (active.mask_ids ?? []).includes(item.id)))}
+          initialOn={active.grid_on || !activeLocation.map_grid}
           onApply={(grid, on) => {
             if (JSON.stringify(grid) !== JSON.stringify(activeLocation.map_grid ?? null)) {
               setLocationMapGrid(String(activeLocation.id), grid);
