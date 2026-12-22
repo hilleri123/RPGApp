@@ -26,7 +26,7 @@ async def village(table):
         await table.m.act("move_character_to_scene", scene_id=table.village, character_id=table.hero(hero))
     await table.settle()
     yield table
-    table.server.rules.restore()
+    await table.server.rules.recover()
 
 
 async def rows(query: str, *args) -> list[asyncpg.Record]:

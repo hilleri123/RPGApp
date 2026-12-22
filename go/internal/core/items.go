@@ -108,12 +108,6 @@ type itemWithOwner struct {
 // itemOwners — владельцы предметов: хозяин контейнера, общий контейнер, прежнее владение
 // персонажем, НПС или другим предметом (build_owner у Python).
 func itemOwners(ctx context.Context, q querier, items []uuid.UUID) (map[uuid.UUID]*itemOwnerShort, error) {
-	return ownersOf(ctx, q, items, true)
-}
-
-// ownersOf — то же; containers=false — только прежнее владение (item_ownership): так владельца
-// показывает предмет в заготовке сцены, где Python связь с контейнером не загружает.
-func ownersOf(ctx context.Context, q querier, items []uuid.UUID, containers bool) (map[uuid.UUID]*itemOwnerShort, error) {
 	out := map[uuid.UUID]*itemOwnerShort{}
 	if len(items) == 0 {
 		return out, nil
@@ -160,9 +154,6 @@ func ownersOf(ctx context.Context, q querier, items []uuid.UUID, containers bool
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-	if !containers {
-		return out, nil
 	}
 	// Предмет в контейнере: владелец — хозяин контейнера, у общего — сам контейнер.
 	rows, err = q.Query(ctx, `

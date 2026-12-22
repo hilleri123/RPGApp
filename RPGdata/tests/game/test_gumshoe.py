@@ -54,7 +54,7 @@ async def cellar(server):
         await table.settle()
         yield table
     finally:
-        server.rules.restore()
+        await server.rules.recover()
         await table.close()
     assert server.tracebacks() == before, "сервер бросил исключение:\n" + server.log_tail()
 

@@ -48,7 +48,7 @@ func front(t *testing.T) *httptest.Server {
 
 func TestWhatHasNotMovedGoesToPythonAsIs(t *testing.T) {
 	srv := front(t)
-	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/scenarios/1/locations?x=1", strings.NewReader("{}"))
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/lobby/1/players?x=1", strings.NewReader("{}"))
 	req.Host = "testapp.example"
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -56,7 +56,7 @@ func TestWhatHasNotMovedGoesToPythonAsIs(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
-	if string(body) != "python POST /api/scenarios/1/locations?x=1" {
+	if string(body) != "python POST /api/lobby/1/players?x=1" {
 		t.Fatalf("Python получил не то: %q", body)
 	}
 	if resp.Header.Get("X-Host") != "testapp.example" {
@@ -112,7 +112,7 @@ func TestPythonDownIsBadGateway(t *testing.T) {
 	dead, _ := url.Parse("http://127.0.0.1:1")
 	s := &Server{Python: dead, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/scenarios", nil))
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/lobby", nil))
 	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "detail") {
 		t.Fatalf("ждали 502 с detail: %d %s", rec.Code, rec.Body)
 	}
