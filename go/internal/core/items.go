@@ -269,8 +269,13 @@ type containerOut struct {
 
 // ownerContainers — контейнеры владельца, основной первым, с предметами по порядку стопок.
 func ownerContainers(ctx context.Context, q querier, column string, owner uuid.UUID) ([]containerOut, error) {
+	return loadContainers(ctx, q, `WHERE `+column+` = $1 ORDER BY is_default DESC, sort_order, name`, owner)
+}
+
+// loadContainers — контейнеры по условию (WHERE … ORDER BY …) вместе с предметами.
+func loadContainers(ctx context.Context, q querier, where string, args ...any) ([]containerOut, error) {
 	rows, err := q.Query(ctx, `SELECT id, scenario_id, name, data::text, character_id, npc_id, open_to_players, is_default,
-		sort_order FROM inventory WHERE `+column+` = $1 ORDER BY is_default DESC, sort_order, name`, owner)
+		sort_order FROM inventory `+where, args...)
 	if err != nil {
 		return nil, err
 	}
