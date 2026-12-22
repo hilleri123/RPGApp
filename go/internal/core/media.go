@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -35,6 +36,20 @@ func suffix(filename string) string {
 // Save кладёт файл в папку под именем name с меткой времени (новый адрес — браузер не возьмёт старое
 // из кэша) и удаляет прежние версии того же имени. Возвращает публичный адрес.
 func (m *Media) Save(folder, name string, file *multipart.FileHeader) (string, error) {
+	src, err := file.Open()
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+	return m.write(folder, name, suffix(file.Filename), src)
+}
+
+// SaveBytes — то же для уже прочитанного содержимого с известным расширением.
+func (m *Media) SaveBytes(folder, name, ext string, data []byte) (string, error) {
+	return m.write(folder, name, ext, bytes.NewReader(data))
+}
+
+func (m *Media) write(folder, name, ext string, src io.Reader) (string, error) {
 	if name == "" {
 		name = uuid.NewString()
 	}
@@ -42,12 +57,7 @@ func (m *Media) Save(folder, name string, file *multipart.FileHeader) (string, e
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	filename := fmt.Sprintf("%s_%d%s", name, time.Now().UnixMilli(), suffix(file.Filename))
-	src, err := file.Open()
-	if err != nil {
-		return "", err
-	}
-	defer src.Close()
+	filename := fmt.Sprintf("%s_%d%s", name, time.Now().UnixMilli(), ext)
 	dest := filepath.Join(dir, filename)
 	out, err := os.Create(dest)
 	if err != nil {

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"mime/multipart"
 	"net/http"
 	"slices"
 	"strconv"
@@ -173,6 +174,7 @@ func (s *Server) todoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /scenarios/{scenario_id}/todos/{todo_id}", s.patchTodo)
 	mux.HandleFunc("POST /scenarios/{scenario_id}/todos/{todo_id}/done", s.toggleTodo)
 	mux.HandleFunc("DELETE /scenarios/{scenario_id}/todos/{todo_id}", s.deleteTodo)
+	mux.HandleFunc("POST /scenarios/{scenario_id}/todos/{todo_id}/screenshot", s.todoScreenshot)
 }
 
 // query — параметры строки запроса с ошибками в духе FastAPI.
@@ -525,4 +527,52 @@ func (s *Server) deleteTodo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) todoScreenshot(w http.ResponseWriter, r *http.Request) {
+	e, err := s.ScenarioEdit(w, r, PermEditPartial)
+	defer e.Release()
+	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
+	id, err := PathID(r, "todo_id")
+	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
+	var file *multipart.FileHeader
+	if err := r.ParseMultipartForm(maxUpload); err == nil && r.MultipartForm != nil {
+		if list := r.MultipartForm.File["file"]; len(list) > 0 {
+			file = list[0]
+		}
+	} else if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		s.answer(w, r, nil, failure{status: http.StatusBadRequest, detail: "There was an error parsing the body"})
+		return
+	}
+	if file == nil {
+		s.answer(w, r, nil, failure{status: http.StatusUnprocessableEntity, problems: []problem{{
+			Type: "missing", Loc: []any{"body", "file"}, Msg: "Field required"}}})
+		return
+	}
+	ctx := r.Context()
+	if _, err := s.todo(ctx, s.DB, e.Scenario.ID, id); err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
+	url, err := s.savePicture(file, "todo/screenshot", id.String())
+	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
+	out, err := inTx(ctx, s, func(tx pgx.Tx) (todoOut, error) {
+		if _, err := tx.Exec(ctx, `UPDATE scenario_todo SET screenshot_url = $2, updated_at = now() WHERE id = $1`, id, url); err != nil {
+			return todoOut{}, err
+		}
+		if err := TouchEdited(ctx, tx, e.Scenario.ID); err != nil {
+			return todoOut{}, err
+		}
+		return s.todo(ctx, tx, e.Scenario.ID, id)
+	})
+	s.answer(w, r, out, err)
 }
