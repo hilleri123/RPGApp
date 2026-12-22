@@ -115,6 +115,11 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.entityPackRoutes(mux)
 	s.namePackRoutes(mux)
 	s.searchRoutes(mux)
+	s.libraryRoutes(mux)
+	s.audioRoutes(mux)
+	s.ruleEditorRoutes(mux)
+	s.imageRoutes(mux)
+	s.templateListRoutes(mux)
 }
 
 // failure — ответ с ошибкой в том виде, в каком его ждёт клиент: {"detail": "..."}.
@@ -123,6 +128,12 @@ type failure struct {
 	detail string
 	// problems — ошибки разбора тела, как их отдаёт FastAPI: detail — список.
 	problems []problem
+}
+
+// Is — для errors.Is: из-за среза problems failure несравним через ==, поэтому сравниваем сами.
+func (f failure) Is(target error) bool {
+	t, ok := target.(failure)
+	return ok && t.status == f.status && t.detail == f.detail && len(t.problems) == 0 && len(f.problems) == 0
 }
 
 // coded — ошибка с машинным кодом, по нему клиент решает, что делать (stale_card).

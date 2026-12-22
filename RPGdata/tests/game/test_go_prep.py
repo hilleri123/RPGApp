@@ -1444,3 +1444,448 @@ async def test_search_and_mentions_answer_like_python(server):
         await gm.close()
         await other.close()
         await player.close()
+
+
+async def test_location_library_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twin, stranger, guest = Twin(gm), Twin(other), Twin(player)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    mark = uuid.uuid4().hex[:6]
+    try:
+        async def scenario(person: stand.Person, title: str, rule: str | None = "dungeon_world") -> uuid.UUID:
+            made = uuid.UUID((await person.post("/scenarios", {"name": title, "rule_id_str": "dungeon_world", "data": {}}))["id"])
+            if rule != "dungeon_world":
+                await conn.execute("UPDATE scenario SET rule_id_str = $2 WHERE id = $1", made, rule)
+            return made
+
+        source = await scenario(gm, f"Места {mark}")
+        alien = await scenario(other, f"Чужие места {mark}")
+        loc = {k: uuid.uuid4() for k in ("город", "таверна", "рынок", "подвал", "лес", "чужой")}
+        for key, sc, parent, tags, data, text in [
+            ("город", source, None, ["template", "loc:village", "start", "юг"], {"hp": 1, "rule_id_str": "старые"},
+             f"<p>Большой  {mark}</p>\n<b>город</b> &amp; порт"),
+            ("таверна", source, "город", ["loc:building"], None, None),
+            ("рынок", source, "город", ["юг"], {}, ""),
+            ("подвал", source, "таверна", ["loc:room", "template"], None, None),
+            ("лес", source, None, ["loc:wilds", "юг"], {"x": 2}, f"тёмный {mark}"),
+            ("чужой", alien, None, ["template"], None, f"чужой {mark}"),
+        ]:
+            await conn.execute("""INSERT INTO location (id, scenario_id, parent_location_id, name, tags, data,
+                                  description_for_master, description_for_players, is_shown, is_start, icon_url, map_url,
+                                  map_width, map_height)
+                                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, $9, $10, NULL, 100, 50)""",
+                               loc[key], sc, loc[parent] if parent else None, f"{key.capitalize()} {mark}", json.dumps(tags),
+                               None if data is None else json.dumps(data), text, "для игроков",
+                               key == "город", "https://example.com/i.png" if key == "город" else "")
+        for target, color in (("таверна", "red"), ("лес", "green"), (None, "blue")):
+            await conn.execute("""INSERT INTO map_object_polygon (id, name, source_location_id, target_location_id,
+                                  is_shown, is_filled, color, polygon_list, internal_id)
+                                  VALUES ($1, $2, $3, $4, true, false, $5, '[[0, 0], [1, 1]]', 7)""",
+                               uuid.uuid4(), f"Путь {color}", loc["город"], loc[target] if target else None, color)
+
+        for what, path in {
+            "виды": "/location_library/kinds", "всё": f"/location_library?q={mark}", "пробелы": f"/location_library?q=%20{mark}%20",
+            "шаблоны": f"/location_library?q={mark}&templates_only=true", "виды и теги": f"/location_library?q={mark}&kinds=city,room,бог&tags=юг",
+            "старый вид": f"/location_library?q={mark}&kinds=village", "сценарий": f"/location_library?scenario_id={source}",
+            "чужой сценарий": f"/location_library?scenario_id={alien}", "правила": f"/location_library?q={mark}&rule_id_str=dungeon_world",
+            "чужие правила": f"/location_library?q={mark}&rule_id_str=нет", "предел": f"/location_library?q={mark}&limit=2",
+            "ноль": f"/location_library?q={mark}&limit=0", "кривой предел": "/location_library?limit=x",
+            "кривой сценарий": "/location_library?scenario_id=x", "кривой флаг": "/location_library?templates_only=может",
+        }.items():
+            go, py = await twin.both("GET", path)
+            same(go, py, what)
+        names = {h["name"] for h in await gm.get(f"/location_library?q={mark}")}
+        assert f"Чужой {mark}" not in names and f"Город {mark}" in names
+        for what, path in {"игрок": "/location_library", "игрок виды": "/location_library/kinds"}.items():
+            go, py = await guest.both("GET", path)
+            same(go, py, what)
+
+        # Перенос: в сценарий тех же правил, без подлокаций, под свою локацию, в чужие правила.
+        async def tree(sc: uuid.UUID) -> list:
+            rows = await conn.fetch("""SELECT l.name, p.name AS parent, l.tags::text, l.data::text, l.is_start, l.is_shown,
+                                       l.description_for_master, l.icon_url, l.map_width
+                                       FROM location l LEFT JOIN location p ON p.id = l.parent_location_id
+                                       WHERE l.scenario_id = $1 ORDER BY l.name""", sc)
+            polys = await conn.fetch("""SELECT s.name, t.name, m.name, m.color, m.polygon_list::text, m.internal_id, m.is_filled
+                                        FROM map_object_polygon m JOIN location s ON s.id = m.source_location_id
+                                        LEFT JOIN location t ON t.id = m.target_location_id
+                                        WHERE s.scenario_id = $1 ORDER BY m.name""", sc)
+            # JSON сравнивается разобранным: Python пишет его с пробелами и \\u-экранами, Go — сжато.
+            parsed = lambda row, cols: tuple(json.loads(v) if i in cols and v is not None else v for i, v in enumerate(row))
+            return [parsed(r, (2, 3)) for r in rows] + [parsed(p, (4,)) for p in polys]
+
+        for what, rule, body in [
+            ("всё дерево", "dungeon_world", {"source_location_id": str(loc["город"])}),
+            ("без подлокаций", "dungeon_world", {"source_location_id": str(loc["город"]), "include_children": False}),
+            ("другие правила", "другие", {"source_location_id": str(loc["город"])}),
+            ("без правил", None, {"source_location_id": str(loc["лес"])}),
+        ]:
+            targets = [await scenario(gm, f"Куда {mark}", rule) for _ in range(2)]
+            go = await gm.http.post(f"/scenarios/{targets[0]}/locations/import", json=body)
+            py = await twin.py.post(f"/scenarios/{targets[1]}/locations/import", json=body)
+            assert go.status_code == py.status_code == 201, what + go.text + py.text
+            assert len(go.json()["created_ids"]) == len(py.json()["created_ids"]), what
+            assert go.json()["location_id"] == go.json()["created_ids"][0]
+            a, b = await tree(targets[0]), await tree(targets[1])
+            assert a == b, f"{what}\n{differ(a, b)}"
+        assert len(a) == 1
+        # Под свою локацию: в каждой цели — свой родитель.
+        targets = [await scenario(gm, f"Под {mark}") for _ in range(2)]
+        parents = []
+        for t in targets:
+            parents.append(uuid.uuid4())
+            await conn.execute("INSERT INTO location (id, scenario_id, name, tags, is_shown, is_start) VALUES ($1, $2, 'Мир', '[]', false, false)",
+                               parents[-1], t)
+        go = await gm.http.post(f"/scenarios/{targets[0]}/locations/import",
+                                json={"source_location_id": str(loc["таверна"]), "parent_location_id": str(parents[0])})
+        py = await twin.py.post(f"/scenarios/{targets[1]}/locations/import",
+                                json={"source_location_id": str(loc["таверна"]), "parent_location_id": str(parents[1])})
+        assert go.status_code == py.status_code == 201, go.text + py.text
+        a, b = await tree(targets[0]), await tree(targets[1])
+        assert a == b, differ(a, b)
+
+        for what, (person, sc, body) in {
+            "чужой родитель": (twin, targets[0], {"source_location_id": str(loc["лес"]), "parent_location_id": str(parents[1])}),
+            "нет родителя": (twin, targets[0], {"source_location_id": str(loc["лес"]), "parent_location_id": str(uuid.uuid4())}),
+            "нет локации": (twin, targets[0], {"source_location_id": str(uuid.uuid4())}),
+            "из чужого сценария": (twin, targets[0], {"source_location_id": str(loc["чужой"])}),
+            "без источника": (twin, targets[0], {}),
+            "кривой флаг": (twin, targets[0], {"source_location_id": str(loc["лес"]), "include_children": "может"}),
+            "в чужой сценарий": (stranger, targets[0], {"source_location_id": str(loc["чужой"])}),
+            "нет сценария": (twin, uuid.uuid4(), {"source_location_id": str(loc["лес"])}),
+        }.items():
+            go, py = await person.both("POST", f"/scenarios/{sc}/locations/import", json=body)
+            same(go, py, what)
+        assert (await tree(targets[0])) == (await tree(targets[1]))
+    finally:
+        await conn.close()
+        await twin.close()
+        await stranger.close()
+        await guest.close()
+        await gm.close()
+        await other.close()
+        await player.close()
+
+
+async def test_audio_answers_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twin, guest = Twin(gm), Twin(player)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    mark = uuid.uuid4().hex[:6]
+    import re
+
+    def track(body: Any) -> Any:
+        """Свой id и адрес файла у каждой стороны; адрес сверяем по виду."""
+        if isinstance(body, (list, tuple)):
+            return type(body)(track(b) for b in body)
+        if isinstance(body, dict):
+            out = {k: track(v) for k, v in body.items() if k not in ("id", "audio_track_id")}
+            if isinstance(out.get("url"), str):
+                out["url"] = re.sub(r"/audio/[0-9a-f-]{36}_\d+", "/audio/ID_TS", out["url"])
+            return out
+        return body
+
+    try:
+        made: dict[str, tuple[str, str]] = {}
+        for what, files, query in [
+            ("песня", {"file": ("bard.mp3", b"ID3 fake", "audio/mpeg")}, f"?name=Бард {mark}&description=лютня"),
+            ("по имени файла", {"file": (f"rain-{mark}.OGG", b"OggS", "application/octet-stream")}, ""),
+        ]:
+            go = await gm.http.post(f"/audio{query}", files=files)
+            py = await twin.py.post(f"/audio{query}", files=files)
+            assert go.status_code == py.status_code == 201, go.text + py.text
+            a, b = track(go.json()), track(py.json())
+            assert a == b, f"{what}\n{differ(a, b)}"
+            made[what] = go.json()["id"], py.json()["id"]
+        for what, kwargs in {"не музыка": {"files": {"file": ("a.png", b"PNG", "image/png")}},
+                             "без файла": {"data": {"x": "1"}}}.items():
+            go, py = await twin.both("POST", "/audio", **kwargs)
+            same(go, py, what)
+
+        song = made["песня"]
+        for what, body in {"имя": {"name": f"Бард {mark} 2"}, "теги": {"tags": ["таверна", mark]},
+                           "null": {"name": None, "description": None, "tags": None}, "теги не список": {"tags": "x"}}.items():
+            go = await gm.http.patch(f"/audio/{song[0]}", json=body)
+            py = await twin.py.patch(f"/audio/{song[1]}", json=body)
+            assert track(shape(go)) == track(shape(py)), what
+        for what, path in {"поиск": f"/audio?search={mark}", "тег": f"/audio?tag={mark}", "кусок": f"/audio?search={mark}&limit=1&offset=1",
+                           "минус": "/audio?limit=-1", "кривой": "/audio?offset=x", "трек": f"/audio/{song[0]}",
+                           "нет трека": f"/audio/{uuid.uuid4()}", "кривой id": "/audio/xyz"}.items():
+            go, py = await guest.both("GET", path)
+            same(go, py, what)
+        assert len((await gm.get(f"/audio?search={mark}"))) == 4
+
+        # Музыка заготовки сцены: по заготовке на сторону.
+        sid = uuid.UUID((await gm.post("/scenarios", {"name": "Музыка", "rule_id_str": "dungeon_world", "data": {}}))["id"])
+        exposures = [uuid.uuid4(), uuid.uuid4()]
+        place = uuid.uuid4()
+        await conn.execute("INSERT INTO location (id, scenario_id, name, tags, is_shown, is_start) VALUES ($1, $2, 'Зал', '[]', false, false)",
+                           place, sid)
+        for e in exposures:
+            await conn.execute("""INSERT INTO scene_exposure (id, scenario_id, name, order_num, tags, location_id)
+                                  VALUES ($1, $2, 'Сцена', 0, '[]', $3)""", e, sid, place)
+        rain = made["по имени файла"]
+
+        async def links(exposure: uuid.UUID) -> list:
+            rows = await conn.fetch("""SELECT t.name, a.volume, a.loop, a.fade_in, a.fade_out, a.order_num
+                                       FROM scene_exposure_audio a JOIN audio_track t ON t.id = a.audio_track_id
+                                       WHERE a.scene_exposure_id = $1 ORDER BY a.order_num, t.name""", exposure)
+            return [tuple(r) for r in rows]
+
+        # Python пишет связь, но отвечает 500: ответ лениво читает трек в async-сессии (MissingGreenlet).
+        # Поэтому успешные случаи сверяются по базе, а ответ Go — по смыслу.
+        for what, body in [("песня", lambda i: {"audio_track_id": song[i], "volume": 1, "loop": False, "order_num": "2"}),
+                           ("дождь", lambda i: {"audio_track_id": rain[i]}),
+                           ("ещё раз", lambda i: {"audio_track_id": rain[i], "fade_in": 0.5, "order_num": 1})]:
+            go = await gm.http.post(f"/audio/exposure/{exposures[0]}", json=body(0))
+            py = await twin.py.post(f"/audio/exposure/{exposures[1]}", json=body(1))
+            assert go.status_code == 201 and py.status_code == 500, what + go.text
+            assert go.json()["audio_track_id"] == body(0)["audio_track_id"] == go.json()["audio_track"]["id"]
+            assert await links(exposures[0]) == await links(exposures[1]), what
+        assert go.json()["fade_in"] == 0.5 and go.json()["volume"] == 0.5 and go.json()["order_num"] == 1
+        for what, body in [("нет трека", lambda i: {"audio_track_id": str(uuid.uuid4())}),
+                           ("без трека", lambda i: {"volume": 1}),
+                           ("кривая громкость", lambda i: {"audio_track_id": song[i], "volume": "x"})]:
+            go = await gm.http.post(f"/audio/exposure/{exposures[0]}", json=body(0))
+            py = await twin.py.post(f"/audio/exposure/{exposures[1]}", json=body(1))
+            same(go, py, what)
+        go = await gm.http.get(f"/audio/exposure/{exposures[0]}")
+        assert [(l["audio_track"]["name"], l["order_num"]) for l in go.json()] == [(f"rain-{mark}.OGG", 1), (f"Бард {mark} 2", 2)]
+        go = await gm.http.patch(f"/audio/exposure/{exposures[0]}/{song[0]}",
+                                 json={"audio_track_id": song[0], "volume": 0.25, "fade_out": 3})
+        py = await twin.py.patch(f"/audio/exposure/{exposures[1]}/{song[1]}",
+                                 json={"audio_track_id": song[1], "volume": 0.25, "fade_out": 3})
+        assert go.status_code == 200 and py.status_code == 500 and go.json()["fade_out"] == 3
+        assert await links(exposures[0]) == await links(exposures[1])
+        go = await gm.http.patch(f"/audio/exposure/{exposures[0]}/{song[0]}", json={"loop": "может"})
+        py = await twin.py.patch(f"/audio/exposure/{exposures[1]}/{song[1]}", json={"loop": "может"})
+        same(go, py, "кривая правка")
+        for what, (method, path) in {"правка без связи": ("PATCH", f"/audio/exposure/{exposures[0]}/{uuid.uuid4()}"),
+                                     "снять без связи": ("DELETE", f"/audio/exposure/{exposures[0]}/{uuid.uuid4()}")}.items():
+            go, py = await twin.both(method, path, **({"json": {"audio_track_id": song[0]}} if method == "PATCH" else {}))
+            same(go, py, what)
+        go = await gm.http.delete(f"/audio/exposure/{exposures[0]}/{rain[0]}")
+        py = await twin.py.delete(f"/audio/exposure/{exposures[1]}/{rain[1]}")
+        assert go.status_code == py.status_code == 204
+
+        # Удаление трека снимает его и с заготовок.
+        for i, person in ((0, gm.http), (1, twin.py)):
+            done = await person.delete(f"/audio/{song[i]}")
+            assert done.status_code == 204, done.text
+        go, py = await twin.both("GET", f"/audio/exposure/{exposures[0]}")
+        assert go.json() == py.json() == []
+        assert await links(exposures[1]) == []
+        go, py = await twin.both("DELETE", f"/audio/{song[0]}")
+        same(go, py, "удалённый")
+    finally:
+        await conn.close()
+        await twin.close()
+        await guest.close()
+        await gm.close()
+        await player.close()
+
+
+async def test_rule_editor_answers_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    twin, stranger = Twin(gm), Twin(other)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        await server.rules.recover()
+        sid = (await gm.post("/scenarios", {"name": "Редактор", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        gs = (await gm.post("/scenarios", {"name": "Сыщики", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        await conn.execute("UPDATE scenario SET rule_id_str = 'gumshoe' WHERE id = $1", uuid.UUID(gs))
+        bare = (await gm.post("/scenarios", {"name": "Без правил", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        await conn.execute("UPDATE scenario SET rule_id_str = NULL WHERE id = $1", uuid.UUID(bare))
+        pack, old, lost = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        await conn.execute("""INSERT INTO entity_pack (id, rule_id_str, name) VALUES ($1, 'dungeon_world', 'Звери'),
+                              ($2, 'старые', 'Старый'), ($3, 'старые', 'Ничей')""", pack, old, lost)
+        await conn.execute("""INSERT INTO scenario_entity_pack_link (id, scenario_id, pack_id, enabled, order_num)
+                              VALUES ($1, $2, $3, true, 0)""", uuid.uuid4(), uuid.UUID(gs), old)
+        names = (await gm.post("/name_packs", {"name": "Эльфы"}))["id"]
+        await gm.post(f"/name_packs/{names}/entries/bulk", {"lines": "Арвен\nЛеголас", "tags": ["эльф"]})
+        await gm.http.post(f"/scenarios/{sid}/name_packs/{names}")
+
+        go, py = await twin.both("GET", "/rulesystems")
+        same(go, py, "системы")
+        paths = {}
+        for entity in ("character", "npc", "item", "location"):
+            paths |= {f"схема {entity}": ("GET", f"/scenarios/{sid}/{entity}/schema", None),
+                      f"лист {entity}": ("POST", f"/scenarios/{sid}/{entity}/init", {}),
+                      f"варианты {entity}": ("POST", f"/scenarios/{sid}/{entity}/options",
+                                             {"data": {"playbook_id": "fighter", "level": "2"}, "scene_id": "s1", "x": None})}
+        paths |= {
+            "схема сыщика": ("GET", f"/scenarios/{gs}/character/schema", None),
+            "config": ("POST", f"/scenarios/{sid}/npc/config", None),
+            "без правил": ("POST", f"/scenarios/{bare}/npc/init", {}),
+            "без тела": ("POST", f"/scenarios/{sid}/character/options", None),
+            "не словарь": ("POST", f"/scenarios/{sid}/character/options", [1]),
+            "нет сценария": ("GET", f"/scenarios/{uuid.uuid4()}/npc/schema", None),
+            "набор схема": ("GET", f"/template_sets/{pack}/npc/schema", None),
+            "набор варианты": ("POST", f"/template_sets/{pack}/character/options", {"level": 3, "extra": {"k": 1}}),
+            "набор config": ("POST", f"/template_sets/{pack}/item/config", {}),
+            "нет набора": ("GET", f"/template_sets/{uuid.uuid4()}/npc/schema", None),
+            "нет набора init": ("POST", f"/template_sets/{uuid.uuid4()}/npc/init", {}),
+            "старые правила init": ("POST", f"/template_sets/{lost}/npc/init", {}),
+            "ничей набор": ("GET", f"/template_sets/{lost}/npc/schema", None),
+            "правила схема": ("GET", "/rules/gumshoe/schema/npc", None),
+            "правила варианты": ("POST", "/rules/dungeon_world/options/character", {"playbook_id": "thief"}),
+            "правила лист": ("POST", "/rules/dungeon_world/init/item", None),
+            "правила config": ("GET", "/rules/dungeon_world/editor-config/npc", None),
+            "нет правил": ("GET", "/rules/нет/schema/npc", None),
+        }
+        for what, (method, path, body) in paths.items():
+            go, py = await twin.both(method, path, **({"json": body} if body is not None else {}))
+            same(go, py, what)
+            if "schema" in path and go.status_code == 200:
+                assert go.headers["etag"] == py.headers["etag"], what
+                assert go.headers["cache-control"] == py.headers["cache-control"]
+        schema = await gm.http.get(f"/scenarios/{sid}/npc/schema")
+        assert [e["name"] for e in schema.json()["nameGenerators"]["entries"] if e.get("source") == "pack"] == ["Арвен", "Леголас"]
+        again = await gm.http.get(f"/scenarios/{sid}/npc/schema", headers={"If-None-Match": schema.headers["etag"]})
+        assert again.status_code == 304 and again.headers["etag"] == schema.headers["etag"]
+
+        # Старые правила набора чинятся по сценарию, где он подключён.
+        go = await gm.http.get(f"/template_sets/{old}/npc/schema")
+        assert go.status_code == 200, go.text
+        assert await conn.fetchval("SELECT rule_id_str FROM entity_pack WHERE id = $1", old) == "gumshoe"
+        py = await twin.py.get(f"/template_sets/{old}/npc/schema")
+        assert go.json() == py.json()
+
+        for what, path in {"чужой схема": f"/scenarios/{sid}/npc/schema", "чужой лист": f"/scenarios/{sid}/npc/init"}.items():
+            method = "GET" if path.endswith("schema") else "POST"
+            go, py = await stranger.both(method, path)
+            same(go, py, what)
+        anon = httpx.AsyncClient(base_url=gm.http.base_url, timeout=30)
+        try:
+            for path in (f"/template_sets/{pack}/npc/schema", "/rules/gumshoe/schema/npc"):
+                assert (await anon.get(path)).status_code == 401
+            assert (await anon.get("/rulesystems")).status_code == 200
+        finally:
+            await anon.aclose()
+    finally:
+        await conn.close()
+        await twin.close()
+        await stranger.close()
+        await gm.close()
+        await other.close()
+
+
+async def test_images_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    twin = Twin(gm)
+    try:
+        png = ("map.png", b"\x89PNG fake", "image/png")
+        for folder in ("general", "maps"):
+            go = await gm.http.post(f"/images/{folder}", files={"file": png})
+            py = await twin.py.post(f"/images/{folder}", files={"file": png})
+            assert go.status_code == py.status_code == 200, go.text + py.text
+            for url in (go.json(), py.json()):
+                assert f"/media/{folder}/" in url and url.endswith(".png"), url
+        for what, kwargs in {"не картинка": {"files": {"file": ("a.mp3", b"ID3", "audio/mpeg")}},
+                             "без файла": {"data": {"x": "1"}}}.items():
+            go, py = await twin.both("POST", "/images/general", **kwargs)
+            same(go, py, what)
+        for field in ("icon", "image", "map", "general", "maps", "что-то"):
+            go, py = await twin.both("GET", f"/images/{field}")
+            same(go, py, f"галерея {field}")
+        assert len((await gm.get("/images/map"))) >= 2
+    finally:
+        await twin.close()
+        await gm.close()
+
+
+async def test_todo_screenshot_answers_like_python(server):
+    import base64
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    twin, stranger = Twin(gm), Twin(other)
+    try:
+        sid = (await gm.post("/scenarios", {"name": "Дела", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        todos = [(await gm.post(f"/scenarios/{sid}/todos", {"element_type": "scene", "text": "Поправить"}))["id"] for i in range(2)]
+        pixel = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+        gif = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+        for what, files in {"png": {"file": ("shot.txt", pixel, "text/plain")}, "gif": {"file": ("a.png", gif, "image/png")}}.items():
+            go = await gm.http.post(f"/scenarios/{sid}/todos/{todos[0]}/screenshot", files=files)
+            py = await twin.py.post(f"/scenarios/{sid}/todos/{todos[1]}/screenshot", files=files)
+            assert go.status_code == py.status_code == 200, what + go.text + py.text
+            a, b = go.json(), py.json()
+            for body in (a, b):
+                assert body["screenshot_url"].endswith("." + what) and "/todo/screenshot/" in body["screenshot_url"]
+            strip = lambda d: {k: v for k, v in d.items() if k not in ("id", "screenshot_url", "text", "created_at", "updated_at", "card_version")}
+            assert strip(a) == strip(b), differ(strip(a), strip(b))
+        for what, (person, path, kwargs) in {
+            "не картинка": (twin, f"/scenarios/{sid}/todos/{todos[0]}/screenshot", {"files": {"file": ("x.png", b"\x89PNG fake", "image/png")}}),
+            "без файла": (twin, f"/scenarios/{sid}/todos/{todos[0]}/screenshot", {"data": {"a": "1"}}),
+            "нет дела": (twin, f"/scenarios/{sid}/todos/{uuid.uuid4()}/screenshot", {"files": {"file": ("x.png", pixel, "image/png")}}),
+            "чужой": (stranger, f"/scenarios/{sid}/todos/{todos[0]}/screenshot", {"files": {"file": ("x.png", pixel, "image/png")}}),
+        }.items():
+            go, py = await person.both("POST", path, **kwargs)
+            same(go, py, what)
+    finally:
+        await twin.close()
+        await stranger.close()
+        await gm.close()
+        await other.close()
+
+
+async def test_scenario_template_lists_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twin, guest = Twin(gm), Twin(player)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        sid = uuid.UUID((await gm.post("/scenarios", {"name": "Шаблоны", "rule_id_str": "dungeon_world", "data": {}}))["id"])
+        packs = [uuid.uuid4(), uuid.uuid4(), uuid.uuid4()]
+        await conn.execute("""INSERT INTO entity_pack (id, rule_id_str, name) VALUES ($1, 'dungeon_world', 'Первый'),
+                              ($2, 'dungeon_world', 'Второй'), ($3, 'dungeon_world', 'Выключенный')""", *packs)
+        for i, pack in enumerate(packs):
+            await conn.execute("""INSERT INTO scenario_entity_pack_link (id, scenario_id, pack_id, enabled, order_num)
+                                  VALUES ($1, $2, $3, $4, $5)""", uuid.uuid4(), sid, pack, i < 2, i)
+        ids = {k: uuid.uuid4() for k in ("волк", "медведь", "прямой", "выкл", "не шаблон", "меч", "герой", "занятый")}
+        for key, tags, data in [("волк", ["template", "зверь"], {"hp": 5, "w": 1.5}), ("медведь", ["template"], None),
+                                ("прямой", ["template"], {}), ("выкл", ["template"], {}), ("не шаблон", [], {})]:
+            await conn.execute("""INSERT INTO npc (id, name, tags, data, description_for_master, icon_url)
+                                  VALUES ($1, $2, $3, $4, 'тайна', NULL)""", ids[key], key.capitalize(), json.dumps(tags),
+                               None if data is None else json.dumps(data))
+        await conn.execute("""INSERT INTO game_item (id, name, tags, data, quest_html_mark) VALUES ($1, 'Меч', '["template"]', '{"w": 2}', '<b>!</b>')""", ids["меч"])
+        await conn.execute("""INSERT INTO player_character (id, name, tags, data, story) VALUES ($1, 'Герой', '["template"]', '{}', 'жил'),
+                              ($2, 'Занятый', '["template"]', '{}', NULL)""", ids["герой"], ids["занятый"])
+        await conn.execute("INSERT INTO character_scenario (character_id, scenario_id, origin) VALUES ($1, $2, 'native')", ids["занятый"], sid)
+        for pack, kind, key in [(packs[0], "npc", "волк"), (packs[1], "npc", "волк"), (packs[1], "npc", "медведь"),
+                                (packs[2], "npc", "выкл"), (packs[0], "game_item", "меч"), (packs[1], "player_character", "герой"),
+                                (packs[0], "player_character", "занятый"), (packs[0], "npc", "не шаблон")]:
+            await conn.execute("INSERT INTO entity_pack_member (id, pack_id, entity_kind, entity_id) VALUES ($1, $2, $3, $4)",
+                               uuid.uuid4(), pack, kind, ids[key])
+        await conn.execute("""INSERT INTO scenario_template_entity_link (id, scenario_id, entity_kind, entity_id, enabled, order_num)
+                              VALUES ($1, $2, 'npc', $3, true, 0), ($4, $2, 'npc', $5, true, 1)""",
+                           uuid.uuid4(), sid, ids["прямой"], uuid.uuid4(), ids["волк"])
+        place, exposure = uuid.uuid4(), uuid.uuid4()
+        await conn.execute("INSERT INTO location (id, scenario_id, name, tags, is_shown, is_start) VALUES ($1, $2, 'Лес', '[]', false, false)", place, sid)
+        await conn.execute("INSERT INTO scene_exposure (id, scenario_id, name, order_num, tags, location_id) VALUES ($1, $2, 'Засада', 0, '[]', $3)",
+                           exposure, sid, place)
+        await conn.execute("INSERT INTO scene_exposure_template_npc (id, scene_exposure_id, template_npc_id, qty) VALUES ($1, $2, $3, 2)",
+                           uuid.uuid4(), exposure, ids["волк"])
+
+        base = f"/scenarios/{sid}"
+        for what, path in {"НПС": "/template_npcs", "предметы": "/template_items", "персонажи": "/template_characters",
+                           "кусок": "/template_npcs?skip=1&limit=1", "с конца": "/template_npcs?skip=-2", "кривой": "/template_npcs?limit=x",
+                           "пустой": "/template_items?skip=5"}.items():
+            go, py = await twin.both("GET", base + path)
+            same(go, py, what)
+        npcs = {n["name"]: n for n in await gm.get(base + "/template_npcs")}
+        assert set(npcs) == {"Волк", "Медведь", "Прямой"}
+        assert npcs["Волк"]["exposure_names"] == ["Засада"] and npcs["Волк"]["can_unlink"]
+        go, py = await guest.both("GET", base + "/template_npcs")
+        same(go, py, "игрок")
+        go, py = await twin.both("GET", f"/scenarios/{uuid.uuid4()}/template_npcs")
+        same(go, py, "нет сценария")
+    finally:
+        await conn.close()
+        await twin.close()
+        await guest.close()
+        await gm.close()
+        await player.close()

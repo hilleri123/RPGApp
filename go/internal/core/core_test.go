@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -147,5 +148,14 @@ func TestBareSiteAddressGetsSlashLikePython(t *testing.T) {
 		if got := *httpURL(&in); got != want {
 			t.Fatalf("%s → %s, ждали %s", in, got, want)
 		}
+	}
+}
+
+func TestFailureIs(t *testing.T) {
+	if !errors.Is(failure{status: 403, detail: "Нет доступа"}, noAccess) {
+		t.Fatal("failure не узнаёт себя в errors.Is")
+	}
+	if errors.Is(scenarioNotFound, noAccess) {
+		t.Fatal("разные failure совпали")
 	}
 }
