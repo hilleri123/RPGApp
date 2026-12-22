@@ -1,8 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Map as MapIcon } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { ChevronDown, ChevronRight, LogIn, Map as MapIcon } from 'lucide-react';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import type { Location } from '@/app/services/types2';
 import type { Scene } from '@/app/services/types/session';
@@ -11,8 +10,9 @@ import { LocationMapThumb } from '@/app/components/scenarios/cards/LocationMapTh
 import { locationHasMap } from './CanvasDialogs';
 import type { TokenLook } from './SceneCanvasView';
 import { cn } from '@/lib/utils';
+import { plainText } from '@/lib/plainText';
 
-type Who = { id: string; kind: 'character' | 'npc' };
+type Who = { id: string; kind: 'character' | 'npc' | 'item' };
 
 /** Кто где стоит: персонажи и NPC по локациям всех сцен. */
 function whoIsWhere(scenes: Scene[]): Map<string, Who[]> {
@@ -32,12 +32,18 @@ function whoIsWhere(scenes: Scene[]): Map<string, Who[]> {
         for (const id of [...(bucket.public?.npc_ids ?? []), ...(bucket.private?.npc_ids ?? [])]) {
           put(bucket.location_id, { id: String(id), kind: 'npc' });
         }
+        for (const id of [...(bucket.public?.item_ids ?? []), ...(bucket.private?.item_ids ?? [])]) {
+          put(bucket.location_id, { id: String(id), kind: 'item' });
+        }
       }
     } else {
       const at = scene.location?.id;
       for (const character of scene.characters ?? []) put(at, { id: String(character.id), kind: 'character' });
       for (const npc of [...((scene.public as any)?.npcs ?? []), ...((scene.private as any)?.npcs ?? [])]) {
         put(at, { id: String(npc.id), kind: 'npc' });
+      }
+      for (const item of [...((scene.public as any)?.items ?? []), ...((scene.private as any)?.items ?? [])]) {
+        put(at, { id: String(item.id), kind: 'item' });
       }
     }
   }
@@ -65,9 +71,75 @@ function MapPeek({ loc }: { loc: Location }) {
   );
 }
 
+const KIND_TITLE: Record<Who['kind'], string> = { character: 'Персонажи', npc: 'NPC', item: 'Предметы' };
+
+function WhoSquares({ who, looks }: { who: Who[]; looks: Record<string, TokenLook> }) {
+  return (
+    <div className="space-y-2">
+      {(['character', 'npc', 'item'] as const).map((kind) => {
+        const list = who.filter((item) => item.kind === kind);
+        if (!list.length) return null;
+        return (
+          <div key={kind}>
+            <div className="mb-1 text-[11px] uppercase tracking-wide text-gray-500">{KIND_TITLE[kind]}</div>
+            <div className="flex flex-wrap gap-2">
+              {list.map((item) => {
+                const look = looks[item.id];
+                return (
+                  <div key={item.id} className="flex w-14 flex-col items-center gap-0.5">
+                    <div
+                      className={cn(
+                        'flex h-10 w-10 items-center justify-center overflow-hidden rounded-md p-1.5 [&_img]:h-full [&_img]:w-full [&_svg]:h-full [&_svg]:w-full',
+                        look?.dark ? 'text-gray-800' : 'text-white',
+                      )}
+                      style={{ backgroundColor: look?.color ?? '#475569' }}
+                    >
+                      {look?.icon}
+                    </div>
+                    <div className="w-full truncate text-center text-[10px] text-gray-300">{look?.name ?? '—'}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Большая подсказка по локации: карта, начало описания, кто и что там есть. */
+function LocationCard({ loc, who, looks }: { loc: Location; who: Who[]; looks: Record<string, TokenLook> }) {
+  const forMaster = plainText(loc.description_for_master);
+  const forPlayers = plainText(loc.description_for_players);
+  return (
+    <div className="space-y-3">
+      <div className="text-base font-semibold text-white">{loc.name}</div>
+      {locationHasMap(loc) ? (
+        <div className="h-40 overflow-hidden rounded border border-gray-700">
+          <MapViewerPure location={loc} interactive={false} dimHidden className="h-full w-full" />
+        </div>
+      ) : null}
+      {forMaster ? (
+        <div>
+          <div className="mb-0.5 text-[11px] uppercase tracking-wide text-gray-500">Мастеру</div>
+          <p className="line-clamp-6 text-sm text-gray-200">{forMaster}</p>
+        </div>
+      ) : null}
+      {forPlayers && forPlayers !== forMaster ? (
+        <div>
+          <div className="mb-0.5 text-[11px] uppercase tracking-wide text-gray-500">Игрокам</div>
+          <p className="line-clamp-4 text-sm text-gray-300">{forPlayers}</p>
+        </div>
+      ) : null}
+      {who.length ? <WhoSquares who={who} looks={looks} /> : <div className="text-xs text-gray-500">Здесь никого и ничего.</div>}
+    </div>
+  );
+}
+
 /**
- * Локации сцены деревом. Клик выбирает, «Перенести сцену сюда» применяет:
- * так можно спокойно походить по дереву и посмотреть карты.
+ * Локации сцены деревом. Наведи на имя — большая карточка локации;
+ * кнопка «Сюда» на строке переносит сцену.
  */
 export function LocationTreeTab({
   locations,
@@ -85,7 +157,6 @@ export function LocationTreeTab({
   onApply: (locationId: string) => void;
 }) {
   const currentId = String(scene.location?.id ?? '');
-  const [picked, setPicked] = useState<string | null>(null);
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
   const [showWho, setShowWho] = useState(true);
 
@@ -103,8 +174,6 @@ export function LocationTreeTab({
     [children, locations, rootId],
   );
   const where = useMemo(() => whoIsWhere(scenes), [scenes]);
-  const target = picked ?? currentId;
-  const targetName = locations.find((loc) => String(loc.id) === target)?.name ?? '';
 
   const toggle = (id: string) => setClosed((set) => {
     const next = new Set(set);
@@ -117,14 +186,14 @@ export function LocationTreeTab({
     const id = String(loc.id);
     const kids = children.get(id) ?? [];
     const open = !closed.has(id);
-    const who = showWho ? (where.get(id) ?? []) : [];
+    const all = where.get(id) ?? [];
+    const who = showWho ? all.filter((item) => item.kind !== 'item') : [];
     return (
       <div key={id}>
         <div
           style={{ paddingLeft: `${depth * 1.1}rem` }}
           className={cn(
-            'flex items-center gap-1.5 rounded py-0.5 pr-2 text-sm',
-            id === target && id !== currentId && 'bg-sky-900/50 ring-1 ring-sky-600',
+            'group flex items-center gap-1.5 rounded py-0.5 pr-1 text-sm hover:bg-gray-800/70',
             id === currentId && 'bg-emerald-900/40 ring-1 ring-emerald-600',
           )}
         >
@@ -137,10 +206,17 @@ export function LocationTreeTab({
             {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
           </button>
           <MapPeek loc={loc} />
-          <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => setPicked(id)} onDoubleClick={() => onApply(id)}>
-            {loc.name}
-            {id === currentId ? <span className="ml-2 text-[10px] text-emerald-300">сцена здесь</span> : null}
-          </button>
+          <HoverCard openDelay={350} closeDelay={80}>
+            <HoverCardTrigger asChild>
+              <span className="min-w-0 flex-1 cursor-default truncate">
+                {loc.name}
+                {id === currentId ? <span className="ml-2 text-[10px] text-emerald-300">сцена здесь</span> : null}
+              </span>
+            </HoverCardTrigger>
+            <HoverCardContent side="right" align="start" className="max-h-[80vh] w-[28rem] overflow-auto border-gray-700 bg-gray-900 p-3">
+              <LocationCard loc={loc} who={all} looks={looks} />
+            </HoverCardContent>
+          </HoverCard>
           {who.length ? (
             <span className="flex shrink-0 items-center gap-0.5">
               {who.slice(0, 8).map((item) => {
@@ -157,6 +233,16 @@ export function LocationTreeTab({
               {who.length > 8 ? <span className="text-[10px] text-gray-400">+{who.length - 8}</span> : null}
             </span>
           ) : null}
+          {id !== currentId ? (
+            <button
+              type="button"
+              title={`Перенести сцену в «${loc.name}»`}
+              onClick={() => onApply(id)}
+              className="flex shrink-0 items-center gap-1 rounded border border-gray-700 px-1.5 py-0.5 text-[11px] text-gray-300 opacity-0 hover:border-sky-500 hover:text-white group-hover:opacity-100 focus:opacity-100"
+            >
+              <LogIn className="h-3 w-3" /> Сюда
+            </button>
+          ) : null}
         </div>
         {open ? kids.map((kid) => row(kid, depth + 1)) : null}
       </div>
@@ -172,18 +258,10 @@ export function LocationTreeTab({
           Где персонажи и NPC
         </label>
         <span className="flex items-center gap-1 text-gray-500">
-          <MapIcon className="h-3 w-3" /> наведи на карту — увеличится
+          <MapIcon className="h-3 w-3" /> наведи на карту или имя — подробнее
         </span>
       </div>
       <div className="min-h-0 max-w-xl flex-1 overflow-auto">{roots.map((loc) => row(loc, 0))}</div>
-      <div className="flex items-center gap-2">
-        <Button size="sm" disabled={!picked || picked === currentId} onClick={() => { if (picked) { onApply(picked); setPicked(null); } }}>
-          Перенести сцену сюда{picked && picked !== currentId ? `: ${targetName}` : ''}
-        </Button>
-        {picked && picked !== currentId ? (
-          <Button size="sm" variant="outline" onClick={() => setPicked(null)}>Отмена</Button>
-        ) : null}
-      </div>
     </div>
   );
 }

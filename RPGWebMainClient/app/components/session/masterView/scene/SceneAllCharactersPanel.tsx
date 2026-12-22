@@ -12,6 +12,7 @@ import { ContextActions } from '@/app/components/common/DraggableSquare';
 import type { useSessionEntityDialogs } from '@/app/services/hooks/session/useSessionEntityDialogs';
 import { TableMapPreview } from '@/app/components/session/common/TableMapPreview';
 import { useTokenLooks } from './SceneCanvasView';
+import { LocationBrief } from './LocationBrief';
 
 const playerCharacterId = (p: any) => String(p?.character_id ?? p?.characterid ?? '');
 const charId = (c: any) => String(c?.id ?? '');
@@ -136,6 +137,11 @@ export default function SceneAllCharactersPanel({
                 ? 'Нет персонажей у игроков. Перетащи персонажа из вкладки Контент → Персонажи.'
                 : 'Нет персонажей, привязанных к игрокам.'}
             </div>
+          ) : null}
+          {isMaster ? (
+            <LocationBrief
+              location={(locations ?? []).find((loc: any) => String(loc.id) === String(sceneLocation?.id)) ?? sceneLocation}
+            />
           ) : null}
         </div>
 

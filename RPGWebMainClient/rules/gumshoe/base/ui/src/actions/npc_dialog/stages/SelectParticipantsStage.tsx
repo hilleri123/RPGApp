@@ -3,20 +3,9 @@
 import React, { useEffect, useState } from 'react';
 import { Users, Bot } from 'lucide-react';
 import { SceneEntitySquare } from '@/rules/common/ui';
+import { plainText } from '@/lib/plainText';
 
 function asStr(x: any, fb = '') { return String(x ?? '').trim() || fb; }
-
-/** Описание NPC хранится HTML-ом из редактора, в карточке выбора нужен простой текст. */
-function plainText(html: any): string {
-  return String(html ?? '')
-    .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<\/(p|div|li|h\d)>/gi, ' ')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 export function SelectParticipantsStage({ user_id, action, onSubmit, setSubmitEnabled }: any) {
   const scene      = action?.scene?.scene ?? {};

@@ -45,6 +45,8 @@ export function TableMapPreview({
     ? (shown.find((row) => row.canvas.id === picked) ?? shown[0])?.canvas ?? null
     : assignedCanvas(scene, userId);
   const map = canvasMapLocation(canvas, locations);
+  const sceneLocationId = String(scene.location?.id ?? '');
+  const offScene = Boolean(master && canvas && sceneLocationId && String(canvas.location_id) !== sceneLocationId);
 
   if (!canvas || !map) {
     return (
@@ -82,9 +84,18 @@ export function TableMapPreview({
       ) : (
         <div className="mb-1 truncate text-[10px] text-white/60">{canvas.name || 'Холст'}</div>
       )}
-      <div className="h-40 overflow-hidden rounded-md border border-gray-700 bg-gray-900">
+      <div className={cn('h-40 overflow-hidden rounded-md border bg-gray-900', offScene ? 'border-amber-500/70' : 'border-gray-700')}>
         <SceneCanvasView location={map} canvas={canvas} overlays={overlays} looks={looks} />
       </div>
+      {master ? (
+        offScene ? (
+          <div className="mt-1 text-[10px] leading-tight text-amber-300" title="Холст сделан по другой локации, чем та, где сейчас сцена">
+            Холст по «{map.name}», а сцена в «{scene.location?.name ?? '—'}»
+          </div>
+        ) : (
+          <div className="mt-1 text-[10px] text-white/40">Холст по локации сцены</div>
+        )
+      ) : null}
     </div>
   );
 }
