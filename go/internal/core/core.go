@@ -126,6 +126,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.campaignRoutes(mux)
 	s.applicationRoutes(mux)
 	s.masterApplicationRoutes(mux)
+	s.appGrantRoutes(mux)
 }
 
 // failure — ответ с ошибкой в том виде, в каком его ждёт клиент: {"detail": "..."}.

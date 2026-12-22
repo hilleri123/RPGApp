@@ -2368,7 +2368,7 @@ def twin_mask(body: Any) -> Any:
     if isinstance(body, tuple):
         return tuple(twin_mask(b) for b in body)
     if isinstance(body, dict):
-        return {k: (v is not None if k in ("id", "application_id", "player_character_id") or k.endswith("_at") else twin_mask(v))
+        return {k: (v is not None if k in ("id", "application_id", "player_character_id", "item_id", "item_request_id") or k.endswith("_at") else twin_mask(v))
                 for k, v in body.items()}
     return body
 
@@ -2621,4 +2621,135 @@ async def test_master_applications_answer_like_python(server):
         for t in (twin, other, guest):
             await t.close()
         for p in (gm, rival, player):
+            await p.close()
+
+
+async def test_application_grants_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twin = Twin(gm)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+
+    async def inventory(application: str) -> list:
+        rows = await conn.fetch("""SELECT g.name, g.tags::text, g.data::jsonb, ii.qty, ii.equipped, inv.name AS box, inv.is_default,
+                                   g.copied_from IS NOT NULL AS copy
+                                   FROM character_application a JOIN inventory inv ON inv.character_id = a.player_character_id
+                                   JOIN inventory_item ii ON ii.inventory_id = inv.id JOIN game_item g ON g.id = ii.item_id
+                                   WHERE a.id = $1 ORDER BY g.name""", uuid.UUID(application))
+        return [dict(r) | {"tags": json.loads(r["tags"])} for r in rows]
+
+    try:
+        rope, knife = uuid.uuid4(), uuid.uuid4()
+        await conn.execute("""INSERT INTO game_item (id, name, tags, data, description_for_players) VALUES
+                              ($1, 'Верёвка', '["template"]', '{"len": 10}', 'длинная'), ($2, 'Нож', NULL, NULL, NULL)""", rope, knife)
+        body = {"rule_id_str": "dungeon_world", "name": "Лучник", "tags": ["эльф"], "data": {"hp": 7}, "reviewer_id": gm.id}
+        ours = (await player.post("/applications", body))["id"]
+        theirs = (await player.post("/applications", body))["id"]
+        wish = {}
+        for app in (ours, theirs):
+            wish[app] = (await player.post(f"/applications/{app}/item-requests", {"requested_name": "Верёвка"}))["id"]
+
+        async def both_apps(method: str, tail: str, **kwargs: Any) -> tuple[httpx.Response, httpx.Response]:
+            go = await gm.http.request(method, f"/master/applications/{ours}{tail}", **kwargs)
+            py = await twin.py.request(method, f"/master/applications/{theirs}{tail}", **kwargs)
+            return go, py
+
+        def alike_twins(go: httpx.Response, py: httpx.Response, what: str) -> None:
+            a, b = twin_mask(shape(go)), twin_mask(shape(py))
+            assert a == b, f"{what}:\n{differ(a, b)}"
+
+        granted = {}
+        for what, extra in {"верёвка": {"item_id": str(rope), "master_comment": "держи"}, "ещё верёвка": {"item_id": str(rope)},
+                            "нож": {"item_id": str(knife)}}.items():
+            go = await gm.http.post(f"/master/applications/{ours}/grant-item", json=extra | {"item_request_id": wish[ours]})
+            py = await twin.py.post(f"/master/applications/{theirs}/grant-item", json=extra | {"item_request_id": wish[theirs]})
+            alike_twins(go, py, what)
+            granted[what] = (go.json()["id"], py.json()["id"])
+        assert await inventory(ours) == await inventory(theirs)
+        assert [(r["name"], r["qty"]) for r in await inventory(ours)] == [("Верёвка", 2), ("Нож", 1)]
+        for what, extra in {"без предмета": {}, "кривой предмет": {"item_id": "x"}, "null": {"item_id": None}}.items():
+            go, py = await both_apps("POST", "/grant-item", json=extra)
+            alike_twins(go, py, what)
+        go, py = await both_apps("GET", "")
+        alike_twins(go, py, "заявка с выдачей")
+
+        # Забрать: из стопки — одну, потом последнюю; второй раз — 404.
+        for what in ("ещё верёвка", "нож"):
+            go = await gm.http.delete(f"/master/applications/{ours}/grant-item/{granted[what][0]}")
+            py = await twin.py.delete(f"/master/applications/{theirs}/grant-item/{granted[what][1]}")
+            same(go, py, f"забрать: {what}")
+            assert await inventory(ours) == await inventory(theirs), what
+        go = await gm.http.delete(f"/master/applications/{ours}/grant-item/{granted['нож'][0]}")
+        py = await twin.py.delete(f"/master/applications/{theirs}/grant-item/{granted['нож'][1]}")
+        same(go, py, "забрать снова")
+        go, py = await both_apps("DELETE", "/grant-item/abc")
+        same(go, py, "забрать: не id")
+
+        # Одобрить: повторных копий нет, второй раз — 400.
+        for what in ("одобрить", "одобрить снова"):
+            go, py = await both_apps("POST", "/approve-and-create")
+            a, b = twin_mask(shape(go)), twin_mask(shape(py))
+            if a[0] == 200:
+                # Python отдаёт отзывы, загруженные до записи. У Go есть и новый.
+                assert go.json()["reviews"][-1]["comment"] == "Заявка одобрена. Персонаж создан."
+                a, b = (200, a[1] | {"reviews": None}), (200, b[1] | {"reviews": None})
+            assert a == b, f"{what}:\n{differ(a, b)}"
+        assert await inventory(ours) == await inventory(theirs)
+        character = "SELECT pc.name, pc.tags::text, pc.data::jsonb FROM player_character pc JOIN character_application a ON a.player_character_id = pc.id WHERE a.id = $1"
+        assert dict(await conn.fetchrow(character, uuid.UUID(ours))) == dict(await conn.fetchrow(character, uuid.UUID(theirs)))
+    finally:
+        await conn.close()
+        await twin.close()
+        for p in (gm, player):
+            await p.close()
+
+
+async def test_master_application_edit_answers_like_python(server):
+    import re
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twin = Twin(gm)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+
+    def pictures(value: Any) -> Any:
+        """Файл картинки у каждой стороны назван по своей заявке и времени."""
+        if isinstance(value, dict):
+            return {k: pictures(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return type(value)(pictures(v) for v in value)
+        if isinstance(value, str):
+            return re.sub(r"/application/(icon|img)/[^\"]+", r"/application/\1/FILE", value)
+        return value
+
+    try:
+        body = {"rule_id_str": "dungeon_world", "name": "Лучник", "tags": ["эльф"], "data": {"hp": 7}, "reviewer_id": gm.id}
+        ours = (await player.post("/applications", body))["id"]
+        theirs = (await player.post("/applications", body))["id"]
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+        for what, (form, files) in {
+            "поля": ({"name": "Лучница", "short_desc": "меткая", "tags": ["эльф", "лук"], "data": {"z": 1, "a": 2},
+                      "player_comment": None, "items_wish": "стрелы"}, None),
+            "адрес картинки": ({"name": "Лучница", "icon_url": "http://example.com/i.png", "img_url": "https://example.com"}, None),
+            "файлы": ({"name": "Лучница"}, {"icon_file": ("i.png", png, "image/png"), "img_file": ("big.webp", png, "image/webp")}),
+            "только имя": ({"name": "Лучница 2"}, None),
+        }.items():
+            data = {"data": json.dumps(form)}
+            go = await gm.http.put(f"/master/applications/{ours}", data=data, files=files)
+            py = await twin.py.put(f"/master/applications/{theirs}", data=data, files=files)
+            a, b = pictures(twin_mask(shape(go))), pictures(twin_mask(shape(py)))
+            assert a == b, f"{what}:\n{differ(a, b)}"
+            cols = """SELECT pc.name, pc.short_desc, pc.tags::text, pc.data::jsonb, pc.icon_url, pc.img_url FROM player_character pc
+                      JOIN character_application a ON a.player_character_id = pc.id WHERE a.id = $1"""
+            rows = [pictures(dict(await conn.fetchrow(cols, uuid.UUID(x)))) for x in (ours, theirs)]
+            rows = [r | {"tags": json.loads(r["tags"])} for r in rows]
+            assert rows[0] == rows[1], f"{what}: персонаж\n{differ(rows[0], rows[1])}"
+        for what, (path, data) in {"без data": (f"/master/applications/{ours}", {}),
+                                   "нет заявки": (f"/master/applications/{uuid.uuid4()}", {"data": json.dumps({"name": "x"})}),
+                                   "не id": ("/master/applications/abc", {"data": "{}"})}.items():
+            go, py = await twin.both("PUT", path, data=data)
+            same(go, py, what)
+    finally:
+        await conn.close()
+        await twin.close()
+        for p in (gm, player):
             await p.close()
