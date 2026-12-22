@@ -4,13 +4,26 @@ import { useCallback, useEffect, useState } from 'react';
 import { preparedSeedsApi, type PreparedSeed } from '@/app/services/api/preparedSeeds';
 
 const listeners = new Set<() => void>();
+// Последний известный запас по сессии: окно хода открывается уже с ним и сразу берёт жест,
+// не дожидаясь своей загрузки списка.
+const known = new Map<string, PreparedSeed[]>();
 
 export function notifyPreparedSeedsChanged() {
   listeners.forEach((listener) => listener());
 }
 
 export function usePreparedSeeds(sessionId: string | undefined) {
-  const [items, setItems] = useState<PreparedSeed[]>([]);
+  const [items, setItemsState] = useState<PreparedSeed[]>(() => (sessionId ? known.get(sessionId) ?? [] : []));
+  const setItems = useCallback(
+    (next: PreparedSeed[] | ((prev: PreparedSeed[]) => PreparedSeed[])) => {
+      setItemsState((prev) => {
+        const value = typeof next === 'function' ? next(prev) : next;
+        if (sessionId) known.set(sessionId, value);
+        return value;
+      });
+    },
+    [sessionId],
+  );
 
   const reload = useCallback(async () => {
     if (!sessionId) {
@@ -23,7 +36,7 @@ export function usePreparedSeeds(sessionId: string | undefined) {
     } catch {
       setItems([]);
     }
-  }, [sessionId]);
+  }, [sessionId, setItems]);
 
   useEffect(() => {
     void reload();
@@ -46,7 +59,7 @@ export function usePreparedSeeds(sessionId: string | undefined) {
       setItems((prev) => [...prev, row].sort((a, b) => a.position - b.position));
       notifyPreparedSeedsChanged();
     },
-    [sessionId],
+    [sessionId, setItems],
   );
 
   const remove = useCallback(
@@ -56,7 +69,7 @@ export function usePreparedSeeds(sessionId: string | undefined) {
       setItems((prev) => prev.filter((item) => item.id !== seedId));
       notifyPreparedSeedsChanged();
     },
-    [sessionId],
+    [sessionId, setItems],
   );
 
   const reorder = useCallback(
@@ -73,7 +86,7 @@ export function usePreparedSeeds(sessionId: string | undefined) {
         setItems(previous);
       }
     },
-    [sessionId, items],
+    [sessionId, items, setItems],
   );
 
   return { items, count: items.length, reload, add, remove, reorder };

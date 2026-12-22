@@ -79,6 +79,27 @@ async def test_player_shoots_monster(cellar):
     await t.settle()
 
 
+async def test_roll_steps_do_not_reload_the_scenario(cellar, server):
+    """Бросок и выбор карточек не меняют: стол не должен ради них перечитывать весь сценарий.
+
+    Раньше каждый шаг хода сбрасывал снимок сценария, и следующий шаг ждал его полной
+    загрузки — заготовленный жест подставлялся через секунды.
+    """
+    t, ghoul = cellar, cellar.npc("Гуль")
+    attack = await Move(t, "gumshoe.attack").start(t.a)
+    await t.settle()
+    loads = lambda: server.log_tail(10**9).count("load_entity_packs_for_session")  # noqa: E731
+    before = loads()
+    await attack.step(t.a, "attack.roll", target_npc_id=ghoul, weapon_item_id=t.prep_item("Револьвер"),
+                      weapon_mode="ranged", skill_points=2)
+    await attack.step(t.a, "attack.damage", canvas_seed=PNG)
+    await attack.step(t.a, "attack.result", damage_seed=PNG)
+    await t.settle()
+    assert loads() == before, "шаги броска перечитали сценарий"
+    await attack.step(t.m, "completed")
+    await eventually(lambda: "dead" in t.m.one("npc", ghoul)["tags"], what="урон по гулю")
+
+
 async def test_clue_is_secret_until_bought(cellar):
     t = cellar
     await t.m.act("create_obstacle", scene_id=t.scene_id, obstacle={"name": "Сейф", "data": SAFE})

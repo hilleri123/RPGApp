@@ -87,7 +87,12 @@ class SessionActionManager(SessionSceneManager):
                 raise OperationError("Ход уже убран")
             row.body = {**body, "_position": (row.body or {}).get("_position", 0)}
             await db.commit()
-        await self.invalidate_entity_cache()
+        if operations:
+            await self.invalidate_entity_cache()
+        else:
+            # Бросок или выбор ничего на карточках не меняет: сценарий перечитывать незачем,
+            # иначе каждый шаг хода ждёт полной загрузки сценария.
+            self._mark_visibility_dirty()
         for item_id in done.gone_from_scenes:
             await self.forget_object(item_id)
 

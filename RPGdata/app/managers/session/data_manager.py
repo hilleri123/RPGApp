@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from uuid import UUID
 
 from app.rules.types import ValidateResult
@@ -49,6 +51,8 @@ class SessionDataManager:
         self.launched_scenario_id = launched_scenario_id
         self._entity_cache: dict[UUID, ScenarioEntitiesSnapshot] = {}
         self._entity_generation = 0
+        # Чтение, которое уже идёт: одновременные запросы ждут его, а не грузят сценарий заново.
+        self._entity_loading: dict[UUID, tuple[int, asyncio.Future]] = {}
 
     def _session_key(self) -> str:
         if self.launched_scenario_id:
@@ -141,13 +145,26 @@ class SessionDataManager:
             return cached
 
         generation = self._entity_generation
-        async with AsyncSessionLocal() as db:
-            entities = await SessionEntityLoader(db).load_snapshot(scenario_id, use_cache=False)
+        pending = self._entity_loading.get(scenario_id)
+        if pending is not None and pending[0] == generation:
+            return await asyncio.shield(pending[1])
+
+        task = asyncio.ensure_future(self._read_entities(scenario_id))
+        self._entity_loading[scenario_id] = (generation, task)
+        try:
+            entities = await asyncio.shield(task)
+        finally:
+            if self._entity_loading.get(scenario_id, (None, None))[1] is task:
+                self._entity_loading.pop(scenario_id, None)
 
         # Пока читали, кто-то сбросил кэш: отдать снимок можно, запоминать нельзя.
         if generation == self._entity_generation:
             self._entity_cache[scenario_id] = entities
         return entities
+
+    async def _read_entities(self, scenario_id: UUID) -> ScenarioEntitiesSnapshot:
+        async with AsyncSessionLocal() as db:
+            return await SessionEntityLoader(db).load_snapshot(scenario_id, use_cache=False)
 
     async def invalidate_entity_cache(self) -> None:
         """Объекты сценария изменились: перечитать их и пересобрать зоны видимости.
