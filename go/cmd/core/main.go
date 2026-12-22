@@ -77,7 +77,10 @@ func run(log *slog.Logger) error {
 		SecretKey:    os.Getenv("SECRET_KEY"),
 		CookieSecure: cookieSecure(),
 		Python:       python,
-		Log:          log,
+		Rules:        &core.Rules{URL: env("RULES_URL", "http://rules:8095"), HTTP: web, Log: log},
+		Media: &core.Media{Root: env("MEDIA_ROOT", "/app/media"), URLPrefix: env("MEDIA_URL_PREFIX", "/media"),
+			BaseURL: env("BASE_URL", "http://localhost:6602/api")},
+		Log: log,
 	}
 	front := &http.Server{
 		Addr: env("CORE_ADDR", ":8000"), Handler: server.Handler(),

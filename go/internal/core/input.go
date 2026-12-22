@@ -25,6 +25,8 @@ type problem struct {
 type Body struct {
 	fields   map[string]json.RawMessage
 	problems []problem
+	root     *Body // у вложенного объекта ошибки копятся в корне
+	loc      []any // путь вложенного объекта: ["body", "scene_exposures", 0]
 }
 
 const maxBody = 8 << 20
@@ -35,6 +37,11 @@ func ReadBody(r *http.Request) (*Body, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseBody(raw)
+}
+
+// parseBody — то же для уже прочитанного JSON.
+func parseBody(raw []byte) (*Body, error) {
 	b := &Body{}
 	if err := json.Unmarshal(raw, &b.fields); err != nil || b.fields == nil {
 		return nil, failure{status: http.StatusUnprocessableEntity, problems: []problem{
@@ -48,15 +55,111 @@ func ReadBody(r *http.Request) (*Body, error) {
 func (b *Body) Has(name string) bool { _, ok := b.fields[name]; return ok }
 
 func (b *Body) bad(name, kind, msg string) {
-	b.problems = append(b.problems, problem{Type: kind, Loc: []any{"body", name}, Msg: msg})
+	root, loc := b, []any{"body"}
+	if b.root != nil {
+		root, loc = b.root, slices.Clone(b.loc)
+	}
+	if name != "" {
+		loc = append(loc, name)
+	}
+	root.problems = append(root.problems, problem{Type: kind, Loc: loc, Msg: msg})
+}
+
+func (b *Body) path() []any {
+	if b.root != nil {
+		return b.loc
+	}
+	return []any{"body"}
+}
+
+func (b *Body) top() *Body {
+	if b.root != nil {
+		return b.root
+	}
+	return b
+}
+
+// Objects — список вложенных объектов (List[Model] у pydantic); ошибки в них идут с полным путём.
+func (b *Body) Objects(name string) []*Body {
+	raw, ok := b.fields[name]
+	if !ok {
+		return nil
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil {
+		b.bad(name, "list_type", "Input should be a valid list")
+		return nil
+	}
+	out := make([]*Body, 0, len(items))
+	for i, item := range items {
+		loc := append(slices.Clone(b.path()), name, i)
+		sub := &Body{root: b.top(), loc: loc}
+		if json.Unmarshal(item, &sub.fields) != nil || sub.fields == nil {
+			sub.fields = map[string]json.RawMessage{}
+			sub.bad("", "model_type", "Input should be a valid dictionary or instance of a model")
+			continue
+		}
+		out = append(out, sub)
+	}
+	return out
+}
+
+// Float — число или fallback.
+func (b *Body) Float(name string, fallback float64) float64 {
+	if f := b.FloatOrNil(name); f != nil {
+		return *f
+	}
+	return fallback
+}
+
+// FloatOrNil — число или null.
+func (b *Body) FloatOrNil(name string) *float64 {
+	raw, ok := b.fields[name]
+	if !ok || isNull(raw) {
+		return nil
+	}
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		b.bad(name, "float_type", "Input should be a valid number")
+		return nil
+	}
+	switch x := v.(type) {
+	case float64:
+		return &x
+	case bool:
+		f := 0.0
+		if x {
+			f = 1
+		}
+		return &f
+	case string:
+		var f float64
+		if json.Unmarshal([]byte(strings.TrimSpace(x)), &f) != nil {
+			b.bad(name, "float_parsing", "Input should be a valid number, unable to parse string as a number")
+			return nil
+		}
+		return &f
+	}
+	b.bad(name, "float_type", "Input should be a valid number")
+	return nil
+}
+
+// Raw — поле как есть; nil, если не прислали или null.
+func (b *Body) Raw(name string) json.RawMessage {
+	raw, ok := b.fields[name]
+	if !ok || isNull(raw) {
+		return nil
+	}
+	return raw
 }
 
 // Err — ошибки разбора, если были.
 func (b *Body) Err() error {
-	if len(b.problems) == 0 {
+	root := b.top()
+	if len(root.problems) == 0 {
 		return nil
 	}
-	return failure{status: http.StatusUnprocessableEntity, problems: b.problems}
+	return failure{status: http.StatusUnprocessableEntity, problems: root.problems}
 }
 
 func isNull(raw json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(raw), []byte("null")) }
@@ -275,4 +378,18 @@ func (b *Body) oneOf(name string, options []string, nullable bool, kind string) 
 	msg := "Input should be " + strings.Join(quoted[:len(quoted)-1], ", ") + " or " + quoted[len(quoted)-1]
 	b.bad(name, kind, msg)
 	return nil
+}
+
+// Object — JSON-объект (Dict у pydantic), по умолчанию пустой. Числа остаются как есть.
+func (b *Body) Object(name string) map[string]any {
+	raw, ok := b.fields[name]
+	if !ok {
+		return map[string]any{}
+	}
+	var out map[string]any
+	if decodeNumbers(raw, &out) != nil || out == nil {
+		b.bad(name, "dict_type", "Input should be a valid dictionary")
+		return map[string]any{}
+	}
+	return out
 }

@@ -252,6 +252,7 @@ class Server:
                     "PGSSLMODE": "disable",
                     "AUTH_URL": AUTH_URL, "AUTH_SECRET_CORE": "dev-auth-core", "COOKIE_SECURE": "0",
                     "REDIS_URL": f"redis://redis:6379/{REDIS_DB}",
+                    "RULES_URL": self.rules.url, "MEDIA_ROOT": str(self.media),
                 })
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
