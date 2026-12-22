@@ -100,11 +100,14 @@ func (s *Server) toPython(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/me", s.me)
+	s.scenarioRoutes(mux)
 	s.noteRoutes(mux)
 	s.counterRoutes(mux)
 	s.tagRoutes(mux)
 	s.todoRoutes(mux)
 	s.frontRoutes(mux)
+	s.locationRoutes(mux)
+	s.storyBeatRoutes(mux)
 	s.npcRoutes(mux)
 	s.itemRoutes(mux)
 	s.characterRoutes(mux)

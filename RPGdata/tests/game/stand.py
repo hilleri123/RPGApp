@@ -162,6 +162,7 @@ class Rules:
 
     def __init__(self) -> None:
         self.down = False
+        self.refused_at = 0.0  # когда последний раз отказали: ядро после этого не спрашивает кнопки
         # Ответ на ход вместо сервиса: получает запрос ядра, None — пропустить к сервису.
         self.answer: Callable[[dict], dict | None] = lambda _request: None
         rules = self
@@ -170,6 +171,7 @@ class Rules:
             def do_POST(self) -> None:
                 raw = self.rfile.read(int(self.headers["Content-Length"]))
                 if rules.down:
+                    rules.refused_at = time.monotonic()
                     self.send_error(503)
                     return
                 own = rules.answer(json.loads(raw)) if self.path == "/turn" else None
@@ -193,6 +195,15 @@ class Rules:
 
     def restore(self) -> None:
         self.down, self.answer = False, lambda _request: None
+
+    async def recover(self) -> None:
+        """Поднять правила и переждать паузу ядра после отказа. Иначе следующий стол откроет
+        сцены без кнопок ходов: о кнопках ядро на Python молчащие правила какое-то время не спрашивает."""
+        from app.rules.client import REST_SECONDS
+        self.restore()
+        left = self.refused_at + REST_SECONDS - time.monotonic()
+        if left > 0:
+            await asyncio.sleep(left)
 
 
 class Server:
