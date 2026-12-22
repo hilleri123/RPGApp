@@ -2359,3 +2359,266 @@ async def test_campaigns_answer_like_python(server):
             await t.close()
         for p in (gm, other, player):
             await p.close()
+
+
+def twin_mask(body: Any) -> Any:
+    """Двойники: у каждой стороны свои id и время — сравниваем, есть ли они."""
+    if isinstance(body, list):
+        return [twin_mask(b) for b in body]
+    if isinstance(body, tuple):
+        return tuple(twin_mask(b) for b in body)
+    if isinstance(body, dict):
+        return {k: (v is not None if k in ("id", "application_id", "player_character_id") or k.endswith("_at") else twin_mask(v))
+                for k, v in body.items()}
+    return body
+
+
+async def test_applications_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    other = await stand.Person(server, name("другой")).sign_up()
+    me, them = Twin(player), Twin(other)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+
+    async def both_apps(method: str, ours: str, theirs: str, tail: str = "", **kwargs: Any) -> tuple[httpx.Response, httpx.Response]:
+        go = await player.http.request(method, f"/applications/{ours}{tail}", **kwargs)
+        py = await me.py.request(method, f"/applications/{theirs}{tail}", **kwargs)
+        return go, py
+
+    def alike_twins(go: httpx.Response, py: httpx.Response, what: str) -> None:
+        a, b = twin_mask(shape(go)), twin_mask(shape(py))
+        assert a == b, f"{what}:\n{differ(a, b)}"
+
+    try:
+        body = {"rule_id_str": "dungeon_world", "name": "Лучник", "short_desc": "меткий", "story": "<p>из леса</p>",
+                "tags": ["эльф"], "data": {"hp": 7}, "player_comment": "хочу в отряд", "items_wish": "лук",
+                "reviewer_id": gm.id}
+        main = await player.post("/applications", body)
+        plain = await player.post("/applications", {"rule_id_str": "dungeon_world", "name": "Без проверяющего", "data": {}})
+        await other.post("/applications", {"rule_id_str": "dungeon_world", "name": "Чужая", "data": {}})
+        sword = uuid.uuid4()
+        await conn.execute("""INSERT INTO game_item (id, name, tags, icon_url, description_for_players)
+                              VALUES ($1, 'Меч', '[]', 'http://x/s.png', 'острый')""", sword)
+        await conn.execute("""INSERT INTO character_application_item (id, application_id, item_id, master_comment, granted_at, granted_by_id)
+                              VALUES ($1, $2, $3, 'держи', now(), $4)""", uuid.uuid4(), uuid.UUID(main["id"]), sword, uuid.UUID(gm.id))
+        for i, (author, status, note) in enumerate([(gm.id, "needs_changes", False), (player.id, "needs_changes", True), (None, "submitted", False)]):
+            await conn.execute("""INSERT INTO application_review (id, application_id, author_id, status_set_to, comment, proposed_data,
+                                  is_player_note, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8))""",
+                               uuid.uuid4(), uuid.UUID(main["id"]), uuid.UUID(author) if author else None, status, f"отзыв {i}",
+                               '{"hp": 9}' if i == 0 else None, note, i)
+
+        # Чтение.
+        for what, path in {"список": "/applications", "по правилам": "/applications?rule_id_str=dungeon_world",
+                           "чужие правила": "/applications?rule_id_str=nope", "кусок": "/applications?skip=1&limit=1",
+                           "кривой": "/applications?limit=x", "проверяющие": "/applications/reviewers",
+                           "заявка": f"/applications/{main['id']}", "простая": f"/applications/{plain['id']}",
+                           "нет": f"/applications/{uuid.uuid4()}", "не id": "/applications/abc"}.items():
+            go, py = await me.both("GET", path)
+            same(go, py, what)
+        go, py = await them.both("GET", f"/applications/{main['id']}")
+        same(go, py, "чужая заявка")
+
+        # Пожелания: у каждой стороны своё, правка и удаление — на одном.
+        wishes = []
+        for what, wish in {"по имени": {"requested_name": "Лук", "player_comment": "!"}, "из каталога": {"requested_item_id": str(sword)},
+                           "пустое": {}}.items():
+            go, py = await me.both("POST", f"/applications/{main['id']}/item-requests", json=wish)
+            alike_twins(go, py, what)
+            wishes.append((go.json()["id"], py.json()["id"]))
+        for what, wish in {"кривой предмет": {"requested_item_id": "x"}, "не строка": {"requested_name": 5}}.items():
+            go, py = await me.both("POST", f"/applications/{main['id']}/item-requests", json=wish)
+            same(go, py, what)
+        go, py = await them.both("POST", f"/applications/{main['id']}/item-requests", json={})
+        same(go, py, "чужое пожелание")
+        first = wishes[0][0]
+        for what, wish in {"имя": {"requested_name": "Длинный лук"}, "null не трогает": {"player_comment": None}, "пусто": {}}.items():
+            go, py = await me.both("PUT", f"/applications/{main['id']}/item-requests/{first}", json=wish)
+            same(go, py, f"правка: {what}")
+        for what, path in {"нет": f"/applications/{main['id']}/item-requests/{uuid.uuid4()}",
+                           "чужая заявка": f"/applications/{plain['id']}/item-requests/{first}",
+                           "не id": f"/applications/{main['id']}/item-requests/abc"}.items():
+            go, py = await me.both("PUT", path, json={"requested_name": "x"})
+            same(go, py, f"правка: {what}")
+            go, py = await me.both("DELETE", path)
+            same(go, py, f"удаление: {what}")
+        go = await player.http.delete(f"/applications/{main['id']}/item-requests/{wishes[1][0]}")
+        py = await me.py.delete(f"/applications/{main['id']}/item-requests/{wishes[1][1]}")
+        same(go, py, "удаление")
+        go, py = await me.both("GET", f"/applications/{main['id']}")
+        same(go, py, "заявка с пожеланиями")
+
+        # Статусы: две одинаковые заявки, по одной на сторону.
+        ours = (await player.post("/applications", body))["id"]
+        theirs = (await player.post("/applications", body))["id"]
+        for what, tail in [("отправить", "/submit"), ("снова отправить", "/submit"), ("отозвать", "/withdraw"),
+                           ("снова отозвать", "/withdraw"), ("отправить ещё", "/submit")]:
+            go, py = await both_apps("POST", ours, theirs, tail)
+            alike_twins(go, py, what)
+        go, py = await both_apps("POST", ours, theirs, "/item-requests", json={"requested_name": "x"})
+        alike_twins(go, py, "пожелание не в черновике")
+        go, py = await both_apps("POST", ours, theirs, "/reviews", json={"comment": "вот"})
+        alike_twins(go, py, "ответ не на доработке")
+        go, py = await both_apps("DELETE", ours, theirs)
+        alike_twins(go, py, "удалить отправленную")
+        await conn.execute("UPDATE character_application SET status = 'needs_changes' WHERE id = ANY($1::uuid[])",
+                           [uuid.UUID(ours), uuid.UUID(theirs)])
+        for what, review in {"без текста": {}, "не строка": {"comment": 1}, "ответ": {"comment": "поправил"}}.items():
+            go, py = await both_apps("POST", ours, theirs, "/reviews", json=review)
+            alike_twins(go, py, what)
+        go, py = await both_apps("GET", ours, theirs)
+        alike_twins(go, py, "заявка с ответом")
+        go, py = await both_apps("DELETE", ours, theirs, f"/item-requests/{uuid.uuid4()}")
+        alike_twins(go, py, "удалить чужое пожелание на доработке")
+        await conn.execute("UPDATE character_application SET status = 'rejected' WHERE id = ANY($1::uuid[])",
+                           [uuid.UUID(ours), uuid.UUID(theirs)])
+        for what in ("удалить", "удалить снова"):
+            go, py = await both_apps("DELETE", ours, theirs)
+            alike_twins(go, py, what)
+
+        # Проверка данных правилами.
+        for what, check in {"верно": {"rule_id_str": "dungeon_world", "name": "x", "data": {"hp": 5}, "tags": ["a"]},
+                            "без данных": {"rule_id_str": "dungeon_world", "name": "x"},
+                            "чужие правила": {"rule_id_str": "nope", "name": "x"},
+                            "без имени": {"rule_id_str": "dungeon_world"}, "данные не объект": {"rule_id_str": "dungeon_world", "name": "x", "data": [1]},
+                            "пустые правила": {"rule_id_str": "", "name": "x"}}.items():
+            go, py = await me.both("POST", "/applications/validate", json=check)
+            same(go, py, f"проверка: {what}")
+    finally:
+        await conn.close()
+        for t in (me, them):
+            await t.close()
+        for p in (gm, player, other):
+            await p.close()
+
+
+async def test_application_create_answers_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    me = Twin(player)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        for what, body in {
+            "полная": {"rule_id_str": "dungeon_world", "name": "Лучник", "short_desc": "меткий", "story": "<p>лес</p>",
+                       "tags": ["эльф", "application_character"], "data": {"z": 1, "a": {"b": [1, 2]}}, "player_comment": "!",
+                       "items_wish": "лук", "reviewer_id": gm.id, "icon_url": "http://x/i.png"},
+            "простая": {"rule_id_str": "dungeon_world", "name": "Тень"},
+            "пустые данные": {"rule_id_str": "dungeon_world", "name": "Тень", "data": {}, "tags": []},
+        }.items():
+            go, py = await me.both("POST", "/applications", json=body)
+            a, b = twin_mask(shape(go)), twin_mask(shape(py))
+            assert a == b, f"{what}:\n{differ(a, b)}"
+            assert go.status_code == 201
+            cols = """SELECT name, short_desc, story, tags::text, data::jsonb, icon_url, img_url, bound_user_id, location_id,
+                      source_entity_id, copied_from FROM player_character WHERE id = $1"""
+            rows = [dict(await conn.fetchrow(cols, uuid.UUID(r.json()["player_character_id"]))) for r in (go, py)]
+            rows = [r | {"tags": json.loads(r["tags"])} for r in rows]
+            assert rows[0] == rows[1], f"{what}: персонаж\n{differ(rows[0], rows[1])}"
+            app_cols = "SELECT tags::text, data::jsonb, status::text, is_result_snapshot, source_kind FROM character_application WHERE id = $1"
+            apps = [dict(await conn.fetchrow(app_cols, uuid.UUID(r.json()["id"]))) for r in (go, py)]
+            assert apps[0] | {"tags": json.loads(apps[0]["tags"])} == apps[1] | {"tags": json.loads(apps[1]["tags"])}, what
+        for what, body in {
+            "без имени": {"rule_id_str": "dungeon_world"}, "без правил": {"name": "x"},
+            "данные null": {"rule_id_str": "dungeon_world", "name": "x", "data": None},
+            "данные список": {"rule_id_str": "dungeon_world", "name": "x", "data": [1]},
+            "кривая картинка": {"rule_id_str": "dungeon_world", "name": "x", "icon_url": "ftp://x"},
+            "проверяющий игрок": {"rule_id_str": "dungeon_world", "name": "x", "reviewer_id": player.id},
+            "нет проверяющего": {"rule_id_str": "dungeon_world", "name": "x", "reviewer_id": str(uuid.uuid4())},
+            "кривой проверяющий": {"rule_id_str": "dungeon_world", "name": "x", "reviewer_id": "x"},
+        }.items():
+            go, py = await me.both("POST", "/applications", json=body)
+            same(go, py, what)
+    finally:
+        await conn.close()
+        await me.close()
+        for p in (gm, player):
+            await p.close()
+
+
+async def test_master_applications_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    rival = await stand.Person(server, name("другой мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twin, other, guest = Twin(gm), Twin(rival), Twin(player)
+    try:
+        body = {"rule_id_str": "dungeon_world", "name": "Лучник", "data": {"hp": 7}, "reviewer_id": gm.id}
+        mine = await player.post("/applications", body)
+        free = await player.post("/applications", {"rule_id_str": "dungeon_world", "name": "Ничья", "data": {}})
+        foreign = await player.post("/applications", body | {"reviewer_id": rival.id})
+        wish = await player.post(f"/applications/{mine['id']}/item-requests", {"requested_name": "Лук"})
+        for app in (mine, free, foreign):
+            await player.post(f"/applications/{app['id']}/submit")
+
+        for what, path in {"список": "/master/applications", "статус": "/master/applications?status=submitted",
+                           "плохой статус": "/master/applications?status=boss", "правила": "/master/applications?rule_id_str=dungeon_world",
+                           "игрок": f"/master/applications?user_id={player.id}", "кривой игрок": "/master/applications?user_id=x",
+                           "кусок": "/master/applications?skip=1&limit=1",
+                           "своя": f"/master/applications/{mine['id']}", "ничья": f"/master/applications/{free['id']}",
+                           "чужая": f"/master/applications/{foreign['id']}", "нет": f"/master/applications/{uuid.uuid4()}",
+                           "не id": "/master/applications/abc"}.items():
+            go, py = await twin.both("GET", path)
+            same(go, py, what)
+        go, py = await guest.both("GET", "/master/applications")
+        same(go, py, "не мастер")
+
+        # Пожелание: решение пишется в одно и то же, сравниваем по очереди.
+        base = f"/master/applications/{mine['id']}/decide-item-request"
+        for what, (path, decision) in {
+            "одобрить": (f"{base}/{wish['id']}", {"status": "approved", "master_comment": "бери"}),
+            "без комментария": (f"{base}/{wish['id']}", {"status": "modified"}),
+            "плохой статус": (f"{base}/{wish['id']}", {"status": "maybe"}),
+            "нет пожелания": (f"{base}/{uuid.uuid4()}", {"status": "approved"}),
+            "чужая заявка": (f"/master/applications/{foreign['id']}/decide-item-request/{wish['id']}", {"status": "approved"}),
+        }.items():
+            go, py = await twin.both("POST", path, json=decision)
+            a, b = twin_mask(shape(go)), twin_mask(shape(py))
+            assert a == b, f"{what}:\n{differ(a, b)}"
+
+        # Решение по заявке: две одинаковые, по одной на сторону.
+        ours = (await player.post("/applications", body))["id"]
+        theirs = (await player.post("/applications", body))["id"]
+
+        async def both_review(review: dict) -> tuple[httpx.Response, httpx.Response]:
+            go = await gm.http.post(f"/master/applications/{ours}/review", json=review)
+            py = await twin.py.post(f"/master/applications/{theirs}/review", json=review)
+            return go, py
+
+        for what, review in {"черновик": {"new_status": "in_review"}, "без статуса": {}, "чужой статус": {"new_status": "won"}}.items():
+            go, py = await both_review(review)
+            a, b = twin_mask(shape(go)), twin_mask(shape(py))
+            assert a == b, f"{what}:\n{differ(a, b)}"
+        for app in (ours, theirs):
+            await player.post(f"/applications/{app}/submit")
+        for what, review in {
+            "смотрю": {"new_status": "in_review", "comment": "читаю"},
+            "доработать": {"new_status": "needs_changes", "comment": "мало", "proposed_data": {"hp": 9}},
+            "данные не объект": {"new_status": "approved", "proposed_data": [1]},
+            "снова доработать": {"new_status": "needs_changes"},
+            "отклонить": {"new_status": "rejected"},
+            "после отказа": {"new_status": "approved"},
+        }.items():
+            go, py = await both_review(review)
+            a, b = twin_mask(shape(go)), twin_mask(shape(py))
+            if a[0] == 200:
+                # Python отдаёт отзывы, загруженные до записи: нового в ответе нет. У Go он есть.
+                assert go.json()["reviews"][-1]["status_set_to"] == review["new_status"], go.text
+                a, b = (200, a[1] | {"reviews": None}), (200, b[1] | {"reviews": None})
+            assert a == b, f"{what}:\n{differ(a, b)}"
+        go, py = await twin.both("GET", f"/master/applications/{ours}")
+        n_go = len(go.json()["reviews"])
+        go, py = await twin.both("GET", f"/master/applications/{theirs}")
+        assert n_go == len(go.json()["reviews"]) == 3  # смотрю, доработать, отклонить
+        go = await rival.http.post(f"/master/applications/{mine['id']}/review", json={"new_status": "in_review"})
+        py = await other.py.post(f"/master/applications/{mine['id']}/review", json={"new_status": "in_review"})
+        same(go, py, "чужая на проверку")
+
+        for what, check in {"верно": {"rule_id_str": "dungeon_world", "name": "x", "data": {"hp": 5}},
+                            "чужие правила": {"rule_id_str": "nope", "name": "x"}, "без имени": {"rule_id_str": "dungeon_world"}}.items():
+            go, py = await twin.both("POST", "/master/applications/validate", json=check)
+            same(go, py, f"проверка: {what}")
+        go, py = await guest.both("POST", "/master/applications/validate", json={"rule_id_str": "dungeon_world", "name": "x"})
+        same(go, py, "проверка: не мастер")
+    finally:
+        for t in (twin, other, guest):
+            await t.close()
+        for p in (gm, rival, player):
+            await p.close()
