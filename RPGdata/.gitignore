@@ -172,3 +172,5 @@ cython_debug/
 
 
 media
+# Ядро на Go для стенда тестов: собирает run-tests.sh.
+.core/

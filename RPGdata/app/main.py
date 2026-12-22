@@ -49,6 +49,9 @@ async def lifespan(app: FastAPI):
         logger.exception("turning off merge_scenes_for_players failed")
     music = asyncio.create_task(watch_music())
     events = asyncio.create_task(outbox.publisher())
+    from app.services.session_live_sync import listen_core_changes
+
+    from_go = asyncio.create_task(listen_core_changes())
     scheduler.start()
     try:
         yield
@@ -58,6 +61,7 @@ async def lifespan(app: FastAPI):
         moving.cancel()
         music.cancel()
         events.cancel()
+        from_go.cancel()
         await rabbitmq.close()
 
 

@@ -16,6 +16,11 @@ COPY --from=build /out/auth /auth
 COPY --from=build --chown=65532:65532 /keys /keys
 ENTRYPOINT ["/auth"]
 
+# Ядро на Go. Пока переезд идёт, стоит входной дверью перед ядром на Python.
+FROM gcr.io/distroless/static-debian12:nonroot AS core
+COPY --from=build /out/core /core
+ENTRYPOINT ["/core"]
+
 FROM gcr.io/distroless/static-debian12:nonroot AS rules
 COPY --from=build /out/rules /rules
 ENTRYPOINT ["/rules"]

@@ -117,3 +117,39 @@ async def notify_session_snapshot_entity_change(
                 _send_later(sm.push_entity_updates(session_sockets(sid), rest))
         except Exception:
             logger.exception("notify_session_snapshot_entity_change failed session=%s", sid)
+
+
+# Ядро на Go правит запущенные сценарии само и сообщает сюда: столы держит пока Python.
+CORE_CHANGES = "core:scenario_changed"
+
+
+async def listen_core_changes() -> None:
+    """Разнести по своим столам правку, сделанную ядром на Go. Уйдёт вместе с Python."""
+    import json
+
+    from app.infrastructure.database import AsyncSessionLocal
+    from app.infrastructure.redis_service import redis_client
+
+    while True:
+        pubsub = redis_client.pubsub()
+        try:
+            await pubsub.subscribe(CORE_CHANGES)
+            async for message in pubsub.listen():
+                if message.get("type") != "message":
+                    continue
+                body = json.loads(message["data"])
+                deleted = body.get("deleted_id")
+                async with AsyncSessionLocal() as db:
+                    await notify_session_snapshot_entity_change(
+                        db, UUID(body["scenario_id"]), list(body.get("fields") or []),
+                        deleted_id=UUID(deleted) if deleted else None)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("сигнал от ядра на Go не разобран")
+            await asyncio.sleep(1)
+        finally:
+            try:
+                await pubsub.aclose()
+            except Exception:
+                pass

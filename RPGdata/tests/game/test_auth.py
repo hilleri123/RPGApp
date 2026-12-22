@@ -261,3 +261,39 @@ async def test_game_goes_on_while_auth_is_down(monkeypatch):
     with pytest.raises(HTTPException) as refused:
         await tokens.renew("любой")
     assert refused.value.status_code == 503
+
+
+# ── Ядро на Go ──────────────────────────────────────────────────────────────
+
+
+@pytest.mark.skipif(not stand.CORE_BIN.exists(), reason="ядро на Go не собрано")
+async def test_go_core_answers_me_like_python(server, name):
+    """/auth/me переехал в Go: ответ, отказ и продление входа — такие же, как у Python."""
+    person = await sign_up(server, name)
+    python = f"http://127.0.0.1:{server.python_port}"
+
+    async def both(**cookies: str) -> tuple[httpx.Response, httpx.Response]:
+        async with httpx.AsyncClient(base_url=server.http, cookies=cookies) as go, \
+                httpx.AsyncClient(base_url=python, cookies=cookies) as py:
+            return await go.get("/auth/me"), await py.get("/auth/me")
+
+    cases = {
+        "живой вход": {"access_token": person.http.cookies.get("access_token")},
+        "старый вход": {"access_token": old_token(person.id, "access")},
+        "без входа": {},
+        "чужая подпись": {"access_token": old_token(person.id, "access", key="не тот ключ")},
+    }
+    for what, cookies in cases.items():
+        go, py = await both(**cookies)
+        assert (go.status_code, go.json()) == (py.status_code, py.json()), what
+
+    # Короткий токен кончился: оба продлевают вход по второй куке и отдают новые куки.
+    go, py = await both(access_token=old_token(person.id, "access", left=-5),
+                        refresh_token=old_token(person.id, "refresh"))
+    assert (go.status_code, go.json()) == (py.status_code, py.json())
+    for done in (go, py):
+        assert jwt.get_unverified_header(done.cookies["access_token"])["alg"] == "ES256"
+        flags = [h.lower() for h in done.headers.get_list("set-cookie")]
+        assert any(h.startswith("access_token=") and "httponly" in h and "samesite=lax" in h for h in flags)
+        assert any(h.startswith("refresh_token=") and "max-age=1209600" in h for h in flags)
+    await person.close()

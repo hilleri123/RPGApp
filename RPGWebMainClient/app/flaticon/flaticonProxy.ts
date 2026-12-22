@@ -2,7 +2,7 @@ const SITE = 'https://www.flaticon.com';
 const HOME = 'https://www.flaticon.com/ru/free-icons/';
 // Прямой вызов контейнера app, мимо nginx. На проде ROOT_PATH пустой, поэтому
 // префикс /api здесь не нужен: его срезает только nginx перед uvicorn.
-const API = process.env.APP_ORIGIN ?? 'http://app:8000';
+const API = process.env.APP_ORIGIN ?? 'http://core:8000';
 
 const BROWSER = {
   'User-Agent':

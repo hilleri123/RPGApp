@@ -1,0 +1,140 @@
+// Package core — ядро на Go. Пока переезд идёт, оно стоит входной дверью перед ядром
+// на Python: свои ручки обслуживает само, остальное передаёт дальше как есть.
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+
+	"rpg/internal/auth"
+)
+
+// Server — ядро. Поля заполняет main.
+type Server struct {
+	DB *pgxpool.Pool
+	// Redis — общий с ядром на Python: очередь стола и сигналы столам.
+	Redis *redis.Client
+	// Keys проверяет токены людей открытым ключом auth.
+	Keys *auth.Verifier
+	// Accounts продлевает вход и знает учётные записи. Без него ядро всё равно пускает
+	// тех, чей короткий токен ещё жив.
+	Accounts *Accounts
+	// SecretKey — ключ, которым ядро на Python подписывало входы до появления auth.
+	SecretKey string
+	// CookieSecure — сайт открыт по HTTPS: куки только по нему и для окна Telegram.
+	CookieSecure bool
+	// Python — адрес ядра на Python: всё, что ещё не переехало.
+	Python *url.URL
+	Log    *slog.Logger
+
+	own *http.ServeMux
+}
+
+// Handler — входная дверь.
+func (s *Server) Handler() http.Handler {
+	s.own = http.NewServeMux()
+	s.routes(s.own)
+	rest := &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(s.Python)
+			// Ядро на Python строит ссылки по адресу, на который к нему пришли.
+			r.Out.Host = r.In.Host
+			r.SetXForwarded()
+		},
+		// Музыка и выгрузки идут потоком: копить их здесь незачем.
+		FlushInterval: -1,
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if !errors.Is(err, context.Canceled) {
+				s.Log.Warn("ядро на Python не ответило", "path", r.URL.Path, "err", err)
+			}
+			fail(w, http.StatusBadGateway, "Сервер недоступен, попробуйте ещё раз")
+		},
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h := s.ownHandler(r); h != nil {
+			h.ServeHTTP(w, r)
+			return
+		}
+		rest.ServeHTTP(w, r)
+	})
+}
+
+// ownHandler — ручка, которая уже переехала. Браузер приходит с /api (так его зовёт nginx
+// или Next.js), сервисы — без: ядро на Python понимает оба вида, и Go тоже.
+func (s *Server) ownHandler(r *http.Request) http.Handler {
+	path := r.URL.Path
+	if rest, ok := strings.CutPrefix(path, "/api/"); ok {
+		path = "/" + rest
+	}
+	probe := r.Clone(r.Context())
+	probe.URL.Path, probe.URL.RawPath = path, ""
+	h, pattern := s.own.Handler(probe)
+	if pattern == "" {
+		return nil
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path, r.URL.RawPath = path, ""
+		r.Pattern = pattern
+		h.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /auth/me", s.me)
+}
+
+// failure — ответ с ошибкой в том виде, в каком его ждёт клиент: {"detail": "..."}.
+type failure struct {
+	status int
+	detail string
+	// problems — ошибки разбора тела, как их отдаёт FastAPI: detail — список.
+	problems []problem
+}
+
+// coded — ошибка с машинным кодом, по нему клиент решает, что делать (stale_card).
+type coded struct {
+	failure
+	code string
+}
+
+func (c coded) Error() string { return c.detail }
+
+func (f failure) Error() string { return f.detail }
+
+func fail(w http.ResponseWriter, status int, detail string) {
+	write(w, status, map[string]string{"detail": detail})
+}
+
+func write(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+// answer пишет ответ ручки или её ошибку.
+func (s *Server) answer(w http.ResponseWriter, r *http.Request, body any, err error) {
+	var f failure
+	var c coded
+	switch {
+	case err == nil:
+		write(w, http.StatusOK, body)
+	case errors.As(err, &f) && f.problems != nil:
+		write(w, f.status, map[string]any{"detail": f.problems})
+	case errors.As(err, &c):
+		write(w, c.status, map[string]string{"detail": c.detail, "code": c.code})
+	case errors.As(err, &f):
+		fail(w, f.status, f.detail)
+	default:
+		s.Log.Error("ручка упала", "path", r.URL.Path, "err", err)
+		fail(w, http.StatusInternalServerError, "Внутренняя ошибка сервера")
+	}
+}

@@ -13,8 +13,14 @@ require (
 	github.com/pion/turn/v4 v4.0.0
 	github.com/pion/webrtc/v4 v4.1.2
 	github.com/rabbitmq/amqp091-go v1.17.0
+	github.com/redis/go-redis/v9 v9.24.1
 	golang.org/x/crypto v0.62.0
 	modernc.org/sqlite v1.64.0
+)
+
+require (
+	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	go.uber.org/atomic v1.12.0 // indirect
 )
 
 require (

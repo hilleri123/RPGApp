@@ -33,8 +33,9 @@ services:
       timeout: 5s
       retries: 3
       start_period: 40s
+    # 6601 занимает ядро на Go (core); сюда — только чтобы спросить Python напрямую.
     ports:
-      - "6601:8000"
+      - "6609:8000"
     volumes:
       - ./RPGdata:/app
       - media_data:/app/media
@@ -48,6 +49,34 @@ services:
       auth:
         condition: service_started
 
+
+  core:
+    # Ядро на Go: входная дверь перед app. После правки Go — docker compose up -d --build core.
+    mem_limit: 128m
+    cpus: 1
+    build:
+      context: ./go
+      target: core
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: rpg_sessions
+      PGSSLMODE: disable
+      ENV: development
+      SECRET_KEY: ${SECRET_KEY}
+      AUTH_URL: http://auth:8091
+      AUTH_SECRET_CORE: ${AUTH_SECRET_CORE:-dev-auth-core}
+      PYTHON_URL: http://app:8000
+      TZ: Europe/Moscow
+    ports:
+      - "6601:8000"
+    depends_on:
+      app:
+        condition: service_started
+      auth:
+        condition: service_started
 
   auth:
     # Общий вход: имена, пароли, Telegram, токены людей и сервисов. Свои таблицы — в схеме auth.
@@ -206,7 +235,7 @@ services:
       BOT_TOKEN: ${BOT_TOKEN}
       WEB_CLIENT_URL: ${WEB_CLIENT_URL:-http://localhost:6602}
       RABBIT_URL: ${RABBIT_URL:-amqp://rpg:rpg@rabbitmq:5672/}
-      API_URL: http://app:8000
+      API_URL: http://core:8000
       AUTH_URL: http://auth:8091
       AUTH_SECRET_BOT: ${AUTH_SECRET_BOT:-dev-auth-bot}
       TRANSCRIPT_URL: http://transcript:8094
@@ -229,7 +258,7 @@ services:
       target: table
     restart: unless-stopped
     environment:
-      CORE_URL: http://app:8000
+      CORE_URL: http://core:8000
       TRANSCRIPT_URL: http://transcript:8094
       TABLE_BRIDGE_TOKEN: ${TABLE_BRIDGE_TOKEN:-dev-table-bridge}
       SITE_URL: http://localhost:6602
@@ -252,7 +281,7 @@ services:
       target: mcp
     restart: unless-stopped
     environment:
-      MASTER_API_URL: http://app:8000/api/v1
+      MASTER_API_URL: http://core:8000/api/v1
       TZ: Europe/Moscow
     depends_on:
       app:
@@ -283,7 +312,7 @@ services:
       PGUSER: postgres
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: rpg_sessions
-      CORE_URL: http://app:8000
+      CORE_URL: http://core:8000
       AUTH_URL: http://auth:8091
       AUTH_SECRET_TRANSCRIPT: ${AUTH_SECRET_TRANSCRIPT:-dev-auth-transcript}
       RABBIT_URL: ${RABBIT_URL:-amqp://rpg:rpg@rabbitmq:5672/}

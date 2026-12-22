@@ -4,6 +4,8 @@
 set -u
 cd "$(dirname "$0")"
 logs=$(mktemp -d)
+# Стенд ходит через ядро на Go, как браузер на проде. Собирается здесь, на рабочей машине.
+(cd go && CGO_ENABLED=0 nice -n 10 go build -trimpath -o ../RPGdata/.core/core ./cmd/core) || { echo "ядро на Go не собралось"; exit 1; }
 run() { # run <имя> <номер части> <аргументы pytest…>
   local name=$1 part=$2; shift 2
   docker compose -f compose.dev.yml exec -T -e GAME_TESTS_PART="$part" app \
