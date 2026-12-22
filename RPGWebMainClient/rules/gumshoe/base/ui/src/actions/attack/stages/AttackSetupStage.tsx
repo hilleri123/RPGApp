@@ -16,10 +16,15 @@ export function AttackSetupStage({ user_id, action, value, patch, onSubmit, setS
 
   const isGm: boolean = action?.participants?.gmUserId === user_id;
 
+  // Игроку карточка NPC приходит без полей: здоровья он не знает. Тогда живым считаем всякого
+  // без тега dead — его ставит сам ход, когда NPC падает.
   const aliveNpcs: any[] = useMemo(() =>
-    (scene?.npcs ?? []).filter((n: any) =>
-      !n.tags?.includes('dead') && (n.data?.skills?.health ?? 0) > 0
-    ), [scene]);
+    (scene?.npcs ?? []).filter((n: any) => {
+      if (n.tags?.includes('dead')) return false;
+      const health = n.data?.skills?.health;
+      if (health === undefined || health === null || health === '') return true;
+      return !(Number(health) <= 0);
+    }), [scene]);
 
   const chars: any[] = scene?.characters ?? [];
 
