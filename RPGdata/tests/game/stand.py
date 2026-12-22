@@ -45,6 +45,9 @@ AUTH_URL = f"http://{AUTH_HOST}:{AUTH_PORT}"
 TRANSCRIPT_HOST, TRANSCRIPT_PORT, TRANSCRIPT_SCHEMA = "transcript-test", 8094, "transcript_test"
 TRANSCRIPT_URL = f"http://{TRANSCRIPT_HOST}:{TRANSCRIPT_PORT}"
 CORE_PORT = 6699 - PART
+# Ядро на Go стоит входной дверью: свои ручки обслуживает само, остальное отдаёт Python.
+# Собирает его run-tests.sh. Нет файла — стенд идёт без него, прямо в Python.
+CORE_BIN = APP_ROOT / ".core" / "core"
 # Правила — настоящий сервис rules, но через посредника: тест может его «уронить» или ответить за него.
 RULES_HOST, RULES_PORT = "rules", 8095
 
@@ -200,6 +203,8 @@ class Server:
         self.media = Path(tempfile.gettempdir()) / f"rpg-game-tests-media-{self.port}"
         self.log_path = Path(tempfile.gettempdir()) / f"rpg-game-tests-{self.port}.log"
         self.process: subprocess.Popen | None = None
+        self.front: subprocess.Popen | None = None
+        self.python_port = self.port - 100 if CORE_BIN.exists() else self.port
         self.rabbit_url = ""
         self.rules = Rules()
 
@@ -234,9 +239,20 @@ class Server:
         }
         self.process = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0",
-             "--port", str(self.port), "--log-level", "warning"],
+             "--port", str(self.python_port), "--log-level", "warning"],
             cwd=APP_ROOT, env=env, stdout=self.log_path.open("ab"), stderr=subprocess.STDOUT,
         )
+        if CORE_BIN.exists() and (self.front is None or self.front.poll() is not None):
+            self.front = subprocess.Popen(
+                [str(CORE_BIN)], cwd=APP_ROOT, stdout=self.log_path.open("ab"), stderr=subprocess.STDOUT, env={
+                    **os.environ,
+                    "CORE_ADDR": f":{self.port}",
+                    "PYTHON_URL": f"http://127.0.0.1:{self.python_port}",
+                    "PGHOST": PG_HOST, "PGUSER": PG_USER, "PGPASSWORD": PG_PASSWORD, "PGDATABASE": TEST_DB,
+                    "PGSSLMODE": "disable",
+                    "AUTH_URL": AUTH_URL, "AUTH_SECRET_CORE": "dev-auth-core", "COOKIE_SECURE": "0",
+                    "REDIS_URL": f"redis://redis:6379/{REDIS_DB}",
+                })
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
@@ -248,7 +264,12 @@ class Server:
                 time.sleep(0.2)
         raise RuntimeError("сервер стенда не поднялся:\n" + self.log_tail())
 
-    def stop(self) -> None:
+    def stop(self, *, front: bool = False) -> None:
+        """Остановить ядро на Python. Входную дверь на Go — только когда стенд закрывается:
+        игра «падения сервера» роняет то, что за ней."""
+        if front and self.front and self.front.poll() is None:
+            self.front.terminate()
+            self.front.wait(timeout=15)
         if self.process and self.process.poll() is None:
             self.process.terminate()
             try:

@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 
-const APP_ORIGIN = process.env.APP_ORIGIN ?? 'http://app:8000'
+// Ядро: входная дверь на Go (core), за ней — Python.
+const APP_ORIGIN = process.env.APP_ORIGIN ?? 'http://core:8000'
 
 
 const nextConfig = {
@@ -36,7 +37,7 @@ const nextConfig = {
   },
   async rewrites() {
     return [
-      { source: '/api/:path*', destination: 'http://app:8000/api/:path*' },
+      { source: '/api/:path*', destination: `${APP_ORIGIN}/api/:path*` },
       // Инструменты для ИИ: сервис go/cmd/mcp.
       { source: '/mcp', destination: 'http://mcp:8090/mcp' },
       // Сервис переговорки: go/cmd/table. На поддомене эта дорога не нужна, см. TABLE_PUBLIC_URL.

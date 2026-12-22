@@ -65,8 +65,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 40s
-    ports:
-      - "6601:8000"
+    # Снаружи его не видно: запросы приходят через ядро на Go (core).
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -80,6 +79,40 @@ services:
         condition: service_started
     volumes:
       - media_data:/app/media
+
+  core:
+    # Ядро на Go. Входная дверь: переехавшие ручки обслуживает само, остальное отдаёт app.
+    mem_limit: 128m
+    cpus: 1
+    build:
+      context: ./go
+      target: core
+    image: rpgzona/core:latest
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: rpg_sessions
+      PGSSLMODE: disable
+      ENV: production
+      SECRET_KEY: ${SECRET_KEY}
+      AUTH_URL: http://auth:8091
+      AUTH_SECRET_CORE: "${AUTH_SECRET_CORE:?его создаёт deploy.sh}"
+      PYTHON_URL: http://app:8000
+      TZ: Europe/Moscow
+    ports:
+      - "6601:8000"
+    depends_on:
+      app:
+        condition: service_started
+      auth:
+        condition: service_started
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   auth:
     # Общий вход: имена, пароли, Telegram, токены людей и сервисов. Свои таблицы — в схеме auth.
@@ -239,7 +272,7 @@ services:
       BOT_TOKEN: ${BOT_TOKEN}
       WEB_CLIENT_URL: ${WEB_CLIENT_URL:-https://testapp-shurik.dev}
       RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
-      API_URL: http://app:8000
+      API_URL: http://core:8000
       AUTH_URL: http://auth:8091
       AUTH_SECRET_BOT: "${AUTH_SECRET_BOT:?его создаёт deploy.sh}"
       TRANSCRIPT_URL: http://transcript:8094
@@ -266,7 +299,7 @@ services:
     image: rpgzona/mcp:latest
     restart: unless-stopped
     environment:
-      MASTER_API_URL: http://app:8000/v1
+      MASTER_API_URL: http://core:8000/v1
       TZ: Europe/Moscow
     depends_on:
       app:
@@ -309,7 +342,7 @@ services:
       PGUSER: postgres
       PGPASSWORD: ${POSTGRES_PASSWORD}
       PGDATABASE: rpg_sessions
-      CORE_URL: http://app:8000
+      CORE_URL: http://core:8000
       AUTH_URL: http://auth:8091
       AUTH_SECRET_TRANSCRIPT: "${AUTH_SECRET_TRANSCRIPT:?его создаёт deploy.sh}"
       RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"

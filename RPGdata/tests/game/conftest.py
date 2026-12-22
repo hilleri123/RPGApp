@@ -22,7 +22,7 @@ def server():
     server.prepare()
     server.start()
     yield server
-    server.stop()
+    server.stop(front=True)
 
 
 @pytest_asyncio.fixture

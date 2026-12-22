@@ -59,6 +59,20 @@ func (v *Verifier) Service(ctx context.Context, raw string) ([]string, error) {
 	return strings.Fields(claims.Scope), err
 }
 
+// User проверяет короткий токен человека и отдаёт его id.
+func (v *Verifier) User(ctx context.Context, raw string) (string, error) {
+	var claims Claims
+	_, err := jwt.ParseWithClaims(raw, &claims, func(token *jwt.Token) (any, error) {
+		id, _ := token.Header["kid"].(string)
+		return v.key(ctx, id)
+	}, jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(Issuer), jwt.WithAudience(Audience),
+		jwt.WithExpirationRequired(), jwt.WithIssuedAt())
+	if err == nil && (claims.Kind != "user" || claims.Subject == "") {
+		err = errors.New("это не токен человека")
+	}
+	return claims.Subject, err
+}
+
 func (v *Verifier) key(ctx context.Context, id string) (*ecdsa.PublicKey, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
