@@ -49,8 +49,10 @@ func (s *Server) userByID(ctx context.Context, q querier, id uuid.UUID) (User, e
 	return u, err
 }
 
+// querier — пул или транзакция.
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
 var notSignedIn = failure{status: http.StatusUnauthorized, detail: "Не авторизован"}

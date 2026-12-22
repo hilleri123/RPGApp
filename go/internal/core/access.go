@@ -215,7 +215,9 @@ func (s *Server) scenarioFromPath(r *http.Request) (Scenario, error) {
 func PathID(r *http.Request, name string) (uuid.UUID, error) {
 	id, err := uuid.Parse(r.PathValue(name))
 	if err != nil {
-		return uuid.Nil, failure{status: http.StatusUnprocessableEntity, detail: "Неверный идентификатор"}
+		return uuid.Nil, failure{status: http.StatusUnprocessableEntity, problems: []problem{{
+			Type: "uuid_parsing", Loc: []any{"path", name}, Msg: "Input should be a valid UUID",
+		}}}
 	}
 	return id, nil
 }

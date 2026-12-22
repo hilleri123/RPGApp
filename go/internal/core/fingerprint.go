@@ -26,6 +26,10 @@ func fingerprint(body any) (string, error) {
 	if err := dec.Decode(&v); err != nil {
 		return "", err
 	}
+	// Версия считается по карточке без самой версии: у Python exclude={"card_version"}.
+	if m, ok := v.(map[string]any); ok {
+		delete(m, "card_version")
+	}
 	var out bytes.Buffer
 	if err := pyDump(&out, v); err != nil {
 		return "", err

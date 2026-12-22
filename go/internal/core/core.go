@@ -77,19 +77,22 @@ func (s *Server) ownHandler(r *http.Request) http.Handler {
 	}
 	probe := r.Clone(r.Context())
 	probe.URL.Path, probe.URL.RawPath = path, ""
-	h, pattern := s.own.Handler(probe)
-	if pattern == "" {
+	if _, pattern := s.own.Handler(probe); pattern == "" {
 		return nil
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.URL.Path, r.URL.RawPath = path, ""
-		r.Pattern = pattern
-		h.ServeHTTP(w, r)
+		s.own.ServeHTTP(w, r) // сам разбирает {scenario_id} и прочие части пути
 	})
 }
 
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/me", s.me)
+	s.noteRoutes(mux)
+	s.counterRoutes(mux)
+	s.tagRoutes(mux)
+	s.todoRoutes(mux)
+	s.frontRoutes(mux)
 }
 
 // failure — ответ с ошибкой в том виде, в каком его ждёт клиент: {"detail": "..."}.
