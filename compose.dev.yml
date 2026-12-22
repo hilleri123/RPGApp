@@ -69,13 +69,22 @@ services:
       AUTH_URL: http://auth:8091
       AUTH_SECRET_CORE: ${AUTH_SECRET_CORE:-dev-auth-core}
       PYTHON_URL: http://app:8000
+      RULES_URL: http://rules:8095
+      MEDIA_ROOT: /app/media
+      BASE_URL: http://localhost:6602/api
       TZ: Europe/Moscow
+    # Картинки карточек пишет в тот же том, что app; файлы там принадлежат root.
+    user: "0:0"
+    volumes:
+      - media_data:/app/media
     ports:
       - "6601:8000"
     depends_on:
       app:
         condition: service_started
       auth:
+        condition: service_started
+      rules:
         condition: service_started
 
   auth:

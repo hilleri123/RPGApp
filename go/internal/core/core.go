@@ -34,16 +34,22 @@ type Server struct {
 	CookieSecure bool
 	// Python — адрес ядра на Python: всё, что ещё не переехало.
 	Python *url.URL
-	Log    *slog.Logger
+	// Rules — сервис правил: проверка карточек.
+	Rules *Rules
+	// Media — файлы картинок, общий с Python том /media.
+	Media *Media
+	Log   *slog.Logger
 
 	own *http.ServeMux
+	// rest — ядро на Python. Переехавшая ручка отдаёт ему то, что пока умеет только оно.
+	rest *httputil.ReverseProxy
 }
 
 // Handler — входная дверь.
 func (s *Server) Handler() http.Handler {
 	s.own = http.NewServeMux()
 	s.routes(s.own)
-	rest := &httputil.ReverseProxy{
+	s.rest = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(s.Python)
 			// Ядро на Python строит ссылки по адресу, на который к нему пришли.
@@ -64,7 +70,7 @@ func (s *Server) Handler() http.Handler {
 			h.ServeHTTP(w, r)
 			return
 		}
-		rest.ServeHTTP(w, r)
+		s.rest.ServeHTTP(w, r)
 	})
 }
 
@@ -86,6 +92,12 @@ func (s *Server) ownHandler(r *http.Request) http.Handler {
 	})
 }
 
+// toPython отдаёт запрос ядру на Python как есть: так переехавшая ручка поступает с тем, что
+// требует живого стола (идущая игра хранит своё состояние у Python). Тело ещё не прочитано.
+func (s *Server) toPython(w http.ResponseWriter, r *http.Request) {
+	s.rest.ServeHTTP(w, r)
+}
+
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/me", s.me)
 	s.noteRoutes(mux)
@@ -93,6 +105,9 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.tagRoutes(mux)
 	s.todoRoutes(mux)
 	s.frontRoutes(mux)
+	s.npcRoutes(mux)
+	s.itemRoutes(mux)
+	s.characterRoutes(mux)
 }
 
 // failure — ответ с ошибкой в том виде, в каком его ждёт клиент: {"detail": "..."}.
@@ -127,11 +142,14 @@ func write(w http.ResponseWriter, status int, body any) {
 func (s *Server) answer(w http.ResponseWriter, r *http.Request, body any, err error) {
 	var f failure
 	var c coded
+	var d detailed
 	switch {
 	case err == nil:
 		write(w, http.StatusOK, body)
 	case errors.As(err, &f) && f.problems != nil:
 		write(w, f.status, map[string]any{"detail": f.problems})
+	case errors.As(err, &d):
+		write(w, d.status, map[string]any{"detail": d.detail})
 	case errors.As(err, &c):
 		write(w, c.status, map[string]string{"detail": c.detail, "code": c.code})
 	case errors.As(err, &f):

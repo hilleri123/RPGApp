@@ -10,6 +10,7 @@ import uuid
 import asyncpg
 import pytest
 import pytest_asyncio
+from app.rules.client import REST_SECONDS
 from stand import TEST_DB, eventually, pg_dsn
 
 pytestmark = pytest.mark.asyncio
@@ -130,6 +131,9 @@ async def test_cards_and_buttons_without_rules(village):
 
     t.server.rules.down = False
     await t.gm.post(f"{base}/npcs", form=card)
+    # После сбоя стол REST_SECONDS не спрашивает правила о кнопках. Карточку теперь сохраняет ядро на Go,
+    # и паузу стола на Python оно не снимает: кнопки вернутся с первым действием после неё.
+    await asyncio.sleep(REST_SECONDS)
     await t.m.act("move_character_to_scene", scene_id=forest, character_id=t.hero("Искра"))
     await eventually(lambda: "perform_move" in buttons(forest), what="кнопки в новой сцене вернулись")
 

@@ -10,6 +10,8 @@ import uuid
 from typing import Any
 from urllib.parse import quote
 
+import json
+
 import asyncpg
 import httpx
 import pytest
@@ -484,6 +486,215 @@ async def test_fronts_answer_like_python(server):
         assert py.status_code == 204
         go, py = await twin.both("DELETE", f"{base}/{cult}")
         same(go, py, "удалённый")
+    finally:
+        await twin.close()
+        await gm.close()
+
+
+def masked(value: Any) -> Any:
+    """Без id и версий: у двух новых объектов они свои. Стопки в контейнере идут по id строки,
+    поэтому у двойников их порядок случаен — сравниваем по имени."""
+    if isinstance(value, dict):
+        return {k: ("…" if k in ("id", "owner_id", "card_version", "item_id") else masked(v)) for k, v in value.items()}
+    if isinstance(value, list):
+        out = [masked(v) for v in value]
+        if all(isinstance(v, dict) and "name" in v for v in out):
+            out.sort(key=lambda v: json.dumps(v, sort_keys=True, ensure_ascii=False))
+        return out
+    return value
+
+
+def form(body: dict) -> dict:
+    return {"data": json.dumps(body)}
+
+
+async def test_npcs_and_items_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    twin = Twin(gm)
+    try:
+        prep = await world.build_scenario(gm)
+        sid = prep.id
+        npcs, items = f"/scenarios/{sid}/npcs", f"/scenarios/{sid}/items"
+
+        # Предметы: по одному на каждую сторону, с одинаковыми полями.
+        made: dict[str, tuple[str, str]] = {}
+        for what, body in {
+            "нож": {"name": "Нож", "description_for_master": "острый", "data": {"weight": 1}, "tags": ["оружие"]},
+            "кошель": {"name": "Кошель", "quest_html_mark": "<b>!</b>", "icon_url": "https://example.com"},
+            "камень": {"name": "Камень"},
+        }.items():
+            go, py = await twin.both("POST", items, data=form(body))
+            assert go.status_code == py.status_code == 200, go.text + py.text
+            assert masked(go.json()) == masked(py.json()), what
+            made[what] = (go.json()["item"]["id"], py.json()["item"]["id"])
+
+        # Правила не приняли карточку — без force ничего не записано, ответ тот же.
+        go, py = await twin.both("POST", npcs, data=form({"name": "Торговец", "data": {"hp": 5}}))
+        same(go, py, "карточка не прошла правила")
+
+        # НПС с вещами: новые ложатся в основной контейнер.
+        go = await gm.http.post(npcs, data=form({"name": "Торговец", "force": True, "data": {"hp": 5}, "tags": ["рынок"],
+                                                 "owned_items": [{"item_id": made["нож"][0]}, {"item_id": made["кошель"][0]}]}))
+        py = await twin.py.post(npcs, data=form({"name": "Торговец", "force": True, "data": {"hp": 5}, "tags": ["рынок"],
+                                                 "owned_items": [{"item_id": made["нож"][1]}, {"item_id": made["кошель"][1]}]}))
+        assert go.status_code == py.status_code == 200, go.text + py.text
+        # Python отвечает на создание старым видом НПС (контейнеры ещё не перечитаны), Go — свежим.
+        stale = {"containers", "owned_items"}
+        assert masked({k: v for k, v in go.json()["npc"].items() if k not in stale}) == \
+               masked({k: v for k, v in py.json()["npc"].items() if k not in stale})
+        assert masked(go.json()["npc"]) == masked((await twin.py.get(f"{npcs}/{py.json()['npc']['id']}")).json()
+                                                  | {"card_version": None})
+        trader, twin_trader = go.json()["npc"]["id"], py.json()["npc"]["id"]
+        assert {i["name"] for i in go.json()["npc"]["owned_items"]} == {"Нож", "Кошель"}
+        assert go.json()["npc"]["containers"][0]["name"] == "Снаряжение"
+
+        # Картинка файлом.
+        go = await gm.http.post(npcs, data=form({"name": "С портретом", "force": True}),
+                                files={"img_file": ("face.png", b"\x89PNG fake", "image/png")})
+        assert go.status_code == 200, go.text
+        url = go.json()["npc"]["img_url"]
+        assert f"/media/npc/img/{go.json()['npc']['id']}_" in url and url.endswith(".png")
+        assert list((server.media / "npc" / "img").glob(f"{go.json()['npc']['id']}_*.png"))
+
+        for what, data in {"без имени": form({"data": {}}), "не объект data": form({"name": "x", "data": 5}),
+                           "без формы": {}}.items():
+            go, py = await twin.both("POST", npcs, data=data)
+            if what == "без формы":
+                same(go, py, what)
+            else:
+                assert go.status_code == 422, (what, go.text)  # Python здесь падает с 500
+        for what, body in {"годный": {"name": "x", "data": {"hp": 3}}, "пустой": {"name": "x"},
+                           "теги": {"name": "x", "tags": ["a"], "data": {"hp": "много"}}}.items():
+            go, py = await twin.both("POST", f"{npcs}/validate", json=body)
+            same(go, py, f"проверка {what}")
+
+        # Чтение: карточка с контейнерами, список с заготовками сцен, предметы с владельцами.
+        go, py = await twin.both("GET", f"{npcs}/{trader}")
+        same(go, py, "карточка НПС")
+        go, py = await twin.both("GET", npcs)
+        same(go, py, "список НПС")
+        go, py = await twin.both("GET", f"{npcs}?skip=1&limit=2")
+        same(go, py, "кусок списка")
+        go, py = await twin.both("GET", items)
+        same(go, py, "список предметов")
+        owners = {i["name"]: i["owner"] for i in go.json() if i["id"] in (made["нож"][0], made["камень"][0])}
+        assert owners["Нож"]["type"] == "npc" and owners["Камень"] is None
+        for what in made:
+            go, py = await twin.both("GET", f"{items}/{made[what][0]}")
+            same(go, py, f"карточка {what}")
+
+        # Правка: версия прочитанного, вещи по списку, картинка без адреса пропадает.
+        card = (await gm.http.get(f"{npcs}/{trader}")).json()
+        body = {"name": "Купец", "force": True, "card_version": card["card_version"], "data": {"hp": 6},
+                "owned_items": [{"item_id": made["нож"][0]}, {"item_id": made["камень"][0]}],
+                "description_for_master": None}
+        go = await gm.http.put(f"{npcs}/{trader}", data=form(body))
+        assert go.status_code == 200, go.text
+        assert go.json()["npc"] == (await twin.py.get(f"{npcs}/{trader}")).json() | {"card_version": None}
+        assert go.json()["card_version"] == (await twin.py.get(f"{npcs}/{trader}")).json()["card_version"]
+        assert {i["name"] for i in go.json()["npc"]["owned_items"]} == {"Нож", "Камень"}
+        go, py = await twin.both("PUT", f"{npcs}/{trader}", data=form(body))
+        same(go, py, "старая версия")
+        go, py = await twin.both("PUT", f"{npcs}/{uuid.uuid4()}", data=form({"name": "x"}))
+        same(go, py, "нет НПС")
+
+        # Предмет с вложением; вложение чужого — 409 у обоих.
+        bag = made["кошель"][0]
+        go = await gm.http.put(f"{items}/{bag}", data=form({"name": "Кошель", "contained_items": [
+            {"item_id": made["камень"][0], "take_from_other_owner": True}]}))
+        assert go.status_code == 200, go.text
+        assert go.json()["item"] == (await twin.py.get(f"{items}/{bag}")).json() | {"card_version": None}
+        go, py = await twin.both("GET", items)
+        same(go, py, "владельцы после вложения")
+        go, py = await twin.both("PUT", f"{items}/{made['нож'][1]}", data=form({"name": "Нож", "contained_items": [
+            {"item_id": made["камень"][0]}]}))
+        same(go, py, "чужое вложение")
+        go, py = await twin.both("PUT", f"{items}/{made['нож'][1]}", data=form({"name": "Нож", "contained_items": [
+            {"item_id": str(uuid.uuid4())}]}))
+        same(go, py, "нет вложения")
+        go, py = await twin.both("POST", f"{items}/{made['камень'][0]}/reset-owner")
+        same(go, py, "сброс владельца")
+
+        # Удаление.
+        go = await gm.http.delete(f"{npcs}/{trader}")
+        py = await twin.py.delete(f"{npcs}/{twin_trader}")
+        assert go.json() == py.json() == {"ok": True}
+        go, py = await twin.both("DELETE", f"{npcs}/{trader}")
+        same(go, py, "удалённый НПС")
+        go = await gm.http.delete(f"{items}/{made['нож'][0]}")
+        py = await twin.py.delete(f"{items}/{made['нож'][1]}")
+        assert go.json() == py.json() == {"ok": True}
+        go, py = await twin.both("GET", items)
+        same(go, py, "предметы после удаления")
+
+        # Чужой предмет в руки НПС без согласия — 409 (Python при этом успевает создать НПС).
+        stone = made["камень"][1]
+        await gm.http.put(f"{npcs}/{twin_trader}", data=form({"name": "x", "force": True}))
+        held = await gm.http.post(npcs, data=form({"name": "Держатель", "force": True, "owned_items": [{"item_id": stone}]}))
+        assert held.status_code == 200, held.text
+        go, py = await twin.both("POST", npcs, data=form({"name": "Вор", "force": True, "owned_items": [{"item_id": stone}]}))
+        same(go, py, "чужой предмет")
+    finally:
+        await twin.close()
+        await gm.close()
+
+
+async def test_characters_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    twin = Twin(gm)
+    try:
+        prep = await world.build_scenario(gm)
+        sid = prep.id
+        base, items = f"/scenarios/{sid}/characters", f"/scenarios/{sid}/items"
+        swords = []
+        for _ in range(2):
+            done = await gm.http.post(items, data=form({"name": "Шпага"}))
+            swords.append(done.json()["item"]["id"])
+        body = {"name": "Мира", "short_desc": "воровка", "story": "<p>с юга</p>", "force": True,
+                "data": {"hp": 8}, "tags": ["герой"], "location_id": prep.places["лес"], "bound_user_id": gm.id}
+        go = await gm.http.post(base, data=form(body | {"owned_items": [{"item_id": swords[0]}]}))
+        py = await twin.py.post(base, data=form(body | {"owned_items": [{"item_id": swords[1]}]}))
+        assert go.status_code == py.status_code == 200, go.text + py.text
+        stale = {"containers", "owned_items"}
+        assert masked({k: v for k, v in go.json()["character"].items() if k not in stale}) == \
+               masked({k: v for k, v in py.json()["character"].items() if k not in stale})
+        mira, twin_mira = go.json()["character"]["id"], py.json()["character"]["id"]
+        assert masked(go.json()["character"]) == masked((await twin.py.get(f"{base}/{twin_mira}")).json()
+                                                        | {"card_version": None})
+
+        go, py = await twin.both("POST", base, data=form({"name": "Без правил", "data": {"hp": "x"}}))
+        same(go, py, "карточка не прошла правила")
+        go, py = await twin.both("POST", f"{base}/validate", json={"name": "x", "data": {"hp": 3}})
+        same(go, py, "проверка")
+        go, py = await twin.both("GET", base)
+        same(go, py, "список")
+        go, py = await twin.both("GET", f"{base}?limit=1&skip=1")
+        same(go, py, "кусок списка")
+        go, py = await twin.both("GET", f"{base}/{mira}")
+        same(go, py, "карточка")
+        go, py = await twin.both("GET", f"{base}/{uuid.uuid4()}")
+        same(go, py, "нет персонажа")
+
+        card = (await gm.http.get(f"{base}/{mira}")).json()
+        update = {"name": "Мира Тень", "force": True, "card_version": card["card_version"], "data": {"hp": 7},
+                  "short_desc": None, "owned_items": []}
+        go = await gm.http.put(f"{base}/{mira}", data=form(update))
+        assert go.status_code == 200, go.text
+        fresh = (await twin.py.get(f"{base}/{mira}")).json()
+        assert go.json()["character"] == fresh | {"card_version": None}
+        assert go.json()["card_version"] == fresh["card_version"]
+        assert go.json()["character"]["short_desc"] == "воровка" and go.json()["character"]["owned_items"] == []
+        go, py = await twin.both("PUT", f"{base}/{mira}", data=form(update))
+        same(go, py, "старая версия")
+
+        # Удаление: персонаж уходит из сценария; второй раз — 404.
+        go = await gm.http.delete(f"{base}/{mira}")
+        py = await twin.py.delete(f"{base}/{twin_mira}")
+        assert go.json() == py.json() == {"ok": True}
+        go, py = await twin.both("DELETE", f"{base}/{mira}")
+        same(go, py, "удалённый")
+        go, py = await twin.both("GET", base)
+        same(go, py, "список после удаления")
     finally:
         await twin.close()
         await gm.close()
