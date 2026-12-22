@@ -120,6 +120,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.ruleEditorRoutes(mux)
 	s.imageRoutes(mux)
 	s.templateListRoutes(mux)
+	s.profileRoutes(mux)
+	s.apiTokenRoutes(mux)
+	s.accessGroupRoutes(mux)
+	s.campaignRoutes(mux)
 }
 
 // failure — ответ с ошибкой в том виде, в каком его ждёт клиент: {"detail": "..."}.

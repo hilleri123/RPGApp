@@ -334,7 +334,9 @@ async def test_whole_move(village):
     await t.m.act("submit_action_step", action_id=action, input={"_stageKey": CHANGES})
     await eventually(lambda: t.m.one("action", action)["status"] == "completed", what="ход закончен")
     await eventually(lambda: t.b.one("player_character", spark)["data"]["hp"] == 20 - hurt["b"], what="рана Искры у неё самой")
-    assert t.m.one("npc", wolf)["data"]["hp_current"] == max(0, before["hp"] - hurt["a"])
+    # Рана волка приходит своим object_changes и может отстать от раны Искры.
+    await eventually(lambda: t.m.one("npc", wolf)["data"].get("hp_current") == max(0, before["hp"] - hurt["a"]),
+                     what="рана Волка у мастера")
     given = t.m.one("player_character", spark)["data"]["state"]["resources"]
     assert [(r["spec_id"], r["amount"], bool(r["id"])) for r in given] == [("forward", 1, True)]
     assert "base64" not in str(now()), "рисунок в ходе не хранится"

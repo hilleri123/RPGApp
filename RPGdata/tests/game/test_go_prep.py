@@ -1889,3 +1889,473 @@ async def test_scenario_template_lists_answer_like_python(server):
         await guest.close()
         await gm.close()
         await player.close()
+
+
+async def test_profile_answers_like_python(server):
+    mark = uuid.uuid4().hex[:6]
+    gm = await stand.Person(server, name(f"мастер {mark}")).sign_up(master=True)
+    player = await stand.Person(server, name(f"игрок {mark}")).sign_up()
+    boss = await stand.Person(server, name(f"админ {mark}")).sign_up()
+    twin, me, chief = Twin(gm), Twin(player), Twin(boss)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        await conn.execute('UPDATE "user" SET is_admin = true WHERE id = $1', uuid.UUID(boss.id))
+        pid, gid = uuid.UUID(player.id), uuid.UUID(gm.id)
+
+        # Пользователи: список и карточка только админу.
+        for what, path in {"поиск": f"/users?q={mark}", "со слешем": f"/users/?q=%20{mark}%20", "кусок": f"/users?q={mark}&skip=1&limit=1",
+                           "мимо": "/users?q=нет-такого-человека", "кривой": "/users?skip=x", "карточка": f"/users/{player.id}",
+                           "нет человека": f"/users/{uuid.uuid4()}", "не id": "/users/abc"}.items():
+            go, py = await chief.both("GET", path)
+            same(go, py, what)
+            go, py = await me.both("GET", path)
+            same(go, py, f"не админ: {what}")
+        go, py = await me.both("GET", "/users/me")
+        same(go, py, "я")
+
+        # Группы: свои видит сам, чужие — только админ.
+        group = uuid.uuid4()
+        await conn.execute("INSERT INTO master_group (id, name) VALUES ($1, $2)", group, f"Группа {mark}")
+        await conn.execute("""INSERT INTO user_master_group (user_id, master_group_id, permission) VALUES ($1, $3, 'read'),
+                              ($2, $3, 'write')""", pid, gid, group)
+        for who, client in {"сам": me, "чужой": twin, "админ": chief}.items():
+            go, py = await client.both("GET", f"/users/{player.id}/groups")
+            alike(go, py, f"группы: {who}")
+        go, py = await chief.both("GET", f"/users/{uuid.uuid4()}/groups")
+        same(go, py, "группы: нет человека")
+        go, py = await me.both("GET", "/users/abc/groups")
+        same(go, py, "группы: не id")
+
+        # Сыгранные игры: запущенные сценарии, вечера без участия, вечер без сценария, свой сценарий.
+        async def scenario(title: str, owner: uuid.UUID) -> uuid.UUID:
+            sid = uuid.UUID((await gm.post("/scenarios", {"name": title, "rule_id_str": "dungeon_world", "data": {}}))["id"])
+            await conn.execute("UPDATE scenario SET user_id = $2 WHERE id = $1", sid, owner)
+            return sid
+        first, second, mine, empty = (await scenario("Первый", gid), await scenario("Второй", gid),
+                                      await scenario("Свой", pid), await scenario("Пустой", gid))
+        hero, rogue = uuid.uuid4(), uuid.uuid4()
+        await conn.execute("""INSERT INTO player_character (id, name, short_desc, img_url, icon_url, bound_user_id)
+                              VALUES ($1, 'Мира', 'воровка', 'http://x/a.png', '', $3), ($2, 'Аран', NULL, NULL, NULL, $3)""",
+                           hero, rogue, pid)
+        await conn.execute("""INSERT INTO character_scenario (character_id, scenario_id, origin) VALUES ($1, $2, 'native'),
+                              ($1, $3, 'native'), ($4, $3, 'native')""", hero, first, second, rogue)
+        for sid, character, color in [(first, hero, "#ff0000"), (mine, None, "#00ff00"), (empty, None, "#0000ff")]:
+            await conn.execute("""INSERT INTO launched_scenario_player (id, launched_scenario_id, user_id, character_id, color)
+                                  VALUES ($1, $2, $3, $4, $5)""", uuid.uuid4(), sid, pid, character, color)
+        evenings = [("Вечер 1", first, gid, "2026-01-01T10:00:00+00", False, {"name": "Мира"}),
+                    ("Вечер 2", first, gid, "2026-02-01T10:00:00.123456+00", True, {"name": ""}),
+                    ("", second, gid, "2026-01-15T10:00:00+00", False, {"name": "Аран"}),
+                    (None, None, gid, None, False, None),
+                    ("Сам веду", mine, pid, "2026-03-01T10:00:00+00", False, {"name": "x"}),
+                    ("Свой сценарий", mine, gid, "2026-01-20T10:00:00+00", False, {})]
+        sessions = []
+        for title, launched, master, at, active, snapshot in evenings:
+            sess = uuid.uuid4()
+            sessions.append(sess)
+            await conn.execute("""INSERT INTO game_session (id, name, launched_scenario_id, master_id, created_at, is_active, status)
+                                  VALUES ($1, $2, $3, $4, $5::text::timestamptz, $6, 'active')""", sess, title, launched, master, at, active)
+            await conn.execute("""INSERT INTO player (id, user_id, game_session_id, character_snapshot)
+                                  VALUES ($1, $2, $3, $4::json)""", uuid.uuid4(), pid, sess,
+                               None if snapshot is None else json.dumps(snapshot))
+        for what, path in {"игры": "/users/me/played-games", "персонажи": "/users/me/characters"}.items():
+            go, py = await me.both("GET", path)
+            same(go, py, what)
+            go, py = await chief.both("GET", path)
+            same(go, py, f"пусто: {what}")
+        games = (await player.get("/users/me/played-games"))["items"]
+        # Вечер, где игрок сам мастер, не в счёт; пустой сценарий — в конце, рядом с вечером без даты.
+        assert [g["name"] for g in games] == ["Первый", "Свой", "Второй", "Пустой", "Игра"], games
+
+        # Броски: фильтры, статистика, чужой бросок, картинка seed.
+        seed = server.media / "rolls" / f"{mark}.png"
+        seed.parent.mkdir(parents=True, exist_ok=True)
+        seed.write_bytes(b"\x89PNG\r\n\x1a\nseed")
+        rolls = [uuid.uuid4() for _ in range(5)]
+        for i, (roll, user, kind, total, ref, meta) in enumerate([
+            (rolls[0], pid, "dice.roll", 7, f"/rolls/{mark}.png", '{"a": 1}'),
+            (rolls[1], pid, "move", 10, None, "{}"),
+            (rolls[2], pid, "move", None, "rolls/нет-файла.png", "{}"),
+            (rolls[3], pid, "check", 4, None, "{}"),
+            (rolls[4], gid, "dice.roll", 3, None, "{}"),
+        ]):
+            await conn.execute("""INSERT INTO roll_record (id, session_id, user_id, roll_kind, title, dice, total, seed_image_ref,
+                                  meta, created_at) VALUES ($1, $2, $3, $4, 'Бросок', '[3, 4]', $5, $6, $7::json,
+                                  '2026-01-01T10:00:00+00'::timestamptz + make_interval(mins => $8))""",
+                               roll, sessions[i % 2], user, kind, total, ref, meta, i)
+        for what, path in {"все": "/users/me/rolls", "кусок": "/users/me/rolls?skip=1&limit=2", "вид": "/users/me/rolls?roll_kind=move",
+                           "сессия": f"/users/me/rolls?session_id={sessions[1]}", "кривая сессия": "/users/me/rolls?session_id=x",
+                           "ноль": "/users/me/rolls?limit=0&skip=-3", "много": "/users/me/rolls?limit=999",
+                           "бросок": f"/users/me/rolls/{rolls[0]}", "без картинки": f"/users/me/rolls/{rolls[1]}",
+                           "чужой": f"/users/me/rolls/{rolls[4]}", "нет броска": f"/users/me/rolls/{uuid.uuid4()}",
+                           "не id": "/users/me/rolls/abc", "seed без файла": f"/users/me/rolls/{rolls[2]}/seed",
+                           "seed нет": f"/users/me/rolls/{rolls[1]}/seed", "seed чужой": f"/users/me/rolls/{rolls[4]}/seed"}.items():
+            go, py = await me.both("GET", path)
+            same(go, py, what)
+        go, py = await me.both("GET", f"/users/me/rolls/{rolls[0]}/seed")
+        assert go.status_code == py.status_code == 200 and go.content == py.content == seed.read_bytes()
+        assert go.headers["content-type"] == py.headers["content-type"] == "image/png"
+        stats = (await player.get("/users/me/rolls"))["stats"]
+        assert stats == {"total_rolls": 4, "by_kind": {"dice.roll": 1, "move": 2, "check": 1},
+                         "avg_total": 7.0, "with_seed_image": 2}, stats
+    finally:
+        await conn.close()
+        for t in (twin, me, chief):
+            await t.close()
+        for p in (gm, player, boss):
+            await p.close()
+
+
+async def test_api_tokens_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twin, stranger, guest = Twin(gm), Twin(other), Twin(player)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+
+    def token(body: Any) -> Any:
+        """Свой id, секрет и время у каждой стороны."""
+        if isinstance(body, list):
+            return [token(b) for b in body]
+        if isinstance(body, dict):
+            return {k: (v[:4] if k in ("token", "hint") else bool(v) if k in ("created_at", "expires_at") else v)
+                    for k, v in body.items() if k != "id"}
+        return body
+
+    try:
+        sid = (await gm.post("/scenarios", {"name": "Токены", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        alien = (await other.post("/scenarios", {"name": "Чужой", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        made = []
+        for what, body in {
+            "обычный": {"name": " Клод ", "scopes": ["write", "read", "read"]},
+            "на сценарий": {"name": "Узкий", "scopes": ["comments"], "scenario_ids": [sid], "days": None},
+            "на год": {"name": "Год", "scopes": ["launched", "read"], "days": "365", "scenario_ids": None},
+        }.items():
+            go, py = await twin.both("POST", "/api-tokens", json=body)
+            assert go.status_code == py.status_code == 201, go.text + py.text
+            a, b = go.json(), py.json()
+            assert token(a) == token(b), f"{what}:\n{differ(token(a), token(b))}"
+            assert a["token"].startswith("rpg_") and len(a["token"]) == len(b["token"]) and a["hint"] == a["token"][:10]
+            made.append((a["id"], b["id"]))
+        for what, body in {
+            "без имени": {"scopes": ["read"]}, "пустое имя": {"name": "", "scopes": ["read"]},
+            "пробелы": {"name": "   ", "scopes": ["read"]}, "длинное": {"name": "я" * 81, "scopes": ["read"]},
+            "не строка": {"name": 5, "scopes": ["read"]}, "без прав": {"name": "x"}, "пусто": {"name": "x", "scopes": []},
+            "чужое право": {"name": "x", "scopes": ["read", "admin", 3]}, "не список": {"name": "x", "scopes": "read"},
+            "кривой id": {"name": "x", "scopes": ["read"], "scenario_ids": ["нет", sid, 4]},
+            "не список id": {"name": "x", "scopes": ["read"], "scenario_ids": sid},
+            "ноль дней": {"name": "x", "scopes": ["read"], "days": 0}, "много дней": {"name": "x", "scopes": ["read"], "days": 4000},
+            "дробь": {"name": "x", "scopes": ["read"], "days": 1.5},
+            "чужой сценарий": {"name": "x", "scopes": ["read"], "scenario_ids": [alien]},
+            "нет сценария": {"name": "x", "scopes": ["read"], "scenario_ids": [str(uuid.uuid4())]},
+        }.items():
+            go, py = await twin.both("POST", "/api-tokens", json=body)
+            same(go, py, what)
+        go, py = await twin.both("POST", "/api-tokens", json=["x"])
+        same(go, py, "не объект")
+        go, py = await guest.both("POST", "/api-tokens", json={"name": "x", "scopes": ["read"]})
+        same(go, py, "игрок")
+
+        go, py = await twin.both("GET", "/api-tokens")
+        assert go.status_code == py.status_code == 200
+        assert go.json() == py.json()
+        assert len(go.json()) == 6
+        go, py = await guest.both("GET", "/api-tokens")
+        same(go, py, "игрок: список")
+
+        # Журнал: одна правка по токену каждой стороны.
+        mine = uuid.UUID(made[0][0])
+        await conn.execute("""INSERT INTO api_change (id, token_id, user_id, scenario_id, entity_kind, entity_id, entity_name,
+                              action, before, after, created_at) VALUES ($1, $2, $3, $4, 'npcs', $5, 'Волк', 'update',
+                              '{"hp": 1}', NULL, '2026-01-01T10:00:00.5+00')""",
+                           uuid.uuid4(), mine, uuid.UUID(gm.id), uuid.UUID(sid), uuid.uuid4())
+        for what, path in {"журнал": f"/api-tokens/{mine}/changes", "пустой журнал": f"/api-tokens/{made[1][0]}/changes",
+                           "нет токена": f"/api-tokens/{uuid.uuid4()}/changes", "не id": "/api-tokens/abc/changes"}.items():
+            go, py = await twin.both("GET", path)
+            same(go, py, what)
+        go, py = await stranger.both("GET", f"/api-tokens/{mine}/changes")
+        same(go, py, "чужой журнал")
+
+        # Отзыв: свой, повторный, чужой.
+        for what, (client, path) in {"чужой": (stranger, made[0][0]), "нет": (twin, str(uuid.uuid4())), "не id": (twin, "abc")}.items():
+            go, py = await client.both("DELETE", f"/api-tokens/{path}")
+            same(go, py, f"отзыв: {what}")
+        for i, (a, b) in enumerate(made[:2]):
+            go = await gm.http.delete(f"/api-tokens/{a}")
+            py = await twin.py.delete(f"/api-tokens/{b}")
+            same(go, py, f"отзыв {i}")
+            go = await gm.http.delete(f"/api-tokens/{a}")
+            py = await twin.py.delete(f"/api-tokens/{b}")
+            same(go, py, f"повторный отзыв {i}")
+        go, py = await twin.both("GET", "/api-tokens")
+        assert go.json() == py.json() and len(go.json()) == 2
+        go, py = await twin.both("GET", f"/api-tokens/{mine}/changes")
+        same(go, py, "журнал отозванного")
+    finally:
+        await conn.close()
+        for t in (twin, stranger, guest):
+            await t.close()
+        for p in (gm, other, player):
+            await p.close()
+
+
+def alike(go: httpx.Response, py: httpx.Response, what: str) -> None:
+    """same без порядка участников: состав группы Python читает без ORDER BY."""
+    (sa, a), (sb, b) = shape(go), shape(py)
+    a, b = (sa, unordered(a)), (sb, unordered(b))
+    assert a == b, f"{what}:\n{differ(a, b)}"
+
+
+async def test_access_groups_answer_like_python(server):
+    mark = uuid.uuid4().hex[:6]
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    boss = await stand.Person(server, name("админ")).sign_up()
+    twin, stranger, guest, chief = Twin(gm), Twin(other), Twin(player), Twin(boss)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+
+    def fresh(body: Any) -> Any:
+        """Новая группа: свой id у каждой стороны."""
+        if isinstance(body, list):
+            return [fresh(b) for b in body]
+        if isinstance(body, dict):
+            return {k: fresh(v) for k, v in body.items() if k not in ("id", "master_group_id")}
+        return body
+
+    try:
+        await conn.execute('UPDATE "user" SET is_admin = true WHERE id = $1', uuid.UUID(boss.id))
+        sid = (await gm.post("/scenarios", {"name": "Общий", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+
+        # Создание: у каждой стороны своя группа, имя занято — 409. Python группу создаёт, но отвечает 500:
+        # ленивые users в async (MissingGreenlet). Go отвечает самой группой.
+        pair: dict[str, str] = {}
+        done = await boss.http.post("/access_groups", json={"name": f"Группа go {mark}"})
+        assert done.status_code == 200 and done.json()["name"] == f"Группа go {mark}" and done.json()["users"] == [], done.text
+        pair["go"] = done.json()["id"]
+        done = await chief.py.post("/access_groups", json={"name": f"Группа py {mark}"})
+        assert done.status_code in (200, 500)
+        pair["py"] = str(await conn.fetchval("SELECT id FROM master_group WHERE name = $1", f"Группа py {mark}"))
+        assert await conn.fetchval("SELECT count(*) FROM master_group WHERE name = $1", f"Группа go {mark}") == 1
+        for what, body in {"занято": {"name": f"Группа go {mark}"}, "без имени": {}, "не строка": {"name": 1}}.items():
+            go, py = await chief.both("POST", "/access_groups/", json=body)
+            alike(go, py, what)
+        go, py = await twin.both("POST", "/access_groups", json={"name": "x"})
+        alike(go, py, "не админ")
+        ours, theirs = pair["go"], pair["py"]
+
+        # Участники: добавить, уровень, ошибки.
+        for group in (ours, theirs):
+            for who, level in ((gm, None), (other, "read")):
+                body = {"user_id": who.id, "group_id": group} | ({"permission": level} if level else {})
+                done = await boss.http.post("/access_groups/add_user", json=body)
+                assert done.status_code == 200, done.text
+        for what, body in {
+            "уже есть": {"user_id": gm.id, "group_id": ours},
+            "нет человека": {"user_id": str(uuid.uuid4()), "group_id": ours},
+            "нет группы": {"user_id": player.id, "group_id": str(uuid.uuid4())},
+            "плохой уровень": {"user_id": player.id, "group_id": ours, "permission": "бог"},
+            "кривой id": {"user_id": "x", "group_id": None},
+            "без полей": {},
+        }.items():
+            go, py = await chief.both("POST", "/access_groups/add_user", json=body)
+            alike(go, py, f"добавить: {what}")
+        for what, body in {
+            "уровень": {"user_id": other.id, "group_id": ours, "permission": "edit_full"},
+            "пустой": {"user_id": other.id, "group_id": ours},
+            "не в группе": {"user_id": player.id, "group_id": ours, "permission": "read"},
+        }.items():
+            go, py = await chief.both("POST", "/access_groups/set_user_permission", json=body)
+            alike(go, py, f"уровень: {what}")
+
+        # Чтение групп.
+        for what, path in {"группа": f"/access_groups/{ours}", "нет группы": f"/access_groups/{uuid.uuid4()}",
+                           "не id": "/access_groups/abc", "уровни": f"/access_groups/{ours}/member_levels",
+                           "уровни пусто": f"/access_groups/{uuid.uuid4()}/member_levels"}.items():
+            go, py = await chief.both("GET", path)
+            alike(go, py, what)
+            go, py = await twin.both("GET", path)
+            alike(go, py, f"не админ: {what}")
+        go, py = await twin.both("GET", "/access_groups")
+        assert go.status_code == py.status_code == 200 and unordered(go.json()) == unordered(py.json())
+        go, py = await guest.both("GET", "/access_groups/")
+        alike(go, py, "игрок: список")
+
+        # Права групп на сценарий.
+        base = f"/access_groups/scenarios/{sid}/groups"
+        for what, body in {
+            "чтение": {"master_group_id": ours, "scenario_id": sid, "permission": "read"},
+            "плохое": {"master_group_id": ours, "scenario_id": sid, "permission": "бог"},
+            "нет группы": {"master_group_id": str(uuid.uuid4()), "scenario_id": sid, "permission": "read"},
+            "без полей": {"permission": 3},
+        }.items():
+            go, py = await twin.both("POST", base, json=body)
+            alike(go, py, what)
+        go, py = await stranger.both("POST", base, json={"master_group_id": ours, "scenario_id": sid, "permission": "all"})
+        alike(go, py, "чужой сценарий")
+        go, py = await twin.both("POST", f"/access_groups/scenarios/{uuid.uuid4()}/groups",
+                                 json={"master_group_id": ours, "scenario_id": sid, "permission": "read"})
+        alike(go, py, "нет сценария")
+        await gm.post(base, {"master_group_id": theirs, "scenario_id": sid, "permission": "edit_partial"})
+        for what, (client, path) in {"группы сценария": (twin, base), "чужой": (stranger, base),
+                                     "сценарии группы": (chief, f"/access_groups/{ours}/scenarios"),
+                                     "сценарии нет группы": (chief, f"/access_groups/{uuid.uuid4()}/scenarios"),
+                                     "свой уровень": (stranger, f"/access_groups/scenarios/{sid}/max_perm"),
+                                     "уровень владельца": (twin, f"/access_groups/scenarios/{sid}/max_perm"),
+                                     "уровень игрока": (guest, f"/access_groups/scenarios/{sid}/max_perm")}.items():
+            go, py = await client.both("GET", path)
+            alike(go, py, what)
+        # none снимает право. Python запись удаляет, но отвечает 500 — та же ленивая загрузка users.
+        none = {"master_group_id": theirs, "scenario_id": sid, "permission": "none"}
+        go = await gm.http.post(base, json=none)
+        assert go.status_code == 200 and go.json()["permission"] == "none" and len(go.json()["master_group"]["users"]) == 2, go.text
+        rights = "SELECT count(*) FROM master_group_scenario_access WHERE scenario_id = $1 AND master_group_id = $2"
+        assert await conn.fetchval(rights, uuid.UUID(sid), uuid.UUID(theirs)) == 0
+        await gm.post(base, {"master_group_id": theirs, "scenario_id": sid, "permission": "read"})
+        py = await twin.py.post(base, json=none)
+        assert py.status_code in (200, 500)
+        assert await conn.fetchval(rights, uuid.UUID(sid), uuid.UUID(theirs)) == 0
+        for what, path in {"снять": f"{base}/{ours}", "уже снято": f"{base}/{theirs}", "не id": f"{base}/abc"}.items():
+            go = await gm.http.delete(path)
+            if what == "снять":
+                await gm.post(base, {"master_group_id": ours, "scenario_id": sid, "permission": "read"})
+            py = await twin.py.delete(path)
+            alike(go, py, what)
+
+        # Удалить участника.
+        for what, body in {"есть": {"user_id": other.id, "group_id": ours}, "нет": {"user_id": player.id, "group_id": ours}}.items():
+            go = await boss.http.post("/access_groups/remove_user", json=body)
+            if what == "есть":
+                await boss.http.post("/access_groups/add_user", json=body)
+            py = await chief.py.post("/access_groups/remove_user", json=body)
+            alike(go, py, f"убрать: {what}")
+
+        # Переименовать.
+        # Python имя меняет, но отвечает 500 — та же ленивая загрузка users.
+        for title in (f"Новая {mark}", f"Новая {mark}"):
+            go = await boss.http.patch(f"/access_groups/{ours}", json={"name": title})
+            assert go.status_code == 200 and go.json()["name"] == title and go.json()["users"], go.text
+        py = await chief.py.patch(f"/access_groups/{theirs}", json={"name": f"Другая {mark}"})
+        assert py.status_code in (200, 500)
+        assert await conn.fetchval("SELECT name FROM master_group WHERE id = $1", uuid.UUID(theirs)) == f"Другая {mark}"
+        for what, body in {"занято": {"name": f"Другая {mark}"}, "без имени": {}}.items():
+            go, py = await chief.both("PATCH", f"/access_groups/{ours}", json=body)
+            alike(go, py, f"переименовать: {what}")
+        go, py = await chief.both("PATCH", f"/access_groups/{uuid.uuid4()}", json={"name": "x"})
+        alike(go, py, "переименовать: нет группы")
+    finally:
+        await conn.close()
+        for t in (twin, stranger, guest, chief):
+            await t.close()
+        for p in (gm, other, player, boss):
+            await p.close()
+
+
+async def test_campaigns_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twin, stranger, guest = Twin(gm), Twin(other), Twin(player)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+
+    def fresh(body: Any) -> Any:
+        """Своя кампания у каждой стороны: без id и времени."""
+        if isinstance(body, list):
+            return [fresh(b) for b in body]
+        if isinstance(body, dict):
+            return {k: (bool(v) if k in ("created_at", "updated_at") else fresh(v))
+                    for k, v in body.items() if k != "id"}
+        return body
+
+    try:
+        first = (await gm.post("/scenarios", {"name": "Пролог", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        second = (await gm.post("/scenarios", {"name": "Финал", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        made = []
+        for what, body in {
+            "пустая": {"name": "Пустая"},
+            "два шага": {"name": "Сага", "description": "о море", "rule_id_str": "dungeon_world",
+                         "scenarios": [{"scenario_id": second, "order_num": "2", "title_override": "конец"},
+                                       {"scenario_id": first, "order_num": 1}]},
+            "равные шаги": {"name": "Ровно", "scenarios": [{"scenario_id": second}, {"scenario_id": first}]},
+        }.items():
+            go, py = await twin.both("POST", "/campaigns", json=body)
+            assert go.status_code == py.status_code == 201, go.text + py.text
+            a, b = fresh(go.json()), fresh(py.json())
+            assert a == b, f"{what}:\n{differ(a, b)}"
+            made.append((go.json()["id"], py.json()["id"]))
+        for what, body in {
+            "без имени": {}, "не строка": {"name": 3}, "шаги не список": {"name": "x", "scenarios": "x"},
+            "шаги null": {"name": "x", "scenarios": None}, "шаг без id": {"name": "x", "scenarios": [{"order_num": 1}]},
+            "кривой шаг": {"name": "x", "scenarios": [{"scenario_id": "x", "order_num": "много"}, 5]},
+        }.items():
+            go, py = await twin.both("POST", "/campaigns/", json=body)
+            same(go, py, what)
+        go, py = await guest.both("POST", "/campaigns", json={"name": "x"})
+        same(go, py, "игрок")
+
+        ours, theirs = made[1]
+        # Шаги с равным order_num Python отдаёт то в порядке строк, то нет: сравниваем без порядка.
+        go, py = await twin.both("GET", "/campaigns")
+        assert go.status_code == py.status_code == 200 and [c["id"] for c in go.json()] == [c["id"] for c in py.json()]
+        assert unordered(go.json()) == unordered(py.json()), differ(go.json(), py.json())
+        assert len(go.json()) == 6
+        for what, (client, path) in {"своя": (twin, f"/campaigns/{ours}"), "чужая": (stranger, f"/campaigns/{ours}"),
+                                     "нет": (twin, f"/campaigns/{uuid.uuid4()}"), "не id": (twin, "/campaigns/abc"),
+                                     "игрок": (guest, f"/campaigns/{ours}")}.items():
+            go, py = await client.both("GET", path)
+            same(go, py, what)
+
+        # Правка без шагов — одна кампания на обе стороны; с шагами — каждой своя, сверяем базой.
+        for what, body in {
+            "имя": {"name": "Сага 2", "description": None}, "шаг": {"current_step_index": 1, "is_active": "false"},
+            "кривая": {"current_step_index": "x", "is_active": "может"}, "пусто": {},
+        }.items():
+            go, py = await twin.both("PATCH", f"/campaigns/{ours}", json=body)
+            a, b = shape(go), shape(py)
+            if a[0] == 200:
+                a, b = (a[0], a[1] | {"updated_at": None}), (b[0], b[1] | {"updated_at": None})
+            assert a == b, f"{what}:\n{differ(a, b)}"
+        await conn.execute("UPDATE campaign SET current_step_index = 1 WHERE id = $1", uuid.UUID(theirs))
+        steps = {"scenarios": [{"scenario_id": first, "order_num": 5}, {"scenario_id": second, "order_num": 3}]}
+        go = await gm.http.patch(f"/campaigns/{ours}", json=steps)
+        py = await twin.py.patch(f"/campaigns/{theirs}", json=steps)
+        assert go.status_code == py.status_code == 200, go.text + py.text
+        assert [s["scenario_name"] for s in go.json()["scenarios"]] == ["Финал", "Пролог"], go.json()
+        assert go.json()["prep_scenario_id"] == first  # шаг 1 из [Финал, Пролог]
+        rows = "SELECT scenario_id, order_num FROM campaign_scenario WHERE campaign_id = $1 ORDER BY order_num"
+        assert [tuple(r) for r in await conn.fetch(rows, uuid.UUID(ours))] == \
+            [tuple(r) for r in await conn.fetch(rows, uuid.UUID(theirs))]
+        prep = "SELECT prep_scenario_id FROM campaign WHERE id = $1"
+        assert await conn.fetchval(prep, uuid.UUID(ours)) == await conn.fetchval(prep, uuid.UUID(theirs))
+        for what, (client, path, body) in {"чужая": (stranger, f"/campaigns/{ours}", {"name": "x"}),
+                                           "нет": (twin, f"/campaigns/{uuid.uuid4()}", {"name": "x"})}.items():
+            go, py = await client.both("PATCH", path, json=body)
+            same(go, py, f"правка: {what}")
+
+        # Профиль кампаний: игра кампании мастером и игра, где он игрок.
+        game, played = uuid.uuid4(), uuid.uuid4()
+        await conn.execute("""INSERT INTO game_session (id, name, master_id, created_at, is_active, status, campaign_id, campaign_step_index)
+                              VALUES ($1, 'Вечер', $2, '2026-01-01T10:00:00+00', false, 'finished_ok', $3, 0),
+                                     ($4, 'Чужой вечер', $5, NULL, true, 'active', NULL, NULL)""",
+                           game, uuid.UUID(gm.id), uuid.UUID(ours), played, uuid.UUID(other.id))
+        await conn.execute("INSERT INTO player (id, user_id, game_session_id) VALUES ($1, $2, $3)",
+                           uuid.uuid4(), uuid.UUID(gm.id), played)
+        for what, client in {"мастер": twin, "чужой": stranger, "игрок": guest}.items():
+            go, py = await client.both("GET", "/campaigns/profile/me")
+            same(go, py, f"профиль: {what}")
+
+        # Удаление: игра остаётся без кампании.
+        for what, (client, path) in {"чужая": (stranger, ours), "нет": (twin, str(uuid.uuid4())), "не id": (twin, "abc")}.items():
+            go, py = await client.both("DELETE", f"/campaigns/{path}")
+            same(go, py, f"удалить: {what}")
+        go = await gm.http.delete(f"/campaigns/{ours}")
+        py = await twin.py.delete(f"/campaigns/{theirs}")
+        same(go, py, "удалить")
+        assert await conn.fetchval("SELECT campaign_id FROM game_session WHERE id = $1", game) is None
+        assert await conn.fetchval("SELECT count(*) FROM campaign_scenario WHERE campaign_id = ANY($1::uuid[])",
+                                   [uuid.UUID(ours), uuid.UUID(theirs)]) == 0
+    finally:
+        await conn.close()
+        for t in (twin, stranger, guest):
+            await t.close()
+        for p in (gm, other, player):
+            await p.close()
