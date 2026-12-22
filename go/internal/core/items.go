@@ -68,9 +68,14 @@ func jsonObject(raw *string) map[string]any {
 var itemNotFound = failure{status: http.StatusNotFound, detail: "Предмет не найден"}
 
 func (s *Server) item(ctx context.Context, q querier, scenario, id uuid.UUID) (itemOut, error) {
-	it, err := scanItem(q.QueryRow(ctx, `SELECT `+itemColumns+` FROM game_item WHERE id = $1 AND scenario_id = $2`, id, scenario))
+	return s.itemIn(ctx, q, "scenario_id = $2", scenario, id, itemNotFound)
+}
+
+// itemIn — предмет в границах scope (условие на $2).
+func (s *Server) itemIn(ctx context.Context, q querier, where string, scope, id uuid.UUID, notFound error) (itemOut, error) {
+	it, err := scanItem(q.QueryRow(ctx, `SELECT `+itemColumns+` FROM game_item WHERE id = $1 AND `+where, id, scope))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return it.itemOut, itemNotFound
+		return it.itemOut, notFound
 	}
 	return it.itemOut, err
 }

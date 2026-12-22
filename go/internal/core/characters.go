@@ -49,14 +49,19 @@ const inScenarioHero = `id IN (SELECT character_id FROM character_scenario WHERE
 var characterNotFound = failure{status: http.StatusNotFound, detail: "Персонаж не найден"}
 
 func (s *Server) character(ctx context.Context, q querier, scenario, id uuid.UUID) (characterOut, error) {
+	return s.characterIn(ctx, q, inScenarioHero, scenario, id, characterNotFound)
+}
+
+// characterIn — персонаж в границах scope (условие на $2).
+func (s *Server) characterIn(ctx context.Context, q querier, where string, scope, id uuid.UUID, notFound error) (characterOut, error) {
 	var c characterOut
 	var data *string
 	err := q.QueryRow(ctx, `SELECT id, name, short_desc, story, icon_url, img_url, tags, location_id, bound_user_id,
-		source_entity_id, copied_from, data::text FROM player_character WHERE id = $1 AND `+inScenarioHero, id, scenario).
+		source_entity_id, copied_from, data::text FROM player_character WHERE id = $1 AND `+where, id, scope).
 		Scan(&c.ID, &c.Name, &c.ShortDesc, &c.Story, &c.IconURL, &c.ImgURL, &c.Tags, &c.LocationID, &c.BoundUserID,
 			&c.SourceEntityID, &c.CopiedFrom, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return c, characterNotFound
+		return c, notFound
 	}
 	if err != nil {
 		return c, err

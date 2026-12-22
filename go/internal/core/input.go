@@ -233,6 +233,15 @@ func (b *Body) UUIDs(name string) []uuid.UUID {
 	return out
 }
 
+// List — список строк, где null не годится (list[str] с умолчанием у pydantic).
+func (b *Body) List(name string) []string {
+	if b.Has(name) && b.Raw(name) == nil {
+		b.bad(name, "list_type", "Input should be a valid list")
+		return nil
+	}
+	return b.Strs(name)
+}
+
 // Strs — список строк или null.
 func (b *Body) Strs(name string) []string {
 	raw, ok := b.fields[name]

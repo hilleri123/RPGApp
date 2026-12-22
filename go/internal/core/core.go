@@ -111,6 +111,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.npcRoutes(mux)
 	s.itemRoutes(mux)
 	s.characterRoutes(mux)
+	s.templateRoutes(mux)
+	s.entityPackRoutes(mux)
+	s.namePackRoutes(mux)
+	s.searchRoutes(mux)
 }
 
 // failure — ответ с ошибкой в том виде, в каком его ждёт клиент: {"detail": "..."}.
