@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -237,9 +238,41 @@ func (b *Body) URL(name string) *string {
 		return nil
 	}
 	u, err := url.Parse(*s)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	switch {
+	case err != nil || u.Scheme == "" || u.Host == "":
 		b.bad(name, "url_parsing", "Input should be a valid URL")
+		return nil
+	case u.Scheme != "http" && u.Scheme != "https":
+		b.bad(name, "url_scheme", "URL scheme should be 'http' or 'https'")
 		return nil
 	}
 	return httpURL(s)
+}
+
+// Enum — одно из значений перечисления (Enum у pydantic); null — только если nullable.
+func (b *Body) Enum(name string, options []string, nullable bool) *string {
+	return b.oneOf(name, options, nullable, "enum")
+}
+
+// Literal — то же для Literal[...] у pydantic: отличается только вид ошибки.
+func (b *Body) Literal(name string, options []string, nullable bool) *string {
+	return b.oneOf(name, options, nullable, "literal_error")
+}
+
+func (b *Body) oneOf(name string, options []string, nullable bool, kind string) *string {
+	raw, ok := b.fields[name]
+	if !ok || (nullable && isNull(raw)) {
+		return nil
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil && slices.Contains(options, s) {
+		return &s
+	}
+	quoted := make([]string, len(options))
+	for i, o := range options {
+		quoted[i] = "'" + o + "'"
+	}
+	msg := "Input should be " + strings.Join(quoted[:len(quoted)-1], ", ") + " or " + quoted[len(quoted)-1]
+	b.bad(name, kind, msg)
+	return nil
 }
