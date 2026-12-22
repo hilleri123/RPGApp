@@ -80,7 +80,12 @@ func (b *Body) top() *Body {
 }
 
 // Objects — список вложенных объектов (List[Model] у pydantic); ошибки в них идут с полным путём.
-func (b *Body) Objects(name string) []*Body {
+func (b *Body) Objects(name string) []*Body { return b.objectsAs(name, "model_type") }
+
+// AttrObjects — то же, где pydantic зовёт не-объект model_attributes_type (модели с from_attributes).
+func (b *Body) AttrObjects(name string) []*Body { return b.objectsAs(name, "model_attributes_type") }
+
+func (b *Body) objectsAs(name, kind string) []*Body {
 	raw, ok := b.fields[name]
 	if !ok {
 		return nil
@@ -96,7 +101,7 @@ func (b *Body) Objects(name string) []*Body {
 		sub := &Body{root: b.top(), loc: loc}
 		if json.Unmarshal(item, &sub.fields) != nil || sub.fields == nil {
 			sub.fields = map[string]json.RawMessage{}
-			sub.bad("", "model_type", "Input should be a valid dictionary or instance of a model")
+			sub.bad("", kind, "Input should be a valid dictionary or instance of a model")
 			continue
 		}
 		out = append(out, sub)
@@ -326,6 +331,42 @@ func (b *Body) Bool(name string, fallback bool) bool {
 		return fallback
 	}
 	return v
+}
+
+// LaxBool — bool у pydantic в нестрогом режиме: true/false, 0/1 и строки вроде "yes", "off".
+// null и отсутствие — nil.
+func (b *Body) LaxBool(name string) *bool {
+	raw, ok := b.fields[name]
+	if !ok || isNull(raw) {
+		return nil
+	}
+	var v any
+	_ = json.Unmarshal(raw, &v)
+	yes, no := true, false
+	switch x := v.(type) {
+	case bool:
+		return &x
+	case float64:
+		switch x {
+		case 1:
+			return &yes
+		case 0:
+			return &no
+		}
+		b.bad(name, "bool_parsing", "Input should be a valid boolean, unable to interpret input")
+		return nil
+	case string:
+		switch strings.ToLower(x) {
+		case "1", "on", "t", "true", "y", "yes":
+			return &yes
+		case "0", "off", "f", "false", "n", "no":
+			return &no
+		}
+		b.bad(name, "bool_parsing", "Input should be a valid boolean, unable to interpret input")
+		return nil
+	}
+	b.bad(name, "bool_type", "Input should be a valid boolean")
+	return nil
 }
 
 // Choice — одно из значений или null.

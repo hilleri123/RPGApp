@@ -159,3 +159,8 @@ func TestFailureIs(t *testing.T) {
 		t.Fatal("разные failure совпали")
 	}
 }
+
+// Пересекающиеся шаблоны ServeMux роняют ядро при старте — пусть их ловит тест.
+func TestRoutesRegister(t *testing.T) {
+	(&Server{}).routes(http.NewServeMux())
+}

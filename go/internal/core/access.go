@@ -64,10 +64,15 @@ func (s *Server) permission(ctx context.Context, q querier, u User, sc Scenario)
 	if u.IsAdmin || (sc.UserID != nil && *sc.UserID == u.ID) {
 		return PermAll, nil
 	}
+	return s.groupPermission(ctx, u.ID, sc.ID)
+}
+
+// groupPermission — лучшее право человека на сценарий по его группам (без владения и администратора).
+func (s *Server) groupPermission(ctx context.Context, user, scenario uuid.UUID) (string, error) {
 	rows, err := s.DB.Query(ctx, `
 		SELECT a.permission, m.permission FROM master_group_scenario_access a
 		JOIN user_master_group m ON m.master_group_id = a.master_group_id
-		WHERE m.user_id = $1 AND a.scenario_id = $2`, u.ID, sc.ID)
+		WHERE m.user_id = $1 AND a.scenario_id = $2`, user, scenario)
 	if err != nil {
 		return "", err
 	}
