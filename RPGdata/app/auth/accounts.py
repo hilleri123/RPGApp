@@ -26,13 +26,54 @@ REFRESH_MAX_AGE = 60 * 60 * 24 * 14
 ACCESS_MAX_AGE = 60 * 60 * 24 * 7
 
 
+def _cross_site_cookie() -> bool:
+    """Веб-апп Telegram открывает игру во встроенном окне чужого сайта: Lax-куку там браузер не хранит.
+
+    SameSite=None без Secure браузер выбрасывает, поэтому так только по HTTPS.
+    """
+    return bool(settings.cookie_secure)
+
+
+def _mark_partitioned(response: Response, key: str) -> None:
+    """Starlette 0.36 не умеет аргумент partitioned: дописываем его в последний Set-Cookie этой куки.
+
+    Partitioned кладёт куку в банку верхнего сайта. Обычная вкладка и окно Telegram получают
+    разные банки, браузер не режет такую куку вместе со сторонними, а чужой сайт
+    не видит куку нашего — запросы с него приходят без входа.
+    """
+    prefix = f"{key}=".encode("latin-1")
+    for index in range(len(response.raw_headers) - 1, -1, -1):
+        name, value = response.raw_headers[index]
+        if name.lower() != b"set-cookie" or not value.startswith(prefix):
+            continue
+        if b"partitioned" not in value.lower():
+            response.raw_headers[index] = (name, value + b"; Partitioned")
+        return
+
+
 def set_cookies(response: Response, session: dict[str, Any]) -> None:
+    cross_site = _cross_site_cookie()
     for name, value, age in (
         ("access_token", session["access_token"], ACCESS_MAX_AGE),
         ("refresh_token", session["refresh_token"], REFRESH_MAX_AGE),
     ):
+        if cross_site:
+            # Старая Lax-кука лежит в другой банке и иначе перекроет новую.
+            response.delete_cookie(name, path="/", secure=True, httponly=True, samesite="lax")
         response.set_cookie(
-            name, value, httponly=True, secure=settings.cookie_secure, samesite="lax", path="/", max_age=age)
+            name, value, httponly=True, secure=settings.cookie_secure,
+            samesite="none" if cross_site else "lax", path="/", max_age=age)
+        if cross_site:
+            _mark_partitioned(response, name)
+
+
+def clear_cookies(response: Response) -> None:
+    cross_site = _cross_site_cookie()
+    for name in ("access_token", "refresh_token"):
+        response.delete_cookie(name, path="/", secure=settings.cookie_secure, httponly=True, samesite="lax")
+        if cross_site:
+            response.delete_cookie(name, path="/", secure=True, httponly=True, samesite="none")
+            _mark_partitioned(response, name)
 
 
 async def mirror(db: AsyncSession, account: dict[str, Any], *, photo_url: str | None = None) -> models.User:

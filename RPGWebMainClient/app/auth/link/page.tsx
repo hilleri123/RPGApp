@@ -51,7 +51,7 @@ function LinkLoginInner() {
       (e: unknown) => {
         if (cancelled) return;
         const msg = e instanceof Error ? e.message : 'Ссылка устарела';
-        setError(msg.includes('устарел') ? msg : 'Ссылка устарела');
+        setError(msg.includes('устарел') || msg.includes('сессию') ? msg : 'Ссылка устарела');
       },
     );
 

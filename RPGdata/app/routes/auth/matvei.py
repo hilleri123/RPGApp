@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models, scheme
 from app.auth import get_current_user
-from app.auth.accounts import mirror, set_cookies
+from app.auth.accounts import clear_cookies, mirror, set_cookies
 from app.auth.client import TOKEN_PATH, auth_client
 from app.auth.tokens import renew
 from app.infrastructure.database import get_async_session as get_db
@@ -72,8 +72,7 @@ async def me(current_user: models.User = Depends(get_current_user)):
 
 @router.post("/logout")
 async def logout(response: Response, refresh_token: str | None = Cookie(None)):
-    response.delete_cookie("access_token", path="/")
-    response.delete_cookie("refresh_token", path="/")
+    clear_cookies(response)
     if refresh_token:
         try:
             await auth_client.call("POST", "/sessions/end", {"refresh_token": refresh_token})

@@ -9,9 +9,24 @@ export class AuthApiService extends BaseApiClient {
     super();
   }
 
-  // Токены не трогаем — бэкенд сам ставит httpOnly cookie
-  private processAuthData(authData: AuthResponse) {
-    this.setUser(authData.user);
+  // Куку ставит бэкенд, но тело ответа не доказывает, что браузер её сохранил
+  // (в окне Telegram он мог её выбросить). Пока /auth/me не ответит 200,
+  // пользователя не пишем: иначе экран рисует вход, а лобби и сокет получают «Не авторизован».
+  private async confirmStoredSession(authData: AuthResponse): Promise<AuthResponse> {
+    const response = await fetch(`${this.baseURL}/auth/me`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (response.status === 401) {
+      this.clearUser();
+      throw new Error('Браузер не сохранил сессию');
+    }
+    if (!response.ok) {
+      throw new Error('Не удалось проверить сессию');
+    }
+    const user = (await response.json()) as User;
+    this.setUser(user);
+    return { ...authData, user };
   }
 
   async linkLogin(token: string): Promise<AuthResponse> {
@@ -28,8 +43,7 @@ export class AuthApiService extends BaseApiClient {
     }
 
     const authData = await response.json();
-    this.processAuthData(authData);
-    return authData;
+    return this.confirmStoredSession(authData);
   }
 
   async telegram_login(initData: string): Promise<AuthResponse> {
@@ -46,8 +60,7 @@ export class AuthApiService extends BaseApiClient {
     }
 
     const authData = await response.json();
-    this.processAuthData(authData);
-    return authData;
+    return this.confirmStoredSession(authData);
   }
 
   async login(credentials: LoginRequest): Promise<AuthResponse> {
@@ -67,8 +80,7 @@ export class AuthApiService extends BaseApiClient {
     }
 
     const authData = await response.json();
-    this.processAuthData(authData);
-    return authData;
+    return this.confirmStoredSession(authData);
   }
 
   async register(userData: RegisterRequest): Promise<User> {

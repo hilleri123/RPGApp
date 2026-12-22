@@ -319,6 +319,68 @@ def test_cookies_are_set_in_one_place():
     assert "set_cookie(" not in inspect.getsource(_module("app.routes.auth.matvei"))
 
 
+def _set_cookie_headers(response) -> list[str]:
+    return [value.decode() for name, value in response.raw_headers if name.lower() == b"set-cookie"]
+
+
+SESSION = {"access_token": "access-value", "refresh_token": "refresh-value"}
+
+
+def test_https_auth_cookies_are_partitioned_cross_site(monkeypatch):
+    """Веб-апп Telegram сидит во встроенном окне: Lax-куку браузер там выбрасывает."""
+    from starlette.responses import Response
+
+    accounts = _module("app.auth.accounts")
+    monkeypatch.setattr(accounts.settings, "cookie_secure", True)
+    response = Response()
+    accounts.set_cookies(response, SESSION)
+
+    headers = _set_cookie_headers(response)
+    for name, value in SESSION.items():
+        stored = [h for h in headers if h.startswith(f"{name}={value}")]
+        assert len(stored) == 1
+        assert "SameSite=none" in stored[0]
+        assert "Secure" in stored[0] and "HttpOnly" in stored[0]
+        assert stored[0].rstrip().endswith("Partitioned")
+        legacy = [h for h in headers if h.startswith(f"{name}=") and "Max-Age=0" in h]
+        assert len(legacy) == 1, "старая Lax-кука снимается, чтобы не перекрыть новую"
+        assert "SameSite=lax" in legacy[0] and "Partitioned" not in legacy[0]
+
+
+def test_http_auth_cookies_stay_lax(monkeypatch):
+    """Без Secure браузер не примет SameSite=None: локальный http остаётся на Lax."""
+    from starlette.responses import Response
+
+    accounts = _module("app.auth.accounts")
+    monkeypatch.setattr(accounts.settings, "cookie_secure", False)
+    response = Response()
+    accounts.set_cookies(response, SESSION)
+
+    headers = _set_cookie_headers(response)
+    assert len(headers) == 2
+    for header in headers:
+        assert "SameSite=lax" in header
+        assert "Secure" not in header and "Partitioned" not in header
+
+
+def test_logout_clears_partitioned_and_legacy_cookies(monkeypatch):
+    from starlette.responses import Response
+
+    accounts = _module("app.auth.accounts")
+    monkeypatch.setattr(accounts.settings, "cookie_secure", True)
+    response = Response()
+    accounts.clear_cookies(response)
+
+    headers = _set_cookie_headers(response)
+    for name in SESSION:
+        own = [h for h in headers if h.startswith(f"{name}=")]
+        assert len(own) == 2
+        assert any("SameSite=lax" in h and "Partitioned" not in h for h in own)
+        partitioned = [h for h in own if "Partitioned" in h]
+        assert len(partitioned) == 1
+        assert "SameSite=none" in partitioned[0] and "Max-Age=0" in partitioned[0]
+
+
 def test_cookie_secure_enabled_in_production():
     from app.infrastructure.settings import resolve_cookie_secure
 
