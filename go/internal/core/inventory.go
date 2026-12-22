@@ -242,15 +242,16 @@ func placeItem(ctx context.Context, tx pgx.Tx, item, container uuid.UUID, qty *i
 	if err != nil {
 		return uuid.Nil, err
 	}
+	// int(qty if qty is not None else (current.qty if current else 1) or 1): присланный 0 остаётся нулём.
 	amount, worn := 1, false
 	if current != nil {
-		amount, worn = current.qty, current.equipped
+		worn = current.equipped
+		if current.qty != 0 {
+			amount = current.qty
+		}
 	}
 	if qty != nil {
 		amount = *qty
-	}
-	if amount == 0 {
-		amount = 1
 	}
 	if equipped != nil {
 		worn = *equipped

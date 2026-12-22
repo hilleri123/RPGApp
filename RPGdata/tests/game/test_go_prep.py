@@ -2919,3 +2919,216 @@ async def test_launched_scenarios_answer_like_python(server):
             await t.close()
         await other.close()
         await table.close()
+
+
+async def test_containers_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twin, stranger, guest = Twin(gm), Twin(other), Twin(player)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        w = await world.build_scenario(gm)
+        sid, base = w.id, f"/scenarios/{w.id}/containers"
+        bran, goblin, wolf = w.heroes["Бран"], w.npcs["Гоблин"], w.npcs["Волк"]
+        elsewhere = (await gm.post("/scenarios", {"name": "Чужой", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        far_npc = await world.add_npc(gm, elsewhere, "Далёкий")
+        far_item = await world.add_item(gm, elsewhere, "Далёкий меч")
+
+        # Создание: у каждой стороны свой контейнер, сверяем без id.
+        mine: dict[str, tuple[str, str]] = {}
+        for what, body in {
+            "общий": {"name": "  Сундук  ", "open_to_players": "yes"},
+            "гоблина": {"name": "Мешок", "npc_id": goblin, "open_to_players": True},
+            "героя": {"character_id": bran},
+        }.items():
+            go, py = await twin.both("POST", base, json=body)
+            assert go.status_code == py.status_code == 200, go.text + py.text
+            assert twin_mask(go.json()) == twin_mask(py.json()), f"{what}:\n{differ(twin_mask(go.json()), twin_mask(py.json()))}"
+            mine[what] = (go.json()["id"], py.json()["id"])
+        assert await conn.fetchval("SELECT count(*) FROM inventory WHERE npc_id = $1 AND is_default", uuid.UUID(goblin)) == 1
+        for what, body in {
+            "два владельца": {"character_id": bran, "npc_id": goblin}, "чужой персонаж": {"character_id": str(uuid.uuid4())},
+            "чужой НПС": {"npc_id": far_npc}, "имя null": {"name": None}, "открыт null": {"open_to_players": None},
+            "кривые": {"name": 5, "npc_id": "x", "open_to_players": "может"}, "не объект": [],
+        }.items():
+            go, py = await twin.both("POST", base, json=body)
+            same(go, py, f"создать: {what}")
+        for what, (client, path) in {"чужой": (stranger, base), "игрок": (guest, base),
+                                     "не id": (twin, "/scenarios/abc/containers")}.items():
+            go, py = await client.both("POST", path, json={})
+            same(go, py, f"создать: {what}")
+
+        # Список: все, по владельцу, общие, кривые параметры.
+        for what, params in {
+            "все": {}, "героя": {"character_id": bran}, "гоблина": {"npc_id": goblin}, "общие": {"shared": "true"},
+            "не общие": {"shared": "0"}, "кривые": {"shared": "может", "npc_id": "x"},
+        }.items():
+            # Равные по ключам сортировки контейнеры Python отдаёт в порядке плана запроса: сверяем без порядка.
+            go, py = await twin.both("GET", base, params=params)
+            alike(go, py, f"список: {what}")
+        for what, (client, path) in {"чужой": (stranger, base), "игрок": (guest, base),
+                                     "не id и кривой": (twin, "/scenarios/abc/containers?shared=может"),
+                                     "нет": (twin, f"/scenarios/{uuid.uuid4()}/containers")}.items():
+            go, py = await client.both("GET", path)
+            same(go, py, f"список: {what}")
+
+        # Правка: каждая сторона свой контейнер.
+        chest, sack = mine["общий"], mine["гоблина"]
+        for what, (pair, body) in {
+            "пустое имя": (chest, {"name": "   ", "open_to_players": False}),
+            "имя": (chest, {"name": " Ларь "}), "закрыть чужое": (sack, {"open_to_players": False}),
+            "данные": (chest, {"data": {"note": "тяжёлый", "weight": 2}}), "null": (chest, {"name": None, "data": None}),
+            "кривые": (chest, {"name": 1, "open_to_players": "может", "data": []}),
+        }.items():
+            go = await gm.http.patch(f"{base}/{pair[0]}", json=body)
+            py = await twin.py.patch(f"{base}/{pair[1]}", json=body)
+            a, b = shape(go), shape(py)
+            if a[0] == 200:
+                a, b = (200, twin_mask(a[1])), (200, twin_mask(b[1]))
+            assert a == b, f"правка: {what}:\n{differ(a, b)}"
+        for what, path in {"нет": f"{base}/{uuid.uuid4()}", "из другого": f"{base}/{far_npc}", "не id": f"{base}/abc"}.items():
+            go, py = await twin.both("PATCH", path, json={"name": "x"})
+            same(go, py, f"правка: {what}")
+
+        # Перенос: свой предмет в свой сундук, часть стопки — в свой мешок гоблина.
+        torches = (await world.add_item(gm, sid, "Факел"), await world.add_item(gm, sid, "Факел"))
+        for what, (target, body) in {
+            "в сундук пятью": (chest, {"qty": 5}), "туда же": (chest, {"qty": 2}),
+            "часть в мешок": (sack, {"qty": 2}), "много": (sack, {"qty": 9}), "ноль": (sack, {"qty": 0}),
+        }.items():
+            go = await gm.http.post(f"{base}/{target[0]}/items", json={"item_id": torches[0], **body})
+            py = await twin.py.post(f"{base}/{target[1]}/items", json={"item_id": torches[1], **body})
+            a, b = shape(go), shape(py)
+            if a[0] == 200:
+                a, b = (200, twin_mask(a[1])), (200, twin_mask(b[1]))
+            assert a == b, f"перенос: {what}:\n{differ(a, b)}"
+        qty = "SELECT qty FROM inventory_item WHERE item_id = $1"
+        assert [await conn.fetchval(qty, uuid.UUID(t)) for t in torches] == [3, 3]
+        for what, body in {"чужой предмет": {"item_id": far_item}, "нет предмета": {"item_id": str(uuid.uuid4())},
+                           "без предмета": {}, "предмет null": {"item_id": None}, "кривые": {"item_id": "x", "qty": "x"}}.items():
+            go, py = await twin.both("POST", f"{base}/{chest[0]}/items", json=body)
+            same(go, py, f"перенос: {what}")
+        go, py = await twin.both("POST", f"{base}/{uuid.uuid4()}/items", json={"item_id": torches[0]})
+        same(go, py, "перенос: нет контейнера")
+
+        # Удаление: из мешка предметы уходят в основной контейнер гоблина, из сундука — на волю.
+        default = await conn.fetchval("SELECT id FROM inventory WHERE npc_id = $1 AND is_default", uuid.UUID(goblin))
+        for what, pair in {"мешок": sack, "сундук": chest}.items():
+            go = await gm.http.delete(f"{base}/{pair[0]}")
+            py = await twin.py.delete(f"{base}/{pair[1]}")
+            same(go, py, f"удалить: {what}")
+        parts = await conn.fetch("SELECT l.qty, l.inventory_id FROM inventory_item l JOIN game_item i ON i.id = l.item_id "
+                                 "WHERE i.name = 'Факел' AND i.scenario_id = $1", uuid.UUID(sid))
+        assert sorted((r["qty"], r["inventory_id"]) for r in parts) == [(2, default), (2, default)], parts
+        for what, (client, path) in {"основной": (twin, f"{base}/{default}"), "нет": (twin, f"{base}/{uuid.uuid4()}"),
+                                     "чужой": (stranger, f"{base}/{default}")}.items():
+            go, py = await client.both("DELETE", path)
+            same(go, py, f"удалить: {what}")
+        assert wolf
+    finally:
+        await conn.close()
+        for t in (twin, stranger, guest):
+            await t.close()
+        for p in (gm, other, player):
+            await p.close()
+
+
+def wallet_mask(body: Any) -> Any:
+    """Кошельки двойников: свои id, персонажи, операции и время."""
+    if isinstance(body, list):
+        return [wallet_mask(b) for b in body]
+    if isinstance(body, dict):
+        return {k: (v is not None if k in ("id", "character_id", "operation_id", "created_at") else wallet_mask(v))
+                for k, v in body.items()}
+    return body
+
+
+async def test_wallets_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twin, stranger, guest = Twin(gm), Twin(other), Twin(player)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        sid = (await gm.post("/scenarios", {"name": "Казна", "rule_id_str": "dungeon_world", "data": {"note": "x"}}))["id"]
+        base = f"/scenarios/{sid}"
+        elsewhere = (await gm.post("/scenarios", {"name": "Чужой", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        stray = await world.add_hero(gm, elsewhere, "Чужак")
+        # У каждой стороны своя пара героев с одинаковыми именами: в журнале видно имя второго.
+        pairs = [(await world.add_hero(gm, sid, "Арн"), await world.add_hero(gm, sid, "Бет")) for _ in range(2)]
+
+        go, py = await twin.both("GET", f"{base}/currencies")
+        same(go, py, "валюты")
+        for what, body in {
+            "свои": [{"id": " gold ", "title": "", "rate": "10"}, {"id": "coin", "title": "Медь", "rate": 0}, {"id": "  "}],
+            "не список": {"id": "x"}, "null": None, "не объект": [5], "без id": [{"title": "x"}],
+            "кривые": [{"id": 1, "rate": "x", "title": None}],
+        }.items():
+            go, py = await twin.both("PUT", f"{base}/currencies", json=body)
+            same(go, py, f"валюты: {what}")
+        data = json.loads(await conn.fetchval("SELECT data::text FROM scenario WHERE id = $1", uuid.UUID(sid)))
+        assert data["note"] == "x" and [c["id"] for c in data["currencies"]] == ["gold", "coin"], data
+        for what, (client, method) in {"чужой": (stranger, "GET"), "игрок": (guest, "GET"), "чужой правит": (stranger, "PUT")}.items():
+            go, py = await client.both(method, f"{base}/currencies", json=[] if method == "PUT" else None)
+            same(go, py, f"валюты: {what}")
+
+        steps = [
+            ("adjust", {"currency": "coin", "amount": 100, "reason": "награда"}),
+            ("adjust", {"currency": "coin", "amount": "-30"}),
+            ("adjust", {"currency": "coin", "amount": -1000}),
+            ("adjust", {"currency": "coin", "amount": 0}),
+            ("adjust", {"currency": "silver", "amount": 5}),
+            ("transfer", {"to": 1, "currency": "coin", "amount": 20, "reason": "долг"}),
+            ("transfer", {"to": 0, "currency": "coin", "amount": 5}),
+            ("transfer", {"to": 1, "currency": "coin", "amount": 0}),
+            ("transfer", {"to": 1, "currency": "coin", "amount": 500}),
+            ("convert", {"from_currency": "coin", "to_currency": "gold", "amount": 30}),
+            ("convert", {"from_currency": "coin", "to_currency": "gold", "amount": 7}),
+            ("convert", {"from_currency": "gold", "to_currency": "gold", "amount": 1}),
+            ("convert", {"from_currency": "gold", "to_currency": "coin", "amount": 2}),
+        ]
+        for i, (kind, body) in enumerate(steps):
+            sent = [dict(body), dict(body)]
+            if "to" in body:
+                for side in (0, 1):
+                    sent[side].pop("to")
+                    sent[side]["to_character_id"] = pairs[side][body["to"]]
+            go = await gm.http.post(f"{base}/characters/{pairs[0][0]}/wallet/{kind}", json=sent[0])
+            py = await twin.py.post(f"{base}/characters/{pairs[1][0]}/wallet/{kind}", json=sent[1])
+            a, b = shape(go), shape(py)
+            if a[0] == 200:
+                a, b = (200, wallet_mask(a[1])), (200, wallet_mask(b[1]))
+            assert a == b, f"{i} {kind}:\n{differ(a, b)}"
+        go = await gm.http.get(f"{base}/characters/{pairs[0][1]}/wallet")
+        py = await twin.py.get(f"{base}/characters/{pairs[1][1]}/wallet")
+        assert wallet_mask(go.json()) == wallet_mask(py.json()), differ(go.json(), py.json())
+        assert go.json()["balances"] == {"coin": 20} and go.json()["entries"][0]["counterparty"] == "Арн", go.json()
+        first = (await gm.http.get(f"{base}/characters/{pairs[0][0]}/wallet")).json()
+        assert first["balances"] == {"coin": 40, "gold": 1} and first["version"] == 6, first
+
+        hero = pairs[0][0]
+        for what, (client, path, body) in {
+            "не в сценарии": (twin, f"{base}/characters/{stray}/wallet/adjust", {"currency": "coin", "amount": 1}),
+            "получатель не в сценарии": (twin, f"{base}/characters/{hero}/wallet/transfer",
+                                         {"to_character_id": stray, "currency": "coin", "amount": 1}),
+            "пустое тело": (twin, f"{base}/characters/{hero}/wallet/transfer", {}),
+            "кривое тело": (twin, f"{base}/characters/{hero}/wallet/convert", {"from_currency": 1, "amount": "x"}),
+            "null": (twin, f"{base}/characters/{hero}/wallet/adjust", {"currency": None, "amount": None, "reason": None}),
+            "не id": (twin, f"{base}/characters/abc/wallet/adjust", []),
+            "чужой": (stranger, f"{base}/characters/{hero}/wallet/adjust", {"currency": "coin", "amount": 1}),
+            "игрок": (guest, f"{base}/characters/{hero}/wallet/adjust", {"currency": "coin", "amount": 1}),
+        }.items():
+            go, py = await client.both("POST", path, json=body)
+            same(go, py, f"кошелёк: {what}")
+        for what, (client, path) in {"не в сценарии": (twin, f"{base}/characters/{stray}/wallet"),
+                                     "не id": (twin, "/scenarios/abc/characters/def/wallet"),
+                                     "чужой": (stranger, f"{base}/characters/{hero}/wallet")}.items():
+            go, py = await client.both("GET", path)
+            same(go, py, f"кошелёк: {what}")
+    finally:
+        await conn.close()
+        for t in (twin, stranger, guest):
+            await t.close()
+        for p in (gm, other, player):
+            await p.close()
