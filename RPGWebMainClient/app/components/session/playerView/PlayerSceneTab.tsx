@@ -16,8 +16,8 @@ import { SceneCueEmoji } from './SceneCueEmoji';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { AudioPlayerPanel } from './AudioPlayerPanel';
-import SceneMiniMap from '@/app/components/session/common/SceneMiniMap';
-import { SceneCanvasView, assignedCanvas, canvasMapLocation } from '@/app/components/session/masterView/scene/SceneCanvasView';
+import { TableMapPreview } from '@/app/components/session/common/TableMapPreview';
+import { useTokenLooks } from '@/app/components/session/masterView/scene/SceneCanvasView';
 
 const playerCharacterId = (p: any) => String(p?.character_id ?? p?.characterid ?? '');
 const charId = (c: any) => String(c?.id ?? '');
@@ -37,18 +37,12 @@ export default function PlayerSceneTab({ sessionId }: PlayerSceneTabProps) {
 
   const players: Player[] = session?.players ?? [];
 
-  const tableCanvas = useMemo(
-    () => assignedCanvas(scene, selfPlayer?.user?.id),
-    [scene, selfPlayer?.user?.id],
-  );
-  const tableMap = canvasMapLocation(tableCanvas, locations);
-  const tokenNames = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const entity of [...(characters ?? []), ...(npcs ?? []), ...(items ?? []), ...(scene?.characters ?? [])]) {
-      if ((entity as any)?.id) map[String((entity as any).id)] = (entity as any).name ?? '';
-    }
-    return map;
-  }, [characters, npcs, items, scene?.characters]);
+  const tokenLooks = useTokenLooks({
+    characters: [...(scene?.characters ?? []), ...(characters ?? [])],
+    npcs,
+    items,
+    players,
+  });
 
   const inThisScene = useMemo(() => {
     const idsFromArray = Array.isArray((scene as any)?.character_ids)
@@ -159,27 +153,15 @@ export default function PlayerSceneTab({ sessionId }: PlayerSceneTabProps) {
             ) : null}
           </div>
 
-          {tableCanvas && tableMap ? (
-            <div className="shrink-0 w-56">
-              <div className="mb-1 truncate text-[10px] text-white/60">{tableCanvas.name || 'Холст'}</div>
-              <div className="h-40 overflow-hidden rounded-md border border-gray-700 bg-gray-900">
-                <SceneCanvasView
-                  location={tableMap}
-                  canvas={tableCanvas}
-                  overlays={mapOverlays ?? []}
-                  names={tokenNames}
-                />
-              </div>
-            </div>
-          ) : (
-            <SceneMiniMap
-              scene={scene}
-              location={scene.location ?? null}
-              locations={locations ?? (scene.location ? [scene.location] : [])}
-              scenes={scenes}
-              session={session}
-            />
-          )}
+          <TableMapPreview
+            scene={scene}
+            scenes={scenes}
+            session={session}
+            locations={locations ?? (scene.location ? [scene.location] : [])}
+            overlays={mapOverlays ?? []}
+            looks={tokenLooks}
+            userId={selfPlayer?.user?.id}
+          />
         </div>
 
         {canRenderView ? (

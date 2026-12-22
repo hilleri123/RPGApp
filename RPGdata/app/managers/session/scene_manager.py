@@ -862,9 +862,8 @@ class SessionSceneManager(SessionDataManager):
         if getattr(loc, "map_url", None):
             return True
         drawing = getattr(loc, "excalidraw_map_json", None) or {}
-        if isinstance(drawing, dict) and drawing.get("elements"):
-            return True
-        return bool(getattr(loc, "map_width", None) and getattr(loc, "map_height", None))
+        # Один размер без картинки и рисунка — пустой лист, а не карта.
+        return bool(isinstance(drawing, dict) and drawing.get("elements"))
 
     def _bucket_for(self, scene: scheme.SceneInner, location_id: UUID) -> scheme.SceneLocationBucket:
         scheme.sync_scene_projection(scene)
@@ -889,9 +888,10 @@ class SessionSceneManager(SessionDataManager):
             return False, []
         by_id = {loc.id: loc for loc in (inner.locations or [])}
         tree = self._location_tree_ids(scene.location_id, inner.locations or [])
+        # Холст без карты пустой, его не создаём.
         if all_maps:
             wanted = [loc_id for loc_id in tree if loc_id in by_id and self._location_has_map(by_id[loc_id])]
-        elif location_id is not None and location_id in tree and location_id in by_id:
+        elif location_id is not None and location_id in by_id and self._location_has_map(by_id[location_id]):
             wanted = [location_id]
         else:
             return False, []
@@ -927,6 +927,12 @@ class SessionSceneManager(SessionDataManager):
             player_id: cid for player_id, cid in (scene.player_canvas or {}).items() if cid != canvas_id
         }
         await self._save_scenes(inner.scenes)
+        # Рисунки холста уходят вместе с ним; влитое в карту остаётся в карте.
+        overlays = await self._load_overlays()
+        kept = [item for item in overlays if item.canvas_id != canvas_id]
+        if len(kept) != len(overlays):
+            await self.set_field("map_overlays", [item.model_dump(mode="json") for item in kept])
+            return True, ["scenes", "map_overlays"]
         return True, ["scenes"]
 
     async def set_shown_canvas(self, scene_id: UUID, canvas_id: UUID) -> Tuple[bool, list[str]]:
@@ -1003,6 +1009,7 @@ class SessionSceneManager(SessionDataManager):
         for index, current in enumerate(overlays):
             if current.id == overlay.id:
                 overlay.location_id = current.location_id
+                overlay.canvas_id = current.canvas_id
                 overlays[index] = overlay
                 replaced = True
                 break
@@ -1082,7 +1089,9 @@ class SessionSceneManager(SessionDataManager):
             row.excalidraw_map_json = merged
             await db.commit()
         await self.invalidate_entity_cache()
-        return True, ["locations"]
+        # Влитый рисунок стал частью карты: отдельно его больше нет.
+        await self.delete_map_overlay(overlay_id)
+        return True, ["locations", "map_overlays", "scenes"]
 
     async def set_location_map_grid(self, location_id: UUID, map_grid: dict) -> Tuple[bool, list[str]]:
         from sqlalchemy import select

@@ -127,8 +127,16 @@ async def canvases(t):
     await t.m.act("set_player_canvas", scene_id=village, player_id=t.p1.id, canvas_id=first)
     await eventually(lambda: t.a.scene(village)["shown_canvas_id"] == second, what="показан второй холст")
     await eventually(lambda: t.a.scene(village)["player_canvas"] == {t.p1.id: first}, what="свой холст игрока")
+    drawing = {"elements": [{"id": "r1", "type": "rectangle", "x": 1, "y": 1, "width": 9, "height": 9}]}
+    await t.m.act("save_map_overlay", overlay={
+        "location_id": t.place("Деревня"), "canvas_id": second, "name": "Засека", "scene": drawing})
+    await eventually(lambda: any(x["name"] == "Засека" for x in t.m.init["map_overlays"]), what="рисунок холста")
     await t.m.act("delete_scene_canvas", scene_id=village, canvas_id=second)
     await eventually(lambda: t.a.scene(village)["shown_canvas_id"] == first, what="вернулся первый холст")
+    await eventually(lambda: not any(x["name"] == "Засека" for x in t.m.init["map_overlays"]),
+                     what="рисунок ушёл вместе с холстом")
+    await t.m.refuse("create_scene_canvases", scene_id=village, location_id=t.place("Пещера"))
+    assert len(t.m.scene(village)["canvases"]) == 1, "у пещеры нет карты — пустой холст не создаётся"
 
 
 @case(master="save_map_overlay merge_map_overlay delete_map_overlay set_location_map_grid set_location_check")
@@ -143,7 +151,8 @@ async def map_drawing(t):
         {x["name"]: x["id"] for x in t.m.init["map_overlays"]}), what="два рисунка")
     await t.m.act("merge_map_overlay", overlay_id=ids["Лагерь"])
     await t.m.act("delete_map_overlay", overlay_id=ids["Брод"])
-    await eventually(lambda: "Брод" not in {x["name"] for x in t.m.init["map_overlays"]}, what="рисунок удалён")
+    await eventually(lambda: not {"Брод", "Лагерь"} & {x["name"] for x in t.m.init["map_overlays"]},
+                     what="удалённый и влитый рисунки ушли из списка")
     grid = {"cols": 10, "rows": 8, "origin_x": 0, "origin_y": 0, "cell_w": 50, "cell_h": 50}
     await t.m.act("set_location_map_grid", location_id=forest, map_grid=grid)
     await eventually(lambda: t.m.one("location", forest)["map_grid"] == grid, what="сетка карты")

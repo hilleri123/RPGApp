@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useUrlTab } from '@/app/services/hooks/useUrlTab';
@@ -11,7 +12,20 @@ import type { MapOverlay, Scene, SceneToken } from '@/app/services/types/session
 import { ExposureCard } from '../ExposureCard';
 import { AudioPlayerPanel } from '../control/AudioPlayerPanel';
 import ExcalidrawDynamic from '@/app/components/scenarios/dialogs/tabs/location/ExcalidrawDynamic';
-import { SceneCanvasView } from './SceneCanvasView';
+import { SceneCanvasView, canvasOverlays, useTokenLooks } from './SceneCanvasView';
+import {
+  CreateCanvasDialog,
+  GridDialog,
+  LocationTree,
+  MergeOverlayDialog,
+  locationHasMap,
+  locationTreeRows,
+} from './CanvasDialogs';
+import { useSessionScenarioApi } from '@/app/services/hooks/session/useSessionScenarioApi';
+import { ScenarioProvider } from '@/app/components/scenarios/ScenarioContext';
+import { LocationMapDialog } from '@/app/components/scenarios/dialogs/LocationMapDialog';
+import { listenLocationMapSaved } from '@/app/components/scenarios/dialogs/locationMapSaved';
+import { clearMapBaseline } from '@/app/components/scenarios/dialogs/locationMapBaseline';
 import { SubscenesBoard, sceneFamily } from './SubscenesBoard';
 
 const TABS: readonly SceneWorkspaceTab[] = ['canvas', 'location', 'exposures', 'music', 'subscenes'];
@@ -49,10 +63,6 @@ function rootLocationId(locationId: string, locations: Location[]): string {
   return current;
 }
 
-function locationHasMap(loc: Location): boolean {
-  return Boolean(loc.map_url || loc.excalidraw_map_json?.elements?.length || (loc.map_width && loc.map_height));
-}
-
 export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene: Scene }) {
   const {
     scenes,
@@ -80,27 +90,38 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
   const [maskId, setMaskId] = useState<string | null>(null);
   const overlaySave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [nameFilter, setNameFilter] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [gridOpen, setGridOpen] = useState(false);
+  const [merging, setMerging] = useState<MapOverlay | null>(null);
+  const [deletingCanvas, setDeletingCanvas] = useState<string | null>(null);
+  const [mapEditorId, setMapEditorId] = useState<string | null>(null);
+  const { scenarioId, reloadSessionFields } = useSessionScenarioApi();
+  const looks = useTokenLooks({ characters, npcs, items, players: session?.players ?? [] });
+
+  useEffect(() => {
+    if (!scenarioId) return;
+    return listenLocationMapSaved((message) => {
+      if (message.scenarioId !== scenarioId) return;
+      reloadSessionFields(['locations']);
+    });
+  }, [reloadSessionFields, scenarioId]);
   const [locationFilter, setLocationFilter] = useState('');
 
   const rootId = useMemo(
     () => rootLocationId(String(scene.location?.id ?? ''), locations ?? []),
     [scene.location?.id, locations],
   );
-  const rootLocation = (locations ?? []).find((loc) => String(loc.id) === rootId) ?? scene.location ?? null;
   const tree = useMemo(() => treeLocations(rootId, locations ?? []), [rootId, locations]);
   const canvases = scene.canvases ?? [];
   const active = canvases.find((item) => item.id === (canvasId ?? scene.shown_canvas_id)) ?? canvases[0] ?? null;
   const activeLocation = (locations ?? []).find((loc) => String(loc.id) === String(active?.location_id)) ?? null;
-  const overlays = (mapOverlays ?? []).filter((item) => !active || item.location_id === active.location_id);
+  const overlays = canvasOverlays(active, mapOverlays ?? []);
+  const treeRows = useMemo(() => locationTreeRows(locations ?? [], rootId || null), [locations, rootId]);
+  const sceneLocation = (locations ?? []).find((loc) => String(loc.id) === String(scene.location?.id)) ?? scene.location ?? null;
+  const sceneNeedsMap = Boolean(sceneLocation && !locationHasMap(sceneLocation)
+    && !canvases.some((canvas) => String(canvas.location_id) === String(sceneLocation.id)));
+  const onCanvas = new Set((active?.tokens ?? []).map((token) => String(token.entity_id)));
   const editing = overlays.find((item) => item.id === maskId) ?? null;
-
-  const names = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const entity of [...(characters ?? []), ...(npcs ?? []), ...(items ?? [])]) {
-      if (entity?.id) map[String(entity.id)] = entity.name ?? '';
-    }
-    return map;
-  }, [characters, npcs, items]);
 
   const catalog = useMemo(() => {
     const bucket = (scene.containers ?? []).find((item) => String(item.location_id) === String(active?.location_id));
@@ -136,6 +157,13 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
       tokenIndex === index ? { ...token, ...next } : token
     ));
     updateSceneCanvas(scene.id, active.id, { tokens });
+  };
+
+  const removeToken = (index: number) => {
+    if (!active) return;
+    updateSceneCanvas(scene.id, active.id, {
+      tokens: (active.tokens ?? []).filter((_, tokenIndex) => tokenIndex !== index),
+    });
   };
 
   const addToken = (entity_type: SceneToken['entity_type'], entity_id: string) => {
@@ -174,45 +202,67 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
       {tab === 'canvas' && (
         <div className="flex-1 min-h-0 flex">
           <div className="w-64 shrink-0 border-r border-gray-800 p-2 overflow-auto space-y-2 text-xs text-gray-200">
+            <div className="text-gray-400">Холсты</div>
             {canvases.map((canvas) => (
-              <button
+              <div
                 key={canvas.id}
-                className={`w-full text-left rounded px-2 py-1 ${canvas.id === active?.id ? 'bg-gray-800' : ''}`}
-                onClick={() => setCanvasId(canvas.id)}
+                className={`group flex items-center gap-1 rounded px-2 py-1 ${canvas.id === active?.id ? 'bg-gray-800' : 'hover:bg-gray-900'}`}
               >
-                {canvas.name || 'Холст'}
-                {canvas.id === scene.shown_canvas_id ? ' · стол' : ''}
-              </button>
+                <button type="button" className="flex-1 truncate text-left" onClick={() => setCanvasId(canvas.id)}>
+                  {canvas.name || 'Холст'}
+                  {canvas.id === scene.shown_canvas_id ? <span className="text-sky-300"> · стол</span> : null}
+                </button>
+                {deletingCanvas === canvas.id ? (
+                  <>
+                    <button
+                      type="button"
+                      className="rounded bg-red-800 px-1.5 text-[11px] text-white"
+                      onClick={() => { deleteSceneCanvas(scene.id, canvas.id); setDeletingCanvas(null); if (canvasId === canvas.id) setCanvasId(null); }}
+                    >
+                      Удалить
+                    </button>
+                    <button type="button" className="text-gray-400 hover:text-white" title="Не удалять" onClick={() => setDeletingCanvas(null)}>
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="text-gray-500 opacity-0 hover:text-red-400 group-hover:opacity-100"
+                    title="Удалить холст вместе с его рисунками"
+                    onClick={() => setDeletingCanvas(canvas.id)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             ))}
             {!canvases.length && <div className="text-gray-500">Холстов пока нет.</div>}
-            {scene.location?.id && !canvases.some((canvas) => String(canvas.location_id) === String(scene.location?.id)) && (
+            <Button size="sm" variant={canvases.length ? 'outline' : 'default'} className="w-full justify-start" onClick={() => setCreating(true)}>
+              + Холст
+            </Button>
+            {sceneNeedsMap && sceneLocation && scenarioId ? (
               <Button
                 size="sm"
+                variant="outline"
                 className="w-full justify-start"
-                variant={canvases.length ? 'outline' : 'default'}
-                title="Холст по карте локации, где сейчас сцена"
-                onClick={() => createSceneCanvases(scene.id, String(scene.location!.id), false)}
+                title="У локации сцены нет карты: набросай её, потом сделай по ней холст"
+                onClick={() => { clearMapBaseline(scenarioId, String(sceneLocation.id)); setMapEditorId(String(sceneLocation.id)); }}
               >
-                + Холст: {scene.location.name}
+                Нарисовать карту «{sceneLocation.name}»
               </Button>
-            )}
-            {!canvases.length && tree.filter(locationHasMap).length > 1 && (
-              <Button size="sm" variant="outline" className="w-full justify-start" onClick={() => createSceneCanvases(scene.id, undefined, true)}>
-                + Холст на каждую карту
-              </Button>
-            )}
+            ) : null}
             {active && (
               <>
-                <Button size="sm" variant="outline" onClick={() => setShownCanvas(scene.id, active.id)}>Показать столу</Button>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={active.grid_on}
-                    onChange={(event) => updateSceneCanvas(scene.id, active.id, { grid_on: event.target.checked })}
-                  />
-                  Сетка
-                </label>
-                <div className="text-gray-400">Кому показывать</div>
+                <div className="flex flex-wrap gap-1 pt-1">
+                  <Button size="sm" variant="outline" disabled={active.id === scene.shown_canvas_id} onClick={() => setShownCanvas(scene.id, active.id)}>
+                    {active.id === scene.shown_canvas_id ? 'Показан столу' : 'Показать столу'}
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={!activeLocation} onClick={() => setGridOpen(true)}>
+                    Сетка{active.grid_on ? ' · вкл' : ''}
+                  </Button>
+                </div>
+                {(session?.players ?? []).some((player) => player.user?.id) ? <div className="text-gray-400">Кому показывать</div> : null}
                 {(session?.players ?? []).filter((player) => player.user?.id).map((player) => (
                   <label key={player.user.id} className="block">
                     <span className="text-gray-400">{player.user.full_name || 'игрок'}</span>
@@ -229,14 +279,9 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
                   </label>
                 ))}
                 <div className="text-gray-400">Токены</div>
-                {catalog.map((row) => (
-                  <button key={row.entity_id} className="block w-full text-left hover:text-white" onClick={() => addToken(row.entity_type, row.entity_id)}>
-                    + {row.name}
-                  </button>
-                ))}
                 {(active.tokens ?? []).map((token, index) => (
                   <div key={`${token.entity_id}-${index}`} className="flex items-center gap-1">
-                    <span className="flex-1 truncate">{names[token.entity_id] ?? token.entity_type}</span>
+                    <span className="flex-1 truncate">{looks[String(token.entity_id)]?.name ?? token.entity_type}</span>
                     <select
                       className="bg-gray-900 border border-gray-700 rounded"
                       value={`${token.span_w}x${token.span_h}`}
@@ -254,13 +299,22 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
                       <option>1x2</option>
                       <option>3x3</option>
                     </select>
+                    <button type="button" className="text-gray-500 hover:text-red-400" title="Убрать с холста" onClick={() => removeToken(index)}>
+                      <X className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 ))}
-                <div className="text-gray-400">Маски</div>
+                {catalog.filter((row) => !onCanvas.has(row.entity_id)).map((row) => (
+                  <button key={row.entity_id} className="block w-full text-left text-gray-400 hover:text-white" onClick={() => addToken(row.entity_type, row.entity_id)}>
+                    + {row.name}
+                  </button>
+                ))}
+                <div className="text-gray-400">Рисунки</div>
                 {overlays.map((overlay) => (
-                  <label key={overlay.id} className="flex items-center gap-2">
+                  <div key={overlay.id} className="flex items-center gap-1">
                     <input
                       type="checkbox"
+                      title="Показывать игрокам"
                       checked={(active.mask_ids ?? []).includes(overlay.id)}
                       onChange={(event) => {
                         const mask_ids = event.target.checked
@@ -269,8 +323,22 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
                         updateSceneCanvas(scene.id, active.id, { mask_ids });
                       }}
                     />
-                    <button type="button" className="truncate text-left" onClick={() => setMaskId(overlay.id)}>{overlay.name || 'Рисунок'}</button>
-                  </label>
+                    <button type="button" className="flex-1 truncate text-left hover:text-white" title="Редактировать" onClick={() => setMaskId(overlay.id)}>
+                      {overlay.name || 'Рисунок'}
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded border border-gray-700 px-1 text-[11px] text-gray-300 hover:text-white"
+                      title="Влить рисунок в карту локации"
+                      disabled={!activeLocation}
+                      onClick={() => setMerging(overlay)}
+                    >
+                      Влить
+                    </button>
+                    <button type="button" className="text-gray-500 hover:text-red-400" title="Удалить рисунок" onClick={() => deleteMapOverlay(overlay.id)}>
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 ))}
                 <Button
                   size="sm"
@@ -279,6 +347,7 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
                     const overlay: MapOverlay = {
                       id: crypto.randomUUID(),
                       location_id: active.location_id,
+                      canvas_id: active.id,
                       name: 'Рисунок',
                       scene: { elements: [], appState: {}, files: {} },
                     };
@@ -297,12 +366,14 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
                 location={activeLocation}
                 canvas={active}
                 overlays={mapOverlays ?? []}
-                names={names}
+                looks={looks}
                 editable
                 onTokenMove={moveToken}
               />
             ) : (
-              <div className="p-3 text-xs text-gray-500">Выбери холст.</div>
+              <div className="p-3 text-xs text-gray-500">
+                {canvases.length ? 'Выбери холст.' : 'Холст строится по карте локации: «+ Холст».'}
+              </div>
             )}
           </div>
         </div>
@@ -311,40 +382,15 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
       {tab === 'subscenes' && <SubscenesBoard sessionId={sessionId} scene={scene} />}
 
       {tab === 'location' && (
-        <div className="p-3 space-y-3 text-sm text-gray-200 overflow-auto">
-          <div>Корень: {rootLocation?.name ?? '—'} · сейчас: {scene.location?.name ?? '—'}</div>
-          <div className="flex flex-wrap gap-2">
-            {tree.map((loc) => (
-              <Button
-                key={String(loc.id)}
-                size="sm"
-                variant={String(loc.id) === String(scene.location?.id) ? 'secondary' : 'outline'}
-                onClick={() => setSceneLocation(scene.id, String(loc.id))}
-              >
-                {loc.name}
-              </Button>
-            ))}
-          </div>
-          <div className="flex gap-2 flex-wrap">
-            <Button size="sm" onClick={() => createSceneCanvases(scene.id, undefined, true)}>Холст на каждую карту</Button>
-            {tree.filter(locationHasMap).map((loc) => (
-              <Button key={`c-${loc.id}`} size="sm" variant="outline" onClick={() => createSceneCanvases(scene.id, String(loc.id), false)}>
-                Холст: {loc.name}
-              </Button>
-            ))}
-          </div>
-          {canvases.map((canvas) => (
-            <div key={canvas.id} className="flex items-center gap-2 text-xs">
-              <span className="flex-1">{canvas.name} · локация зафиксирована</span>
-              <Button size="sm" variant="destructive" onClick={() => deleteSceneCanvas(scene.id, canvas.id)}>Удалить</Button>
-            </div>
-          ))}
-          {activeLocation && (
-            <GridForm
-              location={activeLocation}
-              onSave={(grid) => setLocationMapGrid(String(activeLocation.id), grid)}
+        <div className="p-3 space-y-2 text-sm text-gray-200 overflow-auto">
+          <div className="text-xs text-gray-400">Где сейчас сцена: {scene.location?.name ?? '—'}</div>
+          <div className="max-w-md">
+            <LocationTree
+              rows={treeRows}
+              isActive={(loc) => String(loc.id) === String(scene.location?.id)}
+              onPick={(loc) => setSceneLocation(scene.id, String(loc.id))}
             />
-          )}
+          </div>
         </div>
       )}
 
@@ -387,7 +433,7 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
               onChange={(event) => saveMapOverlay({ ...editing, name: event.target.value })}
               className="h-8 max-w-xs"
             />
-            <Button size="sm" onClick={() => mergeMapOverlay(editing.id)}>Влить в карту</Button>
+            <Button size="sm" onClick={() => setMerging(editing)}>Влить в карту</Button>
             <Button size="sm" variant="destructive" onClick={() => { deleteMapOverlay(editing.id); setMaskId(null); }}>Удалить</Button>
             <Button size="sm" variant="outline" onClick={() => setMaskId(null)}>Закрыть</Button>
           </div>
@@ -411,46 +457,55 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function GridForm({
-  location,
-  onSave,
-}: {
-  location: Location;
-  onSave: (grid: NonNullable<Location['map_grid']>) => void;
-}) {
-  const current = location.map_grid ?? {
-    cols: 10,
-    rows: 10,
-    origin_x: 0,
-    origin_y: 0,
-    cell_w: Math.round((location.map_width || 1000) / 10),
-    cell_h: Math.round((location.map_height || 1000) / 10),
-  };
-  const [grid, setGrid] = useState(current);
-  const field = (key: keyof typeof grid, label: string) => (
-    <label className="text-xs text-gray-300">
-      {label}
-      <Input
-        className="h-8 mt-1"
-        type="number"
-        value={grid[key]}
-        onChange={(event) => setGrid({ ...grid, [key]: Number(event.target.value) })}
+      <CreateCanvasDialog
+        open={creating}
+        onClose={() => setCreating(false)}
+        locations={locations ?? []}
+        canvases={canvases}
+        onCreate={(locationId) => createSceneCanvases(scene.id, locationId, false)}
+        onCreateAll={tree.filter(locationHasMap).length > 1 ? () => createSceneCanvases(scene.id, undefined, true) : undefined}
       />
-    </label>
-  );
-  return (
-    <div className="grid grid-cols-3 gap-2 max-w-lg">
-      {field('cols', 'Колонки')}
-      {field('rows', 'Ряды')}
-      {field('origin_x', 'Сдвиг X')}
-      {field('origin_y', 'Сдвиг Y')}
-      {field('cell_w', 'Клетка X')}
-      {field('cell_h', 'Клетка Y')}
-      <Button size="sm" className="col-span-3" onClick={() => onSave(grid)}>Сохранить сетку локации</Button>
+
+      {gridOpen && active && activeLocation ? (
+        <GridDialog
+          open
+          onClose={() => setGridOpen(false)}
+          location={activeLocation}
+          canvas={active}
+          overlays={mapOverlays ?? []}
+          looks={looks}
+          onApply={(grid, on) => {
+            if (JSON.stringify(grid) !== JSON.stringify(activeLocation.map_grid ?? null)) {
+              setLocationMapGrid(String(activeLocation.id), grid);
+            }
+            if (on !== active.grid_on) updateSceneCanvas(scene.id, active.id, { grid_on: on });
+          }}
+        />
+      ) : null}
+
+      <MergeOverlayDialog
+        overlay={merging}
+        location={merging ? ((locations ?? []).find((loc) => String(loc.id) === String(merging.location_id)) ?? null) : null}
+        onClose={() => setMerging(null)}
+        onMerge={(overlay) => {
+          mergeMapOverlay(overlay.id);
+          if (maskId === overlay.id) setMaskId(null);
+        }}
+      />
+
+      {mapEditorId && scenarioId ? (
+        <ScenarioProvider scenarioId={scenarioId}>
+          <LocationMapDialog
+            open
+            live
+            initialTab="map-excalidraw"
+            scenarioId={scenarioId}
+            locationId={mapEditorId}
+            onClose={() => setMapEditorId(null)}
+            onSaved={() => reloadSessionFields(['locations'])}
+          />
+        </ScenarioProvider>
+      ) : null}
     </div>
   );
 }

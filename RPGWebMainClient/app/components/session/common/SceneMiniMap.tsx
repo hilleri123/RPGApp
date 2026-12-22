@@ -2,16 +2,12 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Map as MapIcon, X } from 'lucide-react';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import type { Location } from '@/app/services/types2';
 import type { GameSessionBase, Scene } from '@/app/services/types/session';
 import MapViewerPure from './MapViewerPure';
-import { useMapUiStore } from '@/app/services/stores/mapUi';
 import { cn } from '@/lib/utils';
 import { locationWithDisplayPolygons } from './mapPolygons';
-
-type CheckedState = boolean | 'indeterminate';
 
 function hasMap(loc: Location | null | undefined): boolean {
   if (!loc) return false;
@@ -60,7 +56,6 @@ export default function SceneMiniMap({
   scenes,
   session,
   className,
-  showParentCheckbox = true,
   dimHidden = false,
   scene = null,
 }: {
@@ -69,12 +64,9 @@ export default function SceneMiniMap({
   scenes?: Scene[];
   session?: GameSessionBase | null;
   className?: string;
-  showParentCheckbox?: boolean;
   dimHidden?: boolean;
   scene?: Scene | null;
 }) {
-  const showParentMapIfNoImage = useMapUiStore((s) => s.showParentMapIfNoImage);
-  const setShowParentMapIfNoImage = useMapUiStore((s) => s.setShowParentMapIfNoImage);
   const [fullscreen, setFullscreen] = useState(false);
 
   const currentLocation = useMemo(() => {
@@ -83,21 +75,17 @@ export default function SceneMiniMap({
     return locations.find((l) => String(l.id) === String(id)) ?? location ?? null;
   }, [location, locations]);
 
-  const parentLocation = useMemo(
-    () => getParent(currentLocation, locations),
-    [currentLocation, locations],
-  );
-
   const parentSceneLocation = useMemo(
     () => parentSceneMapLocation(scene, currentLocation, scenes, locations),
     [scene, currentLocation, scenes, locations],
   );
 
+  // Мастер и игроки видят одну и ту же карту: свою карту локации или карту родительской сцены.
+  // Карту родительской локации «если своей нет» не подставляем — у игроков её может не быть.
   const mapLocation = useMemo(() => {
     const base = parentSceneLocation ?? currentLocation;
-    if (!base) return null;
-    return resolveSceneMapLocation(base, locations, showParentMapIfNoImage) ?? base;
-  }, [parentSceneLocation, currentLocation, locations, showParentMapIfNoImage]);
+    return base && hasMap(base) ? base : null;
+  }, [parentSceneLocation, currentLocation]);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -122,17 +110,6 @@ export default function SceneMiniMap({
   return (
     <>
       <div className={cn('shrink-0 flex flex-col gap-1.5 w-[9.5rem]', className)}>
-        {showParentCheckbox && parentLocation ? (
-          <label className="flex items-start gap-1.5 text-[10px] leading-tight text-gray-400 cursor-pointer">
-            <Checkbox
-              className="mt-0.5 h-3.5 w-3.5"
-              checked={showParentMapIfNoImage as CheckedState}
-              onCheckedChange={(v: CheckedState) => setShowParentMapIfNoImage(Boolean(v))}
-            />
-            <span>Карта родителя, если нет своей</span>
-          </label>
-        ) : null}
-
         {mapLocation ? (
           <button
             type="button"

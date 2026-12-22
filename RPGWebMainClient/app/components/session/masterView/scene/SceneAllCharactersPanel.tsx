@@ -10,7 +10,8 @@ import { Player } from '@/app/services/types/lobby';
 import type { Scene } from '@/app/services/types/session';
 import { ContextActions } from '@/app/components/common/DraggableSquare';
 import type { useSessionEntityDialogs } from '@/app/services/hooks/session/useSessionEntityDialogs';
-import SceneMiniMap from '@/app/components/session/common/SceneMiniMap';
+import { TableMapPreview } from '@/app/components/session/common/TableMapPreview';
+import { useTokenLooks } from './SceneCanvasView';
 
 const playerCharacterId = (p: any) => String(p?.character_id ?? p?.characterid ?? '');
 const charId = (c: any) => String(c?.id ?? '');
@@ -32,9 +33,13 @@ export default function SceneAllCharactersPanel({
     moveCharacterToScene,
     locations,
     scenes,
+    npcs,
+    items,
+    mapOverlays,
   } = useSessionWebSocket(sessionId) as any;
 
   const players: Player[] = session?.players ?? [];
+  const looks = useTokenLooks({ characters, npcs, items, players });
 
   const inThisScene = useMemo(() => {
     const idsFromArray = Array.isArray((scene as any)?.character_ids)
@@ -134,13 +139,14 @@ export default function SceneAllCharactersPanel({
           ) : null}
         </div>
 
-        <SceneMiniMap
+        <TableMapPreview
           scene={scene}
-          location={sceneLocation}
-          locations={locations ?? (sceneLocation ? [sceneLocation] : [])}
           scenes={scenes}
           session={session}
-          dimHidden={isMaster}
+          locations={locations ?? (sceneLocation ? [sceneLocation] : [])}
+          overlays={mapOverlays ?? []}
+          looks={looks}
+          master={isMaster}
         />
       </div>
     </Panel>

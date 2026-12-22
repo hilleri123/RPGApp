@@ -106,7 +106,9 @@ async def add_extras(master: Person, world: Scenario) -> None:
 async def build_scenario(master: Person) -> Scenario:
     made = await master.post("/scenarios", {"name": "Тракт", "rule_id_str": "dungeon_world", "data": {}})
     world = Scenario(id=made["id"])
-    world.places["деревня"] = await add_place(master, world.id, "Деревня")
+    world.places["деревня"] = await add_place(master, world.id, "Деревня", excalidraw_map_json={"elements": [{
+        "id": "square", "type": "rectangle", "x": 0, "y": 0, "width": 400, "height": 300,
+    }]})
     world.places["лес"] = await add_place(master, world.id, "Лес")
     world.places["пещера"] = await add_place(master, world.id, "Пещера", parent=world.places["лес"])
     for name in ("Гоблин", "Волк", "Староста"):

@@ -104,6 +104,8 @@ export interface SceneLocationBucket {
 export interface MapOverlay {
   id: string;
   location_id: string;
+  /** Холст, к которому привязан рисунок. У старых рисунков нет. */
+  canvas_id?: string | null;
   name: string;
   scene: { elements?: any[]; appState?: any; files?: Record<string, any> };
 }

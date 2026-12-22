@@ -76,9 +76,10 @@ class SceneCanvasOut(SceneCanvas):
 
 
 class MapOverlay(BaseModel):
-    """Рисунок поверх карты. Живёт отдельно от сцены и включается на холсте как маска."""
+    """Рисунок поверх карты холста. Удаляется вместе с холстом, влитый — исчезает."""
     id: UUID
     location_id: UUID
+    canvas_id: Optional[UUID] = None
     name: str = ""
     scene: dict[str, Any] = Field(default_factory=dict)
 

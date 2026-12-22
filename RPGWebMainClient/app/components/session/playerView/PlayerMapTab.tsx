@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { usePlayerSessionWebSocket } from "@/app/services/hooks/usePlayerSessionWebSocket";
-import { SceneCanvasView, assignedCanvas, canvasMapLocation } from "../masterView/scene/SceneCanvasView";
+import { SceneCanvasView, assignedCanvas, canvasMapLocation, useTokenLooks } from "../masterView/scene/SceneCanvasView";
 
 interface PlayerMapTabProps {
   sessionId: string;
@@ -10,7 +10,7 @@ interface PlayerMapTabProps {
 }
 
 export default function PlayerMapTab({ sessionId }: PlayerMapTabProps) {
-  const { scene, locations, mapOverlays, selfPlayer, characters, npcs, items } = usePlayerSessionWebSocket(sessionId);
+  const { scene, session, locations, mapOverlays, selfPlayer, characters, npcs, items } = usePlayerSessionWebSocket(sessionId);
 
   const canvas = useMemo(
     () => assignedCanvas(scene, selfPlayer?.user?.id),
@@ -19,13 +19,12 @@ export default function PlayerMapTab({ sessionId }: PlayerMapTabProps) {
 
   const location = canvasMapLocation(canvas, locations);
 
-  const names = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const entity of [...(characters ?? []), ...(npcs ?? []), ...(items ?? []), ...(scene?.characters ?? [])]) {
-      if ((entity as any)?.id) map[String((entity as any).id)] = (entity as any).name ?? '';
-    }
-    return map;
-  }, [characters, npcs, items, scene?.characters]);
+  const looks = useTokenLooks({
+    characters: [...(scene?.characters ?? []), ...(characters ?? [])],
+    npcs,
+    items,
+    players: session?.players ?? [],
+  });
 
   if (!scene || !canvas || !location) {
     return (
@@ -41,7 +40,7 @@ export default function PlayerMapTab({ sessionId }: PlayerMapTabProps) {
         location={location}
         canvas={canvas}
         overlays={mapOverlays ?? []}
-        names={names}
+        looks={looks}
       />
     </div>
   );
