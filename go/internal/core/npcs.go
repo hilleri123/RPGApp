@@ -42,14 +42,19 @@ type npcListItem struct {
 var npcNotFound = failure{status: http.StatusNotFound, detail: "NPC не найден"}
 
 func (s *Server) npc(ctx context.Context, q querier, scenario, id uuid.UUID) (npcOut, error) {
+	return s.npcIn(ctx, q, "scenario_id = $2", scenario, id, npcNotFound)
+}
+
+// npcIn — НПС в границах scope (условие на $2 = scope); у шаблонов это состав набора.
+func (s *Server) npcIn(ctx context.Context, q querier, where string, scope, id uuid.UUID, notFound error) (npcOut, error) {
 	var n npcOut
 	var data *string
 	err := q.QueryRow(ctx, `SELECT id, name, tags, description_for_master, description_for_players, icon_url, img_url,
-		source_entity_id, copied_from, data::text FROM npc WHERE id = $1 AND scenario_id = $2`, id, scenario).
+		source_entity_id, copied_from, data::text FROM npc WHERE id = $1 AND `+where, id, scope).
 		Scan(&n.ID, &n.Name, &n.Tags, &n.DescriptionForMaster, &n.DescriptionForPlayers, &n.IconURL, &n.ImgURL,
 			&n.SourceEntityID, &n.CopiedFrom, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return n, npcNotFound
+		return n, notFound
 	}
 	if err != nil {
 		return n, err
