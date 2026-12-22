@@ -14,8 +14,9 @@ import { AudioPlayerPanel } from '../control/AudioPlayerPanel';
 import { SceneCanvasView, canvasOverlays, locationWithMasks, useTokenLooks } from './SceneCanvasView';
 import { OverlayEditor } from './OverlayEditor';
 import { LocationTreeTab } from './LocationTreeTab';
+import { CreateCanvasDialog } from './CreateCanvasDialog';
+import { CanvasListRow } from './CanvasListRow';
 import {
-  CreateCanvasDialog,
   GridDialog,
   MergeOverlayDialog,
   locationHasMap,
@@ -201,14 +202,17 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
           <div className="w-64 shrink-0 border-r border-gray-800 p-2 overflow-auto space-y-2 text-xs text-gray-200">
             <div className="text-gray-400">Холсты</div>
             {canvases.map((canvas) => (
-              <div
+              <CanvasListRow
                 key={canvas.id}
-                className={`group flex items-center gap-1 rounded px-2 py-1 ${canvas.id === active?.id ? 'bg-gray-800' : 'hover:bg-gray-900'}`}
+                canvas={canvas}
+                location={(locations ?? []).find((loc) => String(loc.id) === String(canvas.location_id)) ?? null}
+                overlays={mapOverlays ?? []}
+                looks={looks}
+                active={canvas.id === active?.id}
+                atTable={canvas.id === scene.shown_canvas_id}
+                sceneLocation={String(canvas.location_id) === String(scene.location?.id ?? '')}
+                onPick={() => setCanvasId(canvas.id)}
               >
-                <button type="button" className="flex-1 truncate text-left" onClick={() => setCanvasId(canvas.id)}>
-                  {canvas.name || 'Холст'}
-                  {canvas.id === scene.shown_canvas_id ? <span className="text-sky-300"> · стол</span> : null}
-                </button>
                 {deletingCanvas === canvas.id ? (
                   <>
                     <button
@@ -232,7 +236,7 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 )}
-              </div>
+              </CanvasListRow>
             ))}
             {!canvases.length && <div className="text-gray-500">Холстов пока нет.</div>}
             <Button size="sm" variant={canvases.length ? 'outline' : 'default'} className="w-full justify-start" onClick={() => setCreating(true)}>
@@ -456,6 +460,10 @@ export function SceneBoardPanel({ sessionId, scene }: { sessionId: string; scene
         open={creating}
         onClose={() => setCreating(false)}
         locations={locations ?? []}
+        rootId={rootId || null}
+        scene={scene}
+        scenes={(scenes ?? []) as Scene[]}
+        looks={looks}
         canvases={canvases}
         onCreate={(locationId) => createSceneCanvases(scene.id, locationId, false)}
         onCreateAll={tree.filter(locationHasMap).length > 1 ? () => createSceneCanvases(scene.id, undefined, true) : undefined}

@@ -12,10 +12,10 @@ import type { TokenLook } from './SceneCanvasView';
 import { cn } from '@/lib/utils';
 import { plainText } from '@/lib/plainText';
 
-type Who = { id: string; kind: 'character' | 'npc' | 'item' };
+export type Who = { id: string; kind: 'character' | 'npc' | 'item' | 'obstacle' };
 
 /** Кто где стоит: персонажи и NPC по локациям всех сцен. */
-function whoIsWhere(scenes: Scene[]): Map<string, Who[]> {
+export function whoIsWhere(scenes: Scene[]): Map<string, Who[]> {
   const out = new Map<string, Who[]>();
   const put = (locationId: string | null | undefined, who: Who) => {
     if (!locationId) return;
@@ -50,7 +50,7 @@ function whoIsWhere(scenes: Scene[]): Map<string, Who[]> {
   return out;
 }
 
-function MapPeek({ loc }: { loc: Location }) {
+export function MapPeek({ loc }: { loc: Location }) {
   if (!locationHasMap(loc)) return <span className="inline-block h-6 w-6 shrink-0" />;
   return (
     <HoverCard openDelay={150} closeDelay={50}>
@@ -71,12 +71,12 @@ function MapPeek({ loc }: { loc: Location }) {
   );
 }
 
-const KIND_TITLE: Record<Who['kind'], string> = { character: 'Персонажи', npc: 'NPC', item: 'Предметы' };
+const KIND_TITLE: Record<Who['kind'], string> = { character: 'Персонажи', npc: 'NPC', item: 'Предметы', obstacle: 'Препятствия' };
 
 function WhoSquares({ who, looks }: { who: Who[]; looks: Record<string, TokenLook> }) {
   return (
     <div className="space-y-2">
-      {(['character', 'npc', 'item'] as const).map((kind) => {
+      {(['character', 'npc', 'item', 'obstacle'] as const).map((kind) => {
         const list = who.filter((item) => item.kind === kind);
         if (!list.length) return null;
         return (
@@ -109,17 +109,32 @@ function WhoSquares({ who, looks }: { who: Who[]; looks: Record<string, TokenLoo
 }
 
 /** Большая подсказка по локации: карта, начало описания, кто и что там есть. */
-function LocationCard({ loc, who, looks }: { loc: Location; who: Who[]; looks: Record<string, TokenLook> }) {
+export function LocationCard({
+  loc,
+  who,
+  looks,
+  map,
+  empty = 'Здесь никого и ничего.',
+  children,
+}: {
+  loc: Location;
+  who: Who[];
+  looks: Record<string, TokenLook>;
+  /** Своя картинка вместо карты локации — например, холст с фишками и рисунками. */
+  map?: React.ReactNode;
+  empty?: string;
+  children?: React.ReactNode;
+}) {
   const forMaster = plainText(loc.description_for_master);
   const forPlayers = plainText(loc.description_for_players);
   return (
     <div className="space-y-3">
       <div className="text-base font-semibold text-white">{loc.name}</div>
-      {locationHasMap(loc) ? (
+      {map ?? (locationHasMap(loc) ? (
         <div className="h-40 overflow-hidden rounded border border-gray-700">
           <MapViewerPure location={loc} interactive={false} dimHidden className="h-full w-full" />
         </div>
-      ) : null}
+      ) : null)}
       {forMaster ? (
         <div>
           <div className="mb-0.5 text-[11px] uppercase tracking-wide text-gray-500">Мастеру</div>
@@ -132,33 +147,41 @@ function LocationCard({ loc, who, looks }: { loc: Location; who: Who[]; looks: R
           <p className="line-clamp-4 text-sm text-gray-300">{forPlayers}</p>
         </div>
       ) : null}
-      {who.length ? <WhoSquares who={who} looks={looks} /> : <div className="text-xs text-gray-500">Здесь никого и ничего.</div>}
+      {who.length ? <WhoSquares who={who} looks={looks} /> : <div className="text-xs text-gray-500">{empty}</div>}
+      {children}
     </div>
   );
 }
 
 /**
- * Локации сцены деревом. Наведи на имя — большая карточка локации;
- * кнопка «Сюда» на строке переносит сцену.
+ * Дерево локаций: сворачивается, у каждой маленькая карта и большая карточка при наведении,
+ * точками видно, где персонажи и NPC. Что делать с локацией — решает тот, кто показывает дерево.
  */
-export function LocationTreeTab({
+export function LocationTreeView({
   locations,
   rootId,
-  scene,
+  currentId,
   scenes,
   looks,
-  onApply,
+  showWho,
+  action,
+  note,
+  dimmed,
 }: {
   locations: Location[];
   rootId: string | null;
-  scene: Scene;
+  /** Локация, где сейчас сцена: подсвечена. */
+  currentId: string;
   scenes: Scene[];
   looks: Record<string, TokenLook>;
-  onApply: (locationId: string) => void;
+  showWho: boolean;
+  /** Кнопка на строке, видна при наведении. */
+  action?: (loc: Location) => React.ReactNode;
+  /** Пометка справа от имени. */
+  note?: (loc: Location) => React.ReactNode;
+  dimmed?: (loc: Location) => boolean;
 }) {
-  const currentId = String(scene.location?.id ?? '');
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
-  const [showWho, setShowWho] = useState(true);
 
   const children = useMemo(() => {
     const ids = new Set(locations.map((loc) => String(loc.id)));
@@ -195,6 +218,7 @@ export function LocationTreeTab({
           className={cn(
             'group flex items-center gap-1.5 rounded py-0.5 pr-1 text-sm hover:bg-gray-800/70',
             id === currentId && 'bg-emerald-900/40 ring-1 ring-emerald-600',
+            dimmed?.(loc) && 'opacity-50',
           )}
         >
           <button
@@ -211,6 +235,7 @@ export function LocationTreeTab({
               <span className="min-w-0 flex-1 cursor-default truncate">
                 {loc.name}
                 {id === currentId ? <span className="ml-2 text-[10px] text-emerald-300">сцена здесь</span> : null}
+                {note ? note(loc) : null}
               </span>
             </HoverCardTrigger>
             <HoverCardContent side="right" align="start" className="max-h-[80vh] w-[28rem] overflow-auto border-gray-700 bg-gray-900 p-3">
@@ -233,35 +258,90 @@ export function LocationTreeTab({
               {who.length > 8 ? <span className="text-[10px] text-gray-400">+{who.length - 8}</span> : null}
             </span>
           ) : null}
-          {id !== currentId ? (
-            <button
-              type="button"
-              title={`Перенести сцену в «${loc.name}»`}
-              onClick={() => onApply(id)}
-              className="flex shrink-0 items-center gap-1 rounded border border-gray-700 px-1.5 py-0.5 text-[11px] text-gray-300 opacity-0 hover:border-sky-500 hover:text-white group-hover:opacity-100 focus:opacity-100"
-            >
-              <LogIn className="h-3 w-3" /> Сюда
-            </button>
-          ) : null}
+          {action ? <span className="shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100">{action(loc)}</span> : null}
         </div>
         {open ? kids.map((kid) => row(kid, depth + 1)) : null}
       </div>
     );
   };
 
+  return <div>{roots.map((loc) => row(loc, 0))}</div>;
+}
+
+/** Вкладка «Локация»: то же дерево, кнопка «Сюда» переносит сцену. */
+export function LocationTreeTab({
+  locations,
+  rootId,
+  scene,
+  scenes,
+  looks,
+  onApply,
+}: {
+  locations: Location[];
+  rootId: string | null;
+  scene: Scene;
+  scenes: Scene[];
+  looks: Record<string, TokenLook>;
+  onApply: (locationId: string) => void;
+}) {
+  const currentId = String(scene.location?.id ?? '');
+  const [showWho, setShowWho] = useState(true);
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 p-3 text-gray-200">
-      <div className="flex flex-wrap items-center gap-3 text-xs">
+      <TreeHeader showWho={showWho} setShowWho={setShowWho}>
         <span className="text-gray-400">Сцена сейчас: {scene.location?.name ?? '—'}</span>
-        <label className="flex items-center gap-1.5">
-          <input type="checkbox" checked={showWho} onChange={(event) => setShowWho(event.target.checked)} />
-          Где персонажи и NPC
-        </label>
-        <span className="flex items-center gap-1 text-gray-500">
-          <MapIcon className="h-3 w-3" /> наведи на карту или имя — подробнее
-        </span>
+      </TreeHeader>
+      <div className="min-h-0 max-w-xl flex-1 overflow-auto">
+        <LocationTreeView
+          locations={locations}
+          rootId={rootId}
+          currentId={currentId}
+          scenes={scenes}
+          looks={looks}
+          showWho={showWho}
+          action={(loc) => (String(loc.id) === currentId ? null : (
+            <RowButton title={`Перенести сцену в «${loc.name}»`} onClick={() => onApply(String(loc.id))}>
+              <LogIn className="h-3 w-3" /> Сюда
+            </RowButton>
+          ))}
+        />
       </div>
-      <div className="min-h-0 max-w-xl flex-1 overflow-auto">{roots.map((loc) => row(loc, 0))}</div>
     </div>
+  );
+}
+
+export function TreeHeader({
+  showWho,
+  setShowWho,
+  children,
+}: {
+  showWho: boolean;
+  setShowWho: (on: boolean) => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-xs">
+      {children}
+      <label className="flex items-center gap-1.5">
+        <input type="checkbox" checked={showWho} onChange={(event) => setShowWho(event.target.checked)} />
+        Где персонажи и NPC
+      </label>
+      <span className="flex items-center gap-1 text-gray-500">
+        <MapIcon className="h-3 w-3" /> наведи на карту или имя — подробнее
+      </span>
+    </div>
+  );
+}
+
+export function RowButton({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={onClick}
+      className="flex items-center gap-1 rounded border border-gray-700 px-1.5 py-0.5 text-[11px] text-gray-300 hover:border-sky-500 hover:text-white"
+    >
+      {children}
+    </button>
   );
 }
