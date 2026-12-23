@@ -61,6 +61,21 @@ func (h *sessionHub) drop(session string, user uuid.UUID, message []byte) {
 	}
 }
 
+// send — сообщение всем сокетам человека в сессии (send_json у Python).
+func (h *sessionHub) send(session string, user uuid.UUID, message []byte) {
+	h.mu.Lock()
+	var mine []*sessionPipe
+	for p := range h.pipes[session] {
+		if p.user.ID == user {
+			mine = append(mine, p)
+		}
+	}
+	h.mu.Unlock()
+	for _, p := range mine {
+		_ = p.client.write(message)
+	}
+}
+
 func forbiddenMessage(session, reason string) []byte {
 	raw, _ := json.Marshal(struct {
 		MsgType   string `json:"msg_type"`
