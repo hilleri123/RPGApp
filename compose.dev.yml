@@ -75,11 +75,14 @@ services:
       RABBIT_URL: ${RABBIT_URL:-amqp://rpg:rpg@rabbitmq:5672/}
       TABLE_PUBLIC_URL: ${TABLE_PUBLIC_URL:-/table}
       TRANSCRIPT_URL: http://transcript:8094
+      # Комментарии тестировщика: та же папка, что у app.
+      DEV_FEEDBACK_DIR: /app/dev_feedback
       TZ: Europe/Moscow
     # Картинки карточек пишет в тот же том, что app; файлы там принадлежат root.
     user: "0:0"
     volumes:
       - media_data:/app/media
+      - ./RPGdata/dev_feedback:/app/dev_feedback
     ports:
       - "6601:8000"
     depends_on:

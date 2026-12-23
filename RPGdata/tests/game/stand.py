@@ -268,6 +268,7 @@ class Server:
                     # Тот же ключ, что у Python: им Go входит в Python, когда зовёт его от имени человека.
                     "SECRET_KEY": os.environ.get("SECRET_KEY") or DEFAULT_SECRET_KEY,
                     "RULES_URL": self.rules.url, "MEDIA_ROOT": str(self.media), "TRANSCRIPT_URL": TRANSCRIPT_URL,
+                    "DEV_FEEDBACK_DIR": str(self.media.parent / f"rpg-game-tests-feedback-{self.port}"),
                 })
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
