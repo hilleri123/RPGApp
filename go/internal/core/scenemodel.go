@@ -511,34 +511,37 @@ func withoutID(list []uuid.UUID, id uuid.UUID) []uuid.UUID {
 }
 
 // sceneBody — тело строки session_scene: dump сцены, obstacle_ids из препятствий и _position.
-func sceneBody(sc *sceneInner, position int) (map[string]any, error) {
+func sceneBody(sc *sceneInner, position int) (ordered, error) {
 	raw, err := json.Marshal(sc)
 	if err != nil {
 		return nil, err
 	}
-	var body map[string]any
-	if err := decodeNumbers(raw, &body); err != nil {
-		return nil, err
-	}
+	text := string(raw)
+	body := parseOrdered(&text)
 	for _, key := range []string{"public", "private"} {
-		side := asMap(body[key])
-		if side == nil {
-			side = map[string]any{}
+		side := ordered{}
+		if v := bytes.TrimSpace(body.get(key)); len(v) > 0 && v[0] == '{' {
+			t := string(v)
+			side = parseOrdered(&t)
 		}
 		// normalize_scene_body: obstacle_ids пусты — берём из препятствий.
-		if len(asList(side["obstacle_ids"])) == 0 {
-			ids := []any{}
-			for _, ob := range asList(side["obstacles"]) {
+		var ids []any
+		_ = decodeNumbers(side.get("obstacle_ids"), &ids)
+		if len(ids) == 0 {
+			var obstacles []any
+			_ = decodeNumbers(side.get("obstacles"), &obstacles)
+			list := []string{}
+			for _, ob := range obstacles {
 				if id := asMap(ob)["id"]; truthy(id) {
-					ids = append(ids, fmt.Sprint(id))
+					list = append(list, fmt.Sprint(id))
 				}
 			}
-			side["obstacle_ids"] = ids
+			side = side.set("obstacle_ids", list)
 		}
-		body[key] = side
+		sideText, _ := json.Marshal(side)
+		body = body.with(key, sideText)
 	}
-	body["_position"] = position
-	return body, nil
+	return body.set("_position", position), nil
 }
 
 // sameJSON — сравнение тел, как у Python: словари без порядка ключей, 1 == 1.0.
@@ -576,7 +579,7 @@ func (s *Server) sceneRows(ctx context.Context, q querier, session uuid.UUID) ([
 
 // saveScenes — _save_scenes: проекция каждой сцены и запись, как SessionObjectStore.save.
 func saveScenes(ctx context.Context, tx pgx.Tx, session uuid.UUID, scenes []*sceneInner) error {
-	bodies := make([]map[string]any, 0, len(scenes))
+	bodies := make([]ordered, 0, len(scenes))
 	for i, sc := range scenes {
 		sc.syncProjection()
 		body, err := sceneBody(sc, i)
@@ -593,7 +596,7 @@ var sessionTables = map[string]bool{"session_scene": true, "session_action": tru
 
 // saveRows — SessionObjectStore.save для сцен, ходов и рисунков: новые строки, изменённые тела
 // (сравнение как у Python — словари без порядка ключей) и gone для пропавших. Тела уже с _position.
-func saveRows(ctx context.Context, tx pgx.Tx, table, objectType string, session uuid.UUID, bodies []map[string]any) error {
+func saveRows(ctx context.Context, tx pgx.Tx, table, objectType string, session uuid.UUID, bodies []ordered) error {
 	if !sessionTables[table] {
 		return fmt.Errorf("не таблица стола: %s", table)
 	}
@@ -626,7 +629,7 @@ func saveRows(ctx context.Context, tx pgx.Tx, table, objectType string, session 
 	}
 	kept := map[uuid.UUID]bool{}
 	for _, body := range bodies {
-		id, ok := pyUUID(body["id"])
+		id, ok := body.rowID("id")
 		if !ok {
 			continue
 		}
@@ -640,7 +643,7 @@ func saveRows(ctx context.Context, tx pgx.Tx, table, objectType string, session 
 		case !ok:
 			_, err = tx.Exec(ctx, `INSERT INTO `+table+` (id, session_id, body) VALUES ($1, $2, $3::text::json)`,
 				id, session, string(text))
-		case !sameJSON(old.body, body):
+		case !sameJSON(old.body, json.RawMessage(text)):
 			_, err = tx.Exec(ctx, `UPDATE `+table+` SET body = $2::text::json WHERE id = $1`, id, string(text))
 		}
 		if err != nil {

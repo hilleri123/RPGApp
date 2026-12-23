@@ -184,10 +184,10 @@ func parseDeleteCanvas(m sceneMsg) (wsAction, bool) {
 		}
 		sc.PlayerCanvas = players
 		// Рисунки холста уходят вместе с ним; влитое в карту остаётся в карте.
-		sw.overlays = func(list []map[string]any) ([]map[string]any, bool) {
-			out := []map[string]any{}
+		sw.overlays = func(list []ordered) ([]ordered, bool) {
+			out := []ordered{}
 			for _, o := range list {
-				if id, ok := pyUUID(o["canvas_id"]); ok && id == canvas {
+				if id, ok := o.rowID("canvas_id"); ok && id == canvas {
 					continue
 				}
 				out = append(out, o)
@@ -392,12 +392,12 @@ func parseSaveOverlay(m sceneMsg) (wsAction, bool) {
 		return wsAction{}, false
 	}
 	return sceneAction("save_map_overlay", nil, func(_ context.Context, sw *sceneWork) (bool, error) {
-		sw.overlays = func(list []map[string]any) ([]map[string]any, bool) {
-			body := map[string]any{"id": id.String(), "location_id": location.String(), "canvas_id": uuidString(canvas),
-				"name": name, "scene": json.RawMessage(scene)}
+		sw.overlays = func(list []ordered) ([]ordered, bool) {
+			body := ordered{}.set("id", id.String()).set("location_id", location.String()).
+				set("canvas_id", uuidString(canvas)).set("name", name).with("scene", scene)
 			for i, cur := range list {
-				if got, ok := pyUUID(cur["id"]); ok && got == id {
-					body["location_id"], body["canvas_id"] = cur["location_id"], cur["canvas_id"]
+				if got, ok := cur.rowID("id"); ok && got == id {
+					body = body.with("location_id", cur.get("location_id")).with("canvas_id", cur.get("canvas_id"))
 					list[i] = body
 					return list, true
 				}
@@ -414,10 +414,10 @@ func parseDeleteOverlay(m sceneMsg) (wsAction, bool) {
 		return wsAction{}, false
 	}
 	return sceneAction("delete_map_overlay", []string{"scenes"}, func(_ context.Context, sw *sceneWork) (bool, error) {
-		sw.overlays = func(list []map[string]any) ([]map[string]any, bool) {
-			out := []map[string]any{}
+		sw.overlays = func(list []ordered) ([]ordered, bool) {
+			out := []ordered{}
 			for _, o := range list {
-				if id, ok := pyUUID(o["id"]); ok && id == overlay {
+				if id, ok := o.rowID("id"); ok && id == overlay {
 					continue
 				}
 				out = append(out, o)

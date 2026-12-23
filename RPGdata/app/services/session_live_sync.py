@@ -123,6 +123,8 @@ async def notify_session_snapshot_entity_change(
 CORE_CHANGES = "core:scenario_changed"
 # Часть действий стола ядро на Go выполняет само, а сокеты держит пока Python.
 CORE_SESSION_CHANGES = "core:session_changed"
+# Поля сессии из строк сценария: их Python держит снимком в памяти.
+SCENARIO_ENTITY_FIELDS = frozenset({"characters", "npcs", "items", "locations", "obstacles", "notes", "story_beats"})
 
 
 async def notify_session_action(session_id: str, fields: list[str]) -> None:
@@ -140,6 +142,9 @@ async def notify_session_action(session_id: str, fields: list[str]) -> None:
     sm = session_manager.managers.get(session_id)
     if sm is None or not await sm.session_exists():
         return
+    if set(fields) & SCENARIO_ENTITY_FIELDS:
+        # Go поменял строки сценария: прежний снимок объектов в памяти устарел.
+        await sm.drop_entity_cache()
     rest = [name for name in dict.fromkeys(fields) if name not in JOURNAL_FIELDS]
     if rest:
         await sm.push_entity_updates(session_sockets(session_id), rest)
