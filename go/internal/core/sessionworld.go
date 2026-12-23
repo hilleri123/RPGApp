@@ -35,6 +35,7 @@ type liveWorld struct {
 	// Списки рабочего состояния — тела как у SceneInner, ActionRecord и прочих, по порядку.
 	scenes, actions, logs, audio []map[string]any
 	scenesStored                 bool    // сцены лежат в session_scene, а не только в документе Redis
+	logsStored                   bool    // журнал лежит в session_log_line или пуст и в документе
 	currentTime                  *string // timeline.current_time
 
 	// Объекты сценария по порядку, как их отдаёт selectinload: в порядке строк таблицы.
@@ -43,8 +44,9 @@ type liveWorld struct {
 }
 
 type livePlayer struct {
-	user       *uuid.UUID
-	characters []uuid.UUID // character.id и character_id игрока
+	user        *uuid.UUID
+	characterID *uuid.UUID  // player.character_id
+	characters  []uuid.UUID // character.id и character_id игрока
 }
 
 // liveLists — поле сессии с его списком (object_bodies._LISTS).
@@ -163,6 +165,7 @@ func (s *Server) loadLive(ctx context.Context, session uuid.UUID) (*liveWorld, e
 		}
 		if id := uidOf(p.CharacterID); id != nil {
 			lp.characters = append(lp.characters, *id)
+			lp.characterID = id
 		}
 		w.players = append(w.players, lp)
 	}
@@ -198,6 +201,9 @@ func (s *Server) loadLive(ctx context.Context, session uuid.UUID) (*liveWorld, e
 			// Python переносит сцены из документа в базу при первом чтении. Пока он этого
 			// не сделал, сценами занимается он.
 			w.scenesStored = got != nil || len(l.fallback) == 0
+		}
+		if l.table == "session_log_line" {
+			w.logsStored = got != nil || len(l.fallback) == 0
 		}
 		if got == nil {
 			for _, x := range l.fallback {

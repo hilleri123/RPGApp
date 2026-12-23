@@ -6754,3 +6754,147 @@ async def test_container_actions_socket_answer_like_python(server):
         assert seen_go == seen_py, differ(seen_go, seen_py)
     await py_m.close()
     await py_a.close()
+
+
+async def test_item_actions_socket_answer_like_python(server):
+    """Предметы из сокета ведёт Go: мастер перекладывает, игрок бросает в сцену и подбирает."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    stray = str(uuid.uuid4())
+
+    async def lookup(t, kind: str, name: str) -> str | None:
+        launched = uuid.UUID(t.launched_id)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            if kind == "item":
+                return await conn.fetchval("SELECT id::text FROM game_item WHERE scenario_id = $1 AND name = $2"
+                                           " ORDER BY ctid LIMIT 1", launched, name)
+            if kind == "hero":
+                return await conn.fetchval("SELECT pc.id::text FROM player_character pc JOIN character_scenario cs"
+                                           " ON cs.character_id = pc.id WHERE cs.scenario_id = $1 AND pc.name = $2",
+                                           launched, name)
+            return await conn.fetchval("SELECT id::text FROM npc WHERE scenario_id = $1 AND name = $2", launched, name)
+        finally:
+            await conn.close()
+
+    async def resolve(t, raw: Any) -> Any:
+        if isinstance(raw, dict):
+            return {k: await resolve(t, v) for k, v in raw.items()}
+        if not isinstance(raw, str) or ":" not in raw:
+            return raw
+        kind, name = raw.split(":", 1)
+        if kind == "place":
+            return t.place(name) or stray
+        if kind == "scene":
+            return next((k for k, v in (await canvas_names(t)).items() if v == raw), None) or stray
+        if kind in ("item", "hero", "npc"):
+            return await lookup(t, kind, name) or stray
+        return raw
+
+    s1, s2 = "scene:Сцена 1", "scene:Сцена 2"
+    steps = [
+        ("m", "add_scene", {"location_id": "place:Деревня"}),
+        ("m", "add_scene", {"location_id": "place:Лес"}),
+        ("m", "move_to_scene", {"scene_id": s1, "item_id": "item:Факел"}),
+        ("m", "move_item", {"item_id": "item:Факел", "to_character_id": "hero:Бран"}),
+        ("a", "drop_item", {"item_id": "item:Факел"}),
+        ("m", "move_character_to_scene", {"scene_id": s2, "character_id": "hero:Бран"}),
+        ("a", "drop_item", {"item_id": "item:Меч"}),
+        ("a", "drop_item", {"item_id": "item:Меч"}),
+        ("a", "take_item", {"item_id": "item:Меч"}),
+        ("a", "take_item", {"item_id": "item:Сундук"}),
+        ("m", "move_item", {"item_id": "item:Сундук", "to_location_id": "place:Лес"}),
+        ("a", "take_item", {"item_id": "item:Сундук"}),
+        ("m", "move_item", {"item_id": "item:Лук", "to_npc_id": "npc:Гоблин"}),
+        ("m", "move_item", {"item_id": "item:Лук", "to_location_id": "place:Деревня"}),
+        ("m", "move_item", {"item_id": "item:Лук", "to_location_id": stray}),
+        ("m", "move_item", {"item_id": stray, "to_character_id": "hero:Бран"}),
+        ("m", "move_item", {"item_id": "item:Меч", "to_character_id": stray}),
+        ("a", "move_item", {"item_id": "item:Меч", "to_location_id": "place:Лес"}),
+        ("a", "drop_item", {"item_id": "item:Лук"}),
+        ("m", "move_item", {"item_id": "item:Факел", "to_character_id": "hero:Искра", "to_npc_id": "npc:Гоблин"}),
+        ("m", "drop_item", {"item_id": "item:Факел"}),
+        ("a", "take_item", {"item_id": "x"}),
+        ("a", "drop_item", {"item_id": "item:Сундук"}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    async def rows(t) -> dict:
+        names = await table_names(t)
+        launched = uuid.UUID(t.launched_id)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            links = sorted([r["owner"], r["box"], r["name"], r["qty"]] for r in await conn.fetch(
+                "SELECT coalesce(pc.name, n.name, '-') AS owner, i.name AS box, g.name, l.qty FROM inventory_item l"
+                " JOIN inventory i ON i.id = l.inventory_id JOIN game_item g ON g.id = l.item_id"
+                " LEFT JOIN player_character pc ON pc.id = i.character_id LEFT JOIN npc n ON n.id = i.npc_id"
+                " WHERE g.scenario_id = $1", launched))
+            boxes = sorted([r["owner"], r["name"], r["is_default"]] for r in await conn.fetch(
+                "SELECT coalesce(pc.name, n.name, '-') AS owner, i.name, i.is_default FROM inventory i"
+                " LEFT JOIN player_character pc ON pc.id = i.character_id LEFT JOIN npc n ON n.id = i.npc_id"
+                " WHERE i.scenario_id = $1", launched))
+            items = [list(r) for r in await conn.fetch(
+                "SELECT name, version FROM game_item WHERE scenario_id = $1 ORDER BY name", launched)]
+            scenes = [[json_pairs(r["body"]), r["version"]] for r in await conn.fetch(
+                "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1",
+                uuid.UUID(t.session_id))]
+            logs = [json_pairs(r["body"]) for r in await conn.fetch(
+                "SELECT body::text AS body FROM session_log_line WHERE session_id = $1"
+                " ORDER BY (body->>'_position')::int", uuid.UUID(t.session_id))]
+            seen = sorted([str(r["user_id"]), r["entity_type"], str(r["entity_id"])] for r in await conn.fetch(
+                "SELECT user_id, entity_type, entity_id FROM player_seen WHERE launched_scenario_id = $1", launched))
+        finally:
+            await conn.close()
+        for body, _ in scenes:
+            for pair in list(body):
+                if pair[0] in ("datetime", "id"):
+                    body.remove(pair)
+        for body in logs:
+            for pair in body:
+                if pair[0] in ("id", "dt"):
+                    pair[1] = "<" + pair[0] + ">" if pair[1] else pair[1]
+        return by_names({"links": links, "boxes": boxes, "items": items, "scenes": scenes, "logs": logs,
+                         "seen": sorted(by_names(seen, names))}, names)
+
+    go, py = await rows(go_t), await rows(py_t)
+    assert go == py, differ(go, py)
+    text = json.dumps(go, ensure_ascii=False)
+    assert "item_move" in text and ["Гоблин", "Снаряжение", "Лук", 1] not in go["links"], go
+    assert ["Бран", "Снаряжение", "Меч", 1] in go["links"] and len(go["logs"]) >= 8 and go["seen"], go
+
+    def loose(body: Any) -> Any:
+        # Предметы в контейнере идут порядком строк inventory_item — он зависит от Postgres.
+        if isinstance(body, dict):
+            return {k: sorted((loose(x) for x in v), key=lambda x: json.dumps(x, sort_keys=True, ensure_ascii=False))
+                    if k in ("items", "owned_items") and isinstance(v, list) else loose(v) for k, v in body.items()}
+        if isinstance(body, list):
+            return [loose(x) for x in body]
+        return body
+
+    async def views(seat, t) -> list:
+        names = await table_names(t)
+        return sorted(json.dumps(loose(by_names({k: v for k, v in body.items() if k not in ("datetime", "dt", "id")},
+                                                names)), sort_keys=True, ensure_ascii=False)
+                      for kind in ("game_item", "scene", "player_character", "npc", "log") for body in seat.all(kind))
+
+    for who in ("m", "a"):
+        for _ in range(300):
+            seen_go, seen_py = await views(sides["go"][1][who], go_t), await views(sides["py"][1][who], py_t)
+            if seen_go == seen_py:
+                break
+            await asyncio.sleep(0.1)
+        assert seen_go == seen_py, differ(seen_go, seen_py)
+    await py_m.close()
+    await py_a.close()
