@@ -10,6 +10,7 @@ import uuid
 from typing import Any
 from urllib.parse import quote
 
+import asyncio
 import json
 
 import asyncpg
@@ -5844,5 +5845,345 @@ async def test_scene_flags_socket_answer_like_python(server):
             return bool(want) and flags(go_t.m, places["go"][name]) == want
 
         await stand.eventually(alike, what=f"флаги сцены {name} у мастера")
+    await py_m.close()
+    await py_a.close()
+
+
+UUID_ANYWHERE = __import__("re").compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+async def table_names(t) -> dict[str, str]:
+    """id → понятное имя за этим столом: так столы с разными id сравниваются по смыслу."""
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        launched = uuid.UUID(t.launched_id)
+        names = {str(t.gm.id): "мастер", str(t.p1.id): "первый", str(t.p2.id): "вторая"}
+        for table in ("location", "npc", "game_item", "obstacle"):
+            for row in await conn.fetch(f"SELECT id, name FROM {table} WHERE scenario_id = $1", launched):
+                names[str(row["id"])] = f"{table}:{row['name']}"
+        for row in await conn.fetch(
+                "SELECT pc.id, pc.name, pc.copied_from FROM player_character pc JOIN character_scenario cs"
+                " ON cs.character_id = pc.id WHERE cs.scenario_id = $1", launched):
+            names[str(row["id"])] = f"hero:{row['name']}"
+            if row["copied_from"]:
+                names[str(row["copied_from"])] = f"prep-hero:{row['name']}"
+        for table in ("npc", "game_item"):
+            for row in await conn.fetch(f"SELECT copied_from, name FROM {table} WHERE scenario_id = $1"
+                                        " AND copied_from IS NOT NULL", launched):
+                names[str(row["copied_from"])] = f"prep-{table}:{row['name']}"
+        for row in await conn.fetch("SELECT id, body->>'name' AS name FROM session_scene WHERE session_id = $1",
+                                    uuid.UUID(t.session_id)):
+            names[str(row["id"])] = f"scene:{row['name']}"
+    finally:
+        await conn.close()
+    return names
+
+
+def by_names(body: Any, names: dict[str, str]) -> Any:
+    if isinstance(body, dict):
+        return {by_names(k, names): by_names(v, names) for k, v in body.items()}
+    if isinstance(body, list):
+        return [by_names(v, names) for v in body]
+    if isinstance(body, str):
+        return UUID_ANYWHERE.sub(lambda m: names.get(m.group(0), "<id>"), body)
+    return body
+
+
+async def table_state(t) -> dict:
+    """Сцены, ходы, «видел» игроков и хроника стола — с именами вместо id."""
+    names = await table_names(t)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        sid = uuid.UUID(t.session_id)
+        scenes = [[json.loads(r["body"]), r["version"]] for r in await conn.fetch(
+            "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1", sid)]
+        scenes.sort(key=lambda x: x[0].get("_position", 0))
+        for body, _ in scenes:
+            body.pop("datetime", None)
+            body.pop("id", None)
+        actions = [json.loads(r["body"]) for r in await conn.fetch(
+            "SELECT body::text AS body FROM session_action WHERE session_id = $1", sid)]
+        seen = [list(r) for r in await conn.fetch(
+            "SELECT user_id::text, entity_type, entity_id::text, data_access FROM player_seen"
+            " WHERE launched_scenario_id = $1", uuid.UUID(t.launched_id))]
+        chronicle = [tuple(r) for r in await conn.fetch(
+            "SELECT kind, text, subject_kind, subject_id::text, scene_id::text, location_id::text FROM chronicle_line"
+            " WHERE scenario_id = $1 ORDER BY real_at", uuid.UUID(t.launched_id))]
+    finally:
+        await conn.close()
+    out = by_names({"scenes": scenes, "actions": actions, "seen": seen,
+                    "chronicle": [list(x) for x in chronicle]}, names)
+    out["seen"].sort()
+    return out
+
+
+async def test_scene_actions_socket_answer_like_python(server):
+    """Сцены ведёт Go. Те же действия столу на Python дают те же ответы, сцены, «видел» и хронику."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    stray = str(uuid.uuid4())
+
+    async def scene_id(t, name: str) -> str | None:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            got = await conn.fetchval("SELECT id::text FROM session_scene WHERE session_id = $1 AND body->>'name' = $2",
+                                      uuid.UUID(t.session_id), name)
+        finally:
+            await conn.close()
+        return got
+
+    async def resolve(t, raw: dict) -> dict:
+        out = {}
+        for k, v in raw.items():
+            if isinstance(v, str) and ":" in v and v.split(":", 1)[0] in ("place", "npc", "item", "hero", "scene"):
+                kind, name = v.split(":", 1)
+                v = {"place": t.place, "npc": t.npc, "item": t.item, "hero": t.hero}.get(kind, None)
+                v = (await scene_id(t, name)) if kind == "scene" else v(name)
+                v = v or stray
+            out[k] = v
+        return out
+
+    s1, s2, cave = "scene:Сцена 1", "scene:Сцена 2", "scene:Пещера"
+    steps = [
+        ("m", "add_scene", None, {"location_id": "place:Деревня"}),
+        ("m", "add_scene", None, {"location_id": "place:Лес"}),
+        ("m", "add_scene", None, {"location_id": stray}),
+        ("m", "add_scene", None, {"location_id": "nope"}),
+        ("a", "add_scene", None, {"location_id": "place:Лес"}),
+        ("a", "add_scene", "master", {"location_id": "place:Лес"}),
+        ("m", "move_to_scene", None, {"scene_id": s1, "npc_id": "npc:Гоблин"}),
+        ("m", "move_to_scene", None, {"scene_id": s1, "npc_id": "npc:Гоблин"}),
+        ("m", "move_to_scene", None, {"scene_id": s1, "item_id": "item:Факел", "npc_id": "npc:Волк"}),
+        ("m", "move_to_scene", None, {"scene_id": stray, "npc_id": "npc:Волк"}),
+        ("m", "move_to_scene", None, {"scene_id": s1, "npc_id": "x"}),
+        ("m", "make_element_public", None, {"scene_id": s1, "npc_id": "npc:Гоблин", "public": True}),
+        ("m", "make_element_public", None, {"scene_id": s1, "npc_id": "npc:Гоблин", "public": True}),
+        ("m", "make_element_public", None, {"scene_id": s1, "item_id": "item:Сундук", "public": "yes"}),
+        ("m", "make_element_public", None, {"scene_id": s1, "npc_id": "npc:Волк", "public": False}),
+        ("m", "make_element_public", None, {"scene_id": s1, "npc_id": "npc:Гоблин"}),
+        ("m", "move_out_scene", None, {"scene_id": s1, "npc_id": "npc:Волк"}),
+        ("m", "move_out_scene", None, {"scene_id": s1, "npc_id": "npc:Волк"}),
+        ("m", "move_out_scene", None, {"scene_id": s1, "item_id": "item:Факел", "obstacle_id": stray}),
+        ("m", "move_character_to_scene", None, {"scene_id": s1, "character_id": "hero:Бран"}),
+        ("m", "move_character_to_scene", None, {"scene_id": s2, "character_id": "hero:Бран"}),
+        ("m", "move_character_to_scene", None, {"scene_id": s2, "character_id": "hero:Искра"}),
+        ("m", "move_character_to_scene", None, {"scene_id": stray, "character_id": "hero:Искра"}),
+        ("m", "update_scene_data", None, {"scene_id": s1, "data": {"weather": "дождь", "n": 1, "deep": {"b": 2, "a": 1}}}),
+        ("m", "update_scene_data", None, {"scene_id": s1, "data": None}),
+        ("m", "update_scene_data", None, {"scene_id": s1, "data": []}),
+        ("m", "set_scene_time", None, {"scene_id": s1, "time": "1200-05-01T21:30:00"}),
+        ("m", "set_scene_time", None, {"scene_id": s1, "time": "1200-13-01"}),
+        ("m", "set_scene_time", None, {"scene_id": s2, "time": ""}),
+        ("m", "set_scene_time", None, {"scene_id": s1, "time": 5}),
+        ("m", "set_scene_location", None, {"scene_id": s1, "location_id": "place:Пещера"}),
+        ("m", "move_to_scene", None, {"scene_id": s1, "npc_id": "npc:Староста"}),
+        ("m", "set_scene_location", None, {"scene_id": s1, "location_id": "place:Деревня"}),
+        ("m", "set_scene_location", None, {"scene_id": s1, "location_id": stray}),
+        ("m", "scene_expand", None, {"scene_id": s2}),
+        ("m", "scene_expand", None, {"scene_id": s2}),
+        ("m", "set_show_parent_scene_map", None, {"scene_id": cave, "value": True}),
+        ("m", "set_merge_subscenes", None, {"scene_id": s2, "value": True}),
+        ("m", "move_character_to_scene", None, {"scene_id": cave, "character_id": "hero:Искра"}),
+        ("m", "move_to_scene", None, {"scene_id": cave, "npc_id": "npc:Волк"}),
+        ("m", "make_element_public", None, {"scene_id": cave, "npc_id": "npc:Волк", "public": True}),
+        ("m", "clear_scene_side", None, {"scene_id": s1, "side": "public"}),
+        ("m", "clear_scene_side", None, {"scene_id": s1, "side": "public"}),
+        ("m", "clear_scene_side", None, {"scene_id": s1, "side": "middle"}),
+        ("m", "scene_collapse", None, {"scene_id": s2}),
+        ("m", "scene_collapse", None, {"scene_id": s2}),
+        ("m", "scene_expand", None, {"scene_id": s2}),
+        ("m", "del_scene", None, {"scene_id": cave, "slot": "top"}),
+        ("m", "del_scene", None, {"scene_id": s1, "slot": "side"}),
+        ("m", "del_scene", None, {"scene_id": s1}),
+        ("m", "del_scene", None, {"scene_id": s1}),
+    ]
+    for i, (who, kind, role, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, role=role, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    go, py = await table_state(go_t), await table_state(py_t)
+    assert go == py, differ(go, py)
+    assert go["seen"] and go["chronicle"], go
+
+    async def views(seat, t) -> list:
+        names = await table_names(t)
+        return sorted(json.dumps(by_names({k: v for k, v in s.items() if k not in ("datetime", "id")}, names),
+                                 sort_keys=True, ensure_ascii=False) for s in seat.all("scene"))
+
+    for who in ("m", "a"):
+        async def alike(who: str = who) -> bool:
+            return await views(sides["go"][1][who], go_t) == await views(sides["py"][1][who], py_t)
+
+        for _ in range(100):
+            if await alike():
+                break
+            await asyncio.sleep(0.1)
+        assert await alike(), differ(await views(sides["go"][1][who], go_t), await views(sides["py"][1][who], py_t))
+    await py_m.close()
+    await py_a.close()
+
+
+async def canvas_names(t) -> dict[str, str]:
+    """Имена холстов и рисунков: их id случайны на каждом столе."""
+    names = await table_names(t)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        sid = uuid.UUID(t.session_id)
+        for row in await conn.fetch("SELECT body::text AS body FROM session_scene WHERE session_id = $1", sid):
+            body = json.loads(row["body"])
+            for i, canvas in enumerate(body.get("canvases") or []):
+                names[str(canvas["id"])] = f"canvas:{body['name']}:{i}"
+        for row in await conn.fetch("SELECT id::text, body->>'name' AS name FROM session_map_overlay"
+                                    " WHERE session_id = $1", sid):
+            names[row["id"]] = f"overlay:{row['name']}"
+    finally:
+        await conn.close()
+    return names
+
+
+async def canvas_state(t) -> dict:
+    names = await canvas_names(t)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        sid = uuid.UUID(t.session_id)
+        scenes = [[json.loads(r["body"]), r["version"]] for r in await conn.fetch(
+            "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1", sid)]
+        scenes.sort(key=lambda x: x[0].get("_position", 0))
+        for body, _ in scenes:
+            body.pop("datetime", None)
+            body.pop("id", None)
+        overlays = [[json.loads(r["body"]), r["version"]] for r in await conn.fetch(
+            "SELECT body::text AS body, version FROM session_map_overlay WHERE session_id = $1", sid)]
+        overlays.sort(key=lambda x: x[0].get("_position", 0))
+    finally:
+        await conn.close()
+    return by_names({"scenes": scenes, "overlays": overlays}, names)
+
+
+async def test_canvas_actions_socket_answer_like_python(server):
+    """Холсты и рисунки на карте ведёт Go. Те же действия столу на Python дают те же ответы и строки."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    stray = str(uuid.uuid4())
+
+    async def resolve(t, raw: Any) -> Any:
+        if isinstance(raw, dict):
+            return {k: await resolve(t, v) for k, v in raw.items()}
+        if isinstance(raw, list):
+            return [await resolve(t, v) for v in raw]
+        if not isinstance(raw, str) or ":" not in raw:
+            return raw
+        kind, name = raw.split(":", 1)
+        if kind in ("place", "npc", "item", "hero"):
+            return {"place": t.place, "npc": t.npc, "item": t.item, "hero": t.hero}[kind](name) or stray
+        if kind == "user":
+            return str({"first": t.p1.id, "second": t.p2.id}[name])
+        if kind in ("scene", "canvas", "overlay"):
+            want = f"{kind}:{name}"
+            got = next((k for k, v in (await canvas_names(t)).items() if v == want), None)
+            return got or stray
+        return raw
+
+    s1, s2 = "scene:Сцена 1", "scene:Сцена 2"
+    c0, c1 = "canvas:Сцена 1:0", "canvas:Сцена 1:1"
+    picture = {"elements": [{"type": "rectangle", "id": "r1", "x": 1.5, "y": 2}], "appState": {"z": 1, "a": [2, 1]}}
+    token = {"entity_type": "npc", "entity_id": "npc:Гоблин", "col": 2, "row": "3", "x": 1, "y": None}
+    steps = [
+        ("m", "add_scene", {"location_id": "place:Деревня"}),
+        ("m", "add_scene", {"location_id": "place:Лес"}),
+        ("m", "create_scene_canvases", {"scene_id": s1}),
+        ("m", "create_scene_canvases", {"scene_id": s2, "all_maps": True}),
+        ("m", "create_scene_canvases", {"scene_id": s2, "location_id": "place:Лес"}),
+        ("m", "create_scene_canvases", {"scene_id": stray, "all_maps": True}),
+        ("m", "create_scene_canvases", {"scene_id": s1, "all_maps": True}),
+        ("m", "create_scene_canvases", {"scene_id": s1, "all_maps": True}),
+        ("m", "create_scene_canvases", {"scene_id": s1, "location_id": "place:Деревня"}),
+        ("m", "create_scene_canvases", {"scene_id": s1, "all_maps": "nope"}),
+        ("a", "create_scene_canvases", {"scene_id": s1, "all_maps": True}),
+        ("m", "set_shown_canvas", {"scene_id": s1, "canvas_id": c1}),
+        ("m", "set_shown_canvas", {"scene_id": s1, "canvas_id": stray}),
+        ("m", "set_shown_canvas", {"scene_id": s2, "canvas_id": c0}),
+        ("m", "set_player_canvas", {"scene_id": s1, "player_id": "user:first", "canvas_id": c0}),
+        ("m", "set_player_canvas", {"scene_id": s1, "player_id": "user:second", "canvas_id": c1}),
+        ("m", "set_player_canvas", {"scene_id": s1, "player_id": "user:second", "canvas_id": stray}),
+        ("m", "set_player_canvas", {"scene_id": s1, "player_id": "user:second", "canvas_id": None}),
+        ("m", "set_player_canvas", {"scene_id": s1, "player_id": "user:second", "canvas_id": c1}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0, "tokens": [token], "grid_on": True,
+                                      "name": "Площадь"}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0,
+                                      "tokens": [{**token, "entity_type": "dragon"}]}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0, "tokens": [{**token, "col": None}]}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0, "tokens": [{**token, "col": 1.5}]}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0, "tokens": [{**token, "x": "2.5"}]}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0, "tokens": [{**token, "span_w": 2.0}]}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0, "tokens": "x"}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0, "grid_on": None, "name": None}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": stray, "grid_on": False}),
+        ("m", "save_map_overlay", {"overlay": {"location_id": "place:Деревня", "canvas_id": c0, "name": "дым",
+                                               "scene": picture}}),
+        ("m", "save_map_overlay", {"overlay": {"location_id": "place:Деревня", "canvas_id": c1, "name": "кровь"}}),
+        ("m", "save_map_overlay", {"overlay": {"location_id": "place:Деревня", "name": "вода", "id": ""}}),
+        ("m", "save_map_overlay", {"overlay": {"location_id": "nope", "name": "плохой"}}),
+        ("m", "save_map_overlay", {"overlay": {"name": "без места"}}),
+        ("m", "save_map_overlay", {"overlay": {"id": "overlay:дым", "location_id": "place:Лес", "canvas_id": None,
+                                               "name": "дым", "scene": {"b": 1}}}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0,
+                                      "mask_ids": ["overlay:дым", "overlay:вода"]}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c1, "mask_ids": ["overlay:кровь", 5]}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c1, "mask_ids": ["overlay:кровь"]}),
+        ("m", "delete_map_overlay", {"overlay_id": "overlay:вода"}),
+        ("m", "delete_map_overlay", {"overlay_id": stray}),
+        ("a", "delete_map_overlay", {"overlay_id": "overlay:кровь"}),
+        ("m", "delete_scene_canvas", {"scene_id": s1, "canvas_id": c1}),
+        ("m", "delete_scene_canvas", {"scene_id": s1, "canvas_id": stray}),
+        ("m", "delete_scene_canvas", {"scene_id": stray, "canvas_id": stray}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    go, py = await canvas_state(go_t), await canvas_state(py_t)
+    assert go == py, differ(go, py)
+    assert go["overlays"] and any(s[0].get("canvases") for s in go["scenes"]), go
+
+    async def views(seat, t) -> dict:
+        names = await canvas_names(t)
+        strip = lambda s: {k: v for k, v in s.items() if k not in ("datetime", "id")}  # noqa: E731
+        return by_names({"scenes": sorted(json.dumps(strip(s), sort_keys=True, ensure_ascii=False)
+                                          for s in seat.all("scene")),
+                         "overlays": sorted(json.dumps(o, sort_keys=True, ensure_ascii=False)
+                                            for o in seat.init.get("map_overlays") or []),
+                         "objects": sorted(json.dumps(o, sort_keys=True, ensure_ascii=False)
+                                           for o in seat.all("map_overlay"))}, names)
+
+    for who in ("m", "a"):
+        async def alike(who: str = who) -> bool:
+            return await views(sides["go"][1][who], go_t) == await views(sides["py"][1][who], py_t)
+
+        for _ in range(100):
+            if await alike():
+                break
+            await asyncio.sleep(0.1)
+        assert await alike(), differ(await views(sides["go"][1][who], go_t), await views(sides["py"][1][who], py_t))
     await py_m.close()
     await py_a.close()

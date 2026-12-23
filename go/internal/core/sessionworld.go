@@ -32,7 +32,8 @@ type liveWorld struct {
 
 	// Списки рабочего состояния — тела как у SceneInner, ActionRecord и прочих, по порядку.
 	scenes, actions, logs, audio []map[string]any
-	scenesStored                 bool // сцены лежат в session_scene, а не только в документе Redis
+	scenesStored                 bool    // сцены лежат в session_scene, а не только в документе Redis
+	currentTime                  *string // timeline.current_time
 
 	// Объекты сценария по порядку, как их отдаёт selectinload: в порядке строк таблицы.
 	ids       map[string][]uuid.UUID
@@ -126,16 +127,20 @@ func (s *Server) loadLive(ctx context.Context, session uuid.UUID) (*liveWorld, e
 			CharacterID any            `json:"character_id"`
 			Character   any            `json:"character"`
 		} `json:"players"`
-		Settings   map[string]any `json:"settings"`
-		Scenes     []any          `json:"scenes"`
-		Actions    []any          `json:"actions"`
-		Logs       []any          `json:"logs"`
-		AudioQueue []any          `json:"audio_queue"`
+		Settings map[string]any `json:"settings"`
+		Timeline struct {
+			CurrentTime *string `json:"current_time"`
+		} `json:"timeline"`
+		Scenes     []any `json:"scenes"`
+		Actions    []any `json:"actions"`
+		Logs       []any `json:"logs"`
+		AudioQueue []any `json:"audio_queue"`
 	}
 	if err := decodeNumbers([]byte(raw), &doc); err != nil {
 		return nil, fmt.Errorf("мир игры %s: %w", session, err)
 	}
-	w := &liveWorld{session: session, launched: launched, rule: doc.RuleIDStr, audioMode: "local"}
+	w := &liveWorld{session: session, launched: launched, rule: doc.RuleIDStr, audioMode: "local",
+		currentTime: doc.Timeline.CurrentTime}
 	scenario, ok := pyUUID(doc.ScenarioID)
 	if !ok {
 		return nil, fmt.Errorf("мир игры %s без сценария", session)
@@ -182,8 +187,10 @@ func (s *Server) loadLive(ctx context.Context, session uuid.UUID) (*liveWorld, e
 		if err != nil {
 			return nil, err
 		}
-		if got != nil && l.table == "session_scene" {
-			w.scenesStored = true
+		if l.table == "session_scene" {
+			// Python переносит сцены из документа в базу при первом чтении. Пока он этого
+			// не сделал, сценами занимается он.
+			w.scenesStored = got != nil || len(l.fallback) == 0
 		}
 		if got == nil {
 			for _, x := range l.fallback {
@@ -232,8 +239,10 @@ func (s *Server) sessionObjects(ctx context.Context, session uuid.UUID, table, p
 func (s *Server) loadWorldIDs(ctx context.Context, w *liveWorld) error {
 	w.ids = map[string][]uuid.UUID{}
 	queries := map[string]string{
+		// scenario.characters у Python идёт индексом связки: порядок строк character_scenario,
+		// а не самих персонажей — строка персонажа переезжает при каждой правке.
 		"player_character": `SELECT pc.id FROM player_character pc JOIN character_scenario cs ON cs.character_id = pc.id
-			WHERE cs.scenario_id = $1 ORDER BY pc.ctid`,
+			WHERE cs.scenario_id = $1 ORDER BY cs.ctid`,
 		"npc": `SELECT id FROM npc WHERE scenario_id = $1 ORDER BY ctid`,
 		"game_item": `SELECT g.id FROM game_item g WHERE g.scenario_id = $1
 			AND NOT EXISTS (SELECT 1 FROM item_ownership o WHERE o.item_id = g.id)
