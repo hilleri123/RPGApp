@@ -5548,3 +5548,113 @@ async def test_live_objects_refresh_scene_moves_like_python(server):
         finally:
             for twin in twins:
                 await twin.close()
+
+
+def sessions_view(done: httpx.Response) -> Any:
+    """Список игр. joined_at у Python — время запуска его процесса: не сравниваем."""
+    status, body = shape(done)
+    if status == 200:
+        for game in body:
+            for player in game["players"]:
+                player.pop("joined_at", None)
+    return status, body
+
+
+async def test_session_list_answers_like_python(server):
+    import redis.asyncio as aredis
+
+    table = await world.Table(server).gather()
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    twins = [Twin(table.gm), Twin(table.p1), Twin(other)]
+    rdb = aredis.from_url(f"redis://redis:6379/{stand.REDIS_DB}")
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        await table.start()
+        sid = table.session_id
+        for twin in twins:
+            for path in ("/session", "/session/"):
+                go, py = await twin.both("GET", path)
+                assert go.status_code == 200, go.text
+                assert sessions_view(go) == sessions_view(py), f"{twin.person.name} {path}\n{differ(sessions_view(go), sessions_view(py))}"
+        listed = (await table.gm.http.get("/session")).json()
+        assert [g["id"] for g in listed] == [sid], listed
+        go = await httpx.AsyncClient(base_url=str(table.gm.http.base_url)).get("/session")
+        assert go.status_code == 401, go.text
+
+        # Мир игры ушёл из Redis: Go закрывает её как брошенную, и из списка она пропадает у всех.
+        await rdb.delete(f"launched:{table.launched_id}")
+        assert (await table.gm.http.get("/session")).json() == []
+        row = await conn.fetchrow("SELECT is_active, status::text, finished_at FROM game_session WHERE id = $1", uuid.UUID(sid))
+        assert not row["is_active"] and row["status"] == "finished_forced" and row["finished_at"], dict(row)
+        go, py = await twins[1].both("GET", "/session")
+        same(go, py, "после закрытия")
+    finally:
+        await conn.close()
+        await rdb.aclose()
+        for twin in twins:
+            await twin.close()
+        await table.close()
+        await other.close()
+
+
+async def test_game_course_answers_like_python(server):
+    from test_auth import service_token
+
+    table = await world.Table(server).gather(extras=True)
+    records = await service_token(server, "transcript", "dev-auth-transcript")
+    bot = await service_token(server, "telegram-bot", "dev-auth-bot")
+    go_http = httpx.AsyncClient(base_url=server.http, timeout=30)
+    py_http = httpx.AsyncClient(base_url=f"http://127.0.0.1:{server.python_port}", timeout=30)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+
+    async def both(path: str, headers: dict | None = records):
+        return await go_http.get(path, headers=headers), await py_http.get(path, headers=headers)
+
+    try:
+        await table.start()
+        sid, m = table.session_id, table.m
+        forest = await table.open_scene("Лес")
+        bran = table.hero("Бран")
+        await m.act("move_character_to_scene", scene_id=forest, character_id=bran)
+        await m.act("wallet_adjust", character_id=bran, currency="coin", amount=7, reason="клад")
+        await m.act("wallet_adjust", character_id=bran, currency="bar", amount=2, reason="клад")
+        await table.gm.post(f"/scenarios/{table.launched_id}/chronicle", {
+            "kind": "core:note", "text": f"Вошли в [//location:{table.place('Лес')}] с  [//npc:{uuid.uuid4()}|кем-то]"})
+        seat = table.a
+        await seat.act("run_scene_action", scene_id=forest, action_key="common.free_dice_roll")
+        action = (await stand.eventually(lambda: [a for a in seat.all("action") if a["status"] == "active"], what="ход"))[0]["id"]
+        await seat.act("patch_action_step", action_id=action, input={"declaration": "Бран прыгает", "expression": "2d6"})
+        await seat.act("submit_action_step", action_id=action, input={})
+        await seat.act("submit_action_step", action_id=action, input={"roll_seed": "seed-1"})
+        await stand.eventually(lambda: [x for x in m.all("log") if x.get("log_type") == "roll"], what="бросок в журнале")
+        await seat.act("submit_action_step", action_id=action, input={})
+        await table.settle()
+
+        path = f"/internal/games/{sid}/course"
+        go, py = await both(path)
+        assert go.status_code == 200, go.text
+        same(go, py, "идущая игра")
+        await table.finish()
+        go, py = await both(path)
+        same(go, py, "сыгранная игра")
+        body = go.json()
+        assert body["finished_at"] and body["entries"] and body["characters"], body
+        assert any(c["wallet"] for c in body["characters"]), body["characters"]
+        await conn.execute("UPDATE game_session SET telegram_chat_id = -100, telegram_thread_id = 7 WHERE id = $1", uuid.UUID(sid))
+        go, py = await both(path)
+        same(go, py, "игра из группы")
+
+        for what, target, headers in [
+            ("нет игры", f"/internal/games/{uuid.uuid4()}/course", records),
+            ("кривой id", "/internal/games/x/course", records),
+            ("без токена", path, None),
+            ("чужое право", path, bot),
+            ("человек", path, {"Authorization": f"Bearer {table.gm.http.cookies.get('access_token')}"}),
+        ]:
+            go, py = await both(target, headers)
+            same(go, py, what)
+    finally:
+        await conn.close()
+        await go_http.aclose()
+        await py_http.aclose()
+        await table.close()

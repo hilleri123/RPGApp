@@ -122,6 +122,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.chronicleRoutes(mux)
 	s.seedRoutes(mux)
 	s.visibleRoutes(mux)
+	s.sessionListRoutes(mux)
+	s.courseRoutes(mux)
 	s.feedbackRoutes(mux)
 	s.scenarioRoutes(mux)
 	s.noteRoutes(mux)
