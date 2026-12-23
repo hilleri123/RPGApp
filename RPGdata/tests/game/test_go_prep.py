@@ -7351,7 +7351,7 @@ def note_pairs(value: Any, key: str = "") -> Any:
     """Тело с ключами по порядку и без самих времён: остаётся только, проставлено ли время."""
     if isinstance(value, dict):
         if key == "read_at_by":
-            return sorted(value)
+            return list(value)  # порядок сверяет named_pairs: id у столов свои, сортировать по ним нельзя
         return [[k, note_pairs(v, k)] for k, v in value.items()]
     if isinstance(value, list):
         return [note_pairs(v) for v in value]
@@ -7359,6 +7359,15 @@ def note_pairs(value: Any, key: str = "") -> Any:
         return value is not None
     if key in ("author_name", "sender_name") and isinstance(value, str):
         return value.rsplit(" ", 1)[0]  # у каждого стола свои люди: имя с хвостом из id
+    return value
+
+
+def named_pairs(value: Any) -> Any:
+    """После замены id на имена: кто прочитал (read_at_by) — по именам, без порядка прочтения."""
+    if isinstance(value, list):
+        if len(value) == 2 and value[0] == "read_at_by" and isinstance(value[1], list):
+            return ["read_at_by", sorted(value[1])]
+        return [named_pairs(v) for v in value]
     return value
 
 
@@ -7475,7 +7484,7 @@ async def test_note_actions_socket_answer_like_python(server):
                 "SELECT name, tags::text AS tags FROM note WHERE scenario_id = $1", uuid.UUID(t.launched_id))}
         finally:
             await conn.close()
-        return {"doc": by_names(note_pairs(body), names), "tags": tags}
+        return {"doc": named_pairs(by_names(note_pairs(body), names)), "tags": tags}
 
     go, py = await state(go_t), await state(py_t)
     assert go == py, differ(go, py)
@@ -7614,7 +7623,7 @@ async def test_note_publish_socket_answer_like_python(server):
         for row in rows:
             # JSON сравнивается по смыслу: SQL NULL и JSON null Python читает одинаково.
             row[2], row[5] = [json.loads(v) if v else None for v in (row[2], row[5])]
-        return {"doc": by_names(note_pairs(body), names), "notes": by_names(rows, names)}
+        return {"doc": named_pairs(by_names(note_pairs(body), names)), "notes": by_names(rows, names)}
 
     go, py = await state(go_t), await state(py_t)
     assert go == py, differ(go, py)
@@ -7758,5 +7767,168 @@ async def test_presentation_socket_answer_like_python(server):
     assert go["presented"] and dict(go["presented"])["entity_type"] == "npc", go["presented"]
     full = sorted(r[:3] for r in go["seen"] if r[3] == "full")
     assert ["первый", "npc", "prep-npc:Гоблин"] in full and ["первый", "player_character", "hero:Бран"] in full, go["seen"]
+    for seat in (py_m, py_a):
+        await seat.close()
+
+
+async def test_factory_socket_answer_like_python(server):
+    """Объект из фабрики заводит Go: копия шаблона из включённого набора, теги игры и фронта, место в сцене."""
+    import redis.asyncio as aioredis
+
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    stray = str(uuid.uuid4())
+
+    # Шаблоны общие для обоих столов: включённый набор, выключенный и шаблон с предметом (его копирует Python).
+    on, off = uuid.uuid4(), uuid.uuid4()
+    tpl = {k: uuid.uuid4() for k in ("Огр", "Канат", "Наёмник", "Тролль", "Скрытый", "Верёвка")}
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        await conn.execute("INSERT INTO entity_pack (id, rule_id_str, name) VALUES ($1, 'dungeon_world', 'Звери'), "
+                           "($2, 'dungeon_world', 'Спрятанные')", on, off)
+        await conn.execute("""INSERT INTO npc (id, name, description_for_master, description_for_players, icon_url, data, tags)
+            VALUES ($1, 'Огр', 'боится огня', 'большой', 'http://img.example',
+                    '{"hp": 12, "hp_current": 20, "instinct": "ломать"}', '["злой", "культ"]'),
+                   ($2, 'Тролль', NULL, NULL, NULL, '{}', '[]'), ($3, 'Скрытый', NULL, NULL, NULL, NULL, NULL)""",
+                           tpl["Огр"], tpl["Тролль"], tpl["Скрытый"])
+        await conn.execute("""INSERT INTO game_item (id, name, description_for_players, quest_html_mark, data, tags) VALUES
+            ($1, 'Канат', 'длинный', '<b>!</b>', '{"вес": 2}', '["template", "культ"]'), ($2, 'Верёвка', NULL, NULL, '{}', '[]')""",
+                           tpl["Канат"], tpl["Верёвка"])
+        await conn.execute("""INSERT INTO player_character (id, name, short_desc, story, data, tags, bound_user_id)
+            VALUES ($1, 'Наёмник', 'за деньги', 'долгая', '{"rule_id_str": "x", "hp": 3}', NULL, $2)""",
+                           tpl["Наёмник"], go_t.gm.id)
+        await conn.execute("""INSERT INTO entity_pack_member (id, pack_id, entity_kind, entity_id) VALUES
+            ($1, $6, 'npc', $8), ($2, $6, 'game_item', $9), ($3, $6, 'player_character', $10), ($4, $6, 'npc', $11),
+            ($5, $7, 'npc', $12)""", *[uuid.uuid4() for _ in range(5)], on, off,
+                           tpl["Огр"], tpl["Канат"], tpl["Наёмник"], tpl["Тролль"], tpl["Скрытый"])
+        await conn.execute("""INSERT INTO item_ownership (id, item_id, npc_id, character_id, qty, equipped)
+            VALUES ($1, $2, $3, NULL, 1, false)""", uuid.uuid4(), tpl["Верёвка"], tpl["Тролль"])
+        for t in (go_t, py_t):
+            s = uuid.UUID(t.launched_id)
+            await conn.execute("""INSERT INTO scenario_entity_pack_link (id, scenario_id, pack_id, enabled, order_num)
+                VALUES ($1, $3, $4, true, 10), ($2, $3, $5, false, 11)""", uuid.uuid4(), uuid.uuid4(), s, on, off)
+            tag, front = uuid.uuid4(), uuid.uuid4()
+            await conn.execute("INSERT INTO scenario_tag (id, scenario_id, key, label, kind) VALUES ($1, $2, 'культ', 'Культ', 'front')",
+                               tag, s)
+            await conn.execute("""INSERT INTO front (id, scenario_id, name, description_for_master, color, tag_id)
+                VALUES ($1, $2, 'Культ', 'тайна', '#112233', $3)""", front, s, tag)
+            await conn.execute("UPDATE scenario_tag SET front_id = $1 WHERE id = $2", front, tag)
+            await conn.execute("UPDATE game_session SET default_tags = $2 WHERE id = $1",
+                               uuid.UUID(t.session_id), json.dumps(["вечер"]))
+    finally:
+        await conn.close()
+    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+    try:
+        for t in (go_t, py_t):
+            await client.publish("core:session_changed", json.dumps({"session_id": t.session_id, "fields": ["npcs"]}))
+    finally:
+        await client.aclose()
+    await asyncio.sleep(0.5)
+
+    async def scene_id(t, name: str) -> str | None:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            return await conn.fetchval("SELECT id::text FROM session_scene WHERE session_id = $1 AND body->>'name' = $2",
+                                       uuid.UUID(t.session_id), name)
+        finally:
+            await conn.close()
+
+    async def resolve(t, raw: dict) -> dict:
+        out = {}
+        for k, v in raw.items():
+            if isinstance(v, str) and ":" in v and v.split(":", 1)[0] in ("place", "tpl", "scene"):
+                kind, name = v.split(":", 1)
+                v = (await scene_id(t, name)) if kind == "scene" else t.place(name) if kind == "place" else str(tpl[name])
+                v = v or stray
+            out[k] = v
+        return out
+
+    s1 = "scene:Сцена 1"
+    steps = [
+        ("m", "add_scene", {"location_id": "place:Деревня"}),
+        ("m", "create_factory_object", {"kind": "npc", "object_id": "tpl:Огр"}),
+        ("m", "create_factory_object", {"kind": "npc", "object_id": "tpl:Огр", "scene_id": s1}),
+        ("m", "create_factory_object", {"kind": "item", "object_id": "tpl:Канат", "scene_id": s1}),
+        ("m", "create_factory_object", {"kind": "item", "object_id": "tpl:Канат"}),
+        ("m", "create_factory_object", {"kind": "character", "object_id": "tpl:Наёмник", "scene_id": s1}),
+        ("m", "create_factory_object", {"kind": "character", "object_id": "tpl:Наёмник"}),
+        ("m", "create_factory_object", {"kind": "npc", "object_id": "tpl:Огр", "scene_id": stray}),
+        ("m", "create_factory_object", {"kind": "npc", "object_id": "tpl:Канат"}),
+        ("m", "create_factory_object", {"kind": "item", "object_id": "tpl:Огр", "scene_id": s1}),
+        ("m", "create_factory_object", {"kind": "x", "object_id": "tpl:Огр"}),
+        ("m", "create_factory_object", {"kind": "npc", "object_id": "tpl:Скрытый"}),
+        ("m", "create_factory_object", {"kind": "npc", "object_id": stray}),
+        ("m", "create_factory_object", {"kind": "npc", "object_id": "tpl:Тролль"}),
+        ("m", "create_factory_object", {"object_id": "tpl:Огр"}),
+        ("m", "create_factory_object", {"kind": "npc", "object_id": "xyz"}),
+        ("a", "create_factory_object", {"kind": "npc", "object_id": "tpl:Огр"}),
+        ("m", "create_factory_object", {"kind": "item", "object_id": "tpl:Канат", "scene_id": s1}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    async def state(t) -> Any:
+        names = await table_names(t)
+        names.update({str(v): f"tpl:{k}" for k, v in tpl.items()})
+        names[str(go_t.gm.id)] = "мастер стола"
+        launched = uuid.UUID(t.launched_id)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            def rows(rs) -> list:
+                out = []
+                for r in rs:
+                    r = dict(r)
+                    for k in ("data", "tags"):
+                        r[k] = json.loads(r[k]) if r[k] is not None else None
+                    out.append(r)
+                return out
+            npcs = rows(await conn.fetch(
+                "SELECT name, description_for_master, description_for_players, icon_url, img_url, source_entity_id::text,"
+                " copied_from::text, data::text, tags::text FROM npc"
+                " WHERE scenario_id = $1 AND copied_from = ANY($2::uuid[])", launched, list(tpl.values())))
+            items = rows(await conn.fetch(
+                "SELECT name, description_for_master, description_for_players, icon_url, img_url, quest_html_mark,"
+                " source_entity_id::text, copied_from::text, data::text, tags::text FROM game_item"
+                " WHERE scenario_id = $1 AND copied_from = ANY($2::uuid[])", launched, list(tpl.values())))
+            heroes = rows(await conn.fetch(
+                "SELECT pc.name, pc.short_desc, pc.story, pc.icon_url, pc.location_id::text, pc.bound_user_id::text,"
+                " pc.copied_from::text, cs.origin, pc.data::text, pc.tags::text FROM player_character pc"
+                " JOIN character_scenario cs ON cs.character_id = pc.id"
+                " WHERE cs.scenario_id = $1 AND pc.copied_from = ANY($2::uuid[])", launched, list(tpl.values())))
+            fronts = sorted(list(r) for r in await conn.fetch(
+                "SELECT m.entity_type, m.entity_id::text FROM front_member m JOIN front f ON f.id = m.front_id"
+                " WHERE f.scenario_id = $1", launched))
+            scenes = [json.loads(r["body"]) for r in await conn.fetch(
+                "SELECT body::text AS body FROM session_scene WHERE session_id = $1", uuid.UUID(t.session_id))]
+        finally:
+            await conn.close()
+        for body in scenes:
+            body.pop("datetime", None)
+        out = by_names({"npcs": npcs, "items": items, "heroes": heroes, "fronts": fronts, "scenes": scenes}, names)
+        for k in ("npcs", "items", "heroes"):
+            out[k].sort(key=lambda r: json.dumps(r, ensure_ascii=False, sort_keys=True))
+        out["fronts"].sort()
+        return out
+
+    go, py = await state(go_t), await state(py_t)
+    assert go == py, differ(go, py)
+    assert len(go["npcs"]) == 3 and len(go["items"]) == 3 and len(go["heroes"]) == 2, go
+    assert all(r["tags"] and "вечер" in r["tags"] for r in go["npcs"] + go["items"]), go
+    assert all(r["data"]["hp_current"] == 12 for r in go["npcs"]), go["npcs"]
+    assert ["npc", "npc:Огр"] in go["fronts"] and ["item", "game_item:Канат"] in go["fronts"], go["fronts"]
+    scene = next(s for s in go["scenes"] if s.get("name") == "Сцена 1")
+    assert scene["private"]["npc_ids"] == ["npc:Огр"] and scene["private"]["item_ids"] == ["game_item:Канат"] * 2, scene
+    assert scene["character_ids"][-1:] == ["hero:Наёмник"], scene
     for seat in (py_m, py_a):
         await seat.close()
