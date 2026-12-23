@@ -25,6 +25,21 @@ class AudioTrackUpdate(BaseModel):
     tags: Optional[list] = None
 
 
+class AudioPresetOut(BaseModel):
+    id: UUID
+    audio_track_id: UUID
+    name: str
+    start_sec: float = 0.0
+    end_sec: Optional[float] = None
+    loop: bool = True
+    volume: float = 1.0
+    fade_in: float = 0.0
+    fade_out: float = 0.0
+    order_num: int = 0
+
+    model_config = {"from_attributes": True}
+
+
 class ExposureAudioLinkIn(BaseModel):
     audio_track_id: UUID
     volume: float = 0.5
@@ -32,6 +47,11 @@ class ExposureAudioLinkIn(BaseModel):
     fade_in: float = 2.0
     fade_out: float = 2.0
     order_num: int = 0
+    # Заготовка трека, если выбрана: громкость и круг тогда берутся из неё.
+    preset_id: Optional[UUID] = None
+    preset_name: Optional[str] = None
+    start_sec: float = 0.0
+    end_sec: Optional[float] = None
 
 
 class ExposureAudioLinkOut(BaseModel):
@@ -41,6 +61,8 @@ class ExposureAudioLinkOut(BaseModel):
     fade_in: float
     fade_out: float
     order_num: int
+    preset_id: Optional[UUID] = None
+    preset: Optional[AudioPresetOut] = None
     audio_track: AudioTrackOut
 
     model_config = {"from_attributes": True}

@@ -5,6 +5,7 @@ import React, { useEffect, useRef } from 'react';
 import { Music2, Volume2, VolumeX } from 'lucide-react';
 import { create } from 'zustand';
 import { usePlayerSessionWebSocket } from '@/app/services/hooks/usePlayerSessionWebSocket';
+import { cutOf, watchCut, withinCut } from '@/app/components/audio/cutPlayback';
 
 // ── локальный стор ────────────────────────────────────────────────────────────
 type AudioPlayerStore = {
@@ -42,37 +43,43 @@ export function AudioPlayerPanel({ sessionId, compact = false }: Props) {
 
   const currentEntry = (audio_queue ?? []).find((e) => e.id === currentId) ?? null;
 
-  // итоговая громкость
-  const effectiveVolume = muted ? 0 : Math.min(1, masterVolume * localVolume);
+  // итоговая громкость: плеер мастера, заготовка трека, своя
+  const effectiveVolume = muted ? 0 : Math.min(1, masterVolume * (currentEntry?.volume ?? 1) * localVolume);
+  const cut = currentEntry ? cutOf(currentEntry) : cutOf({ loop: false });
+  const unwatchRef = useRef<(() => void) | null>(null);
+
+  // Место, где должен играть трек сейчас: по часам сервера и внутри куска заготовки.
+  const shouldBeAt = () => {
+    const elapsed = positionAt && audible ? (Date.now() - new Date(positionAt).getTime()) / 1000 : 0;
+    return withinCut(Math.max(0, positionSec + elapsed), cut, currentEntry?.track_duration ?? null);
+  };
 
   // ── инициализация ──────────────────────────────────────────────────────────
   useEffect(() => {
     audioRef.current = new Audio();
-    return () => { audioRef.current?.pause(); audioRef.current = null; };
+    return () => {
+      unwatchRef.current?.();
+      audioRef.current?.pause();
+      audioRef.current = null;
+    };
   }, []);
 
   // ── смена трека ────────────────────────────────────────────────────────────
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
+    unwatchRef.current?.();
+    unwatchRef.current = null;
     if (currentEntry) {
-      el.src    = currentEntry.track_url;
-      el.loop   = currentEntry.loop;
+      if (el.src !== currentEntry.track_url) el.src = currentEntry.track_url;
       el.volume = effectiveVolume;
-
-      // восстанавливаем позицию
-      if (positionAt && audible) {
-        const elapsed = (Date.now() - new Date(positionAt).getTime()) / 1000;
-        el.currentTime = Math.max(0, positionSec + elapsed);
-      } else {
-        el.currentTime = positionSec;
-      }
-
+      el.currentTime = shouldBeAt();
+      unwatchRef.current = watchCut(el, cut);
       if (audible) el.play().catch(() => {});
       else el.pause();
     } else {
       el.pause();
-      el.src = '';
+      el.removeAttribute('src');
     }
   }, [currentId, audible]); // eslint-disable-line
 
@@ -81,15 +88,19 @@ export function AudioPlayerPanel({ sessionId, compact = false }: Props) {
     const el = audioRef.current;
     if (!el || !currentEntry) return;
     if (audible) {
-      if (positionAt) {
-        const elapsed = (Date.now() - new Date(positionAt).getTime()) / 1000;
-        el.currentTime = Math.max(0, positionSec + elapsed);
-      }
+      if (positionAt) el.currentTime = shouldBeAt();
       el.play().catch(() => {});
     } else {
       el.pause();
     }
   }, [audible]); // eslint-disable-line
+
+  // ── мастер перемотал: догоняем, если ушли далеко ───────────────────────────
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el || !currentEntry || !audible) return;
+    if (Math.abs(el.currentTime - shouldBeAt()) > 2) el.currentTime = shouldBeAt();
+  }, [positionSec, positionAt]); // eslint-disable-line
 
   // ── громкость ──────────────────────────────────────────────────────────────
   useEffect(() => {

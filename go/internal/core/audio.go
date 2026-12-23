@@ -58,6 +58,7 @@ func (s *Server) audioRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /audio/exposure/{exposure_id}", s.addExposureAudio)
 	mux.HandleFunc("PATCH /audio/exposure/{exposure_id}/{track_id}", s.updateExposureAudio)
 	mux.HandleFunc("DELETE /audio/exposure/{exposure_id}/{track_id}", s.removeExposureAudio)
+	s.presetRoutes(mux)
 }
 
 // atLeastZero — Query(ge=0) у FastAPI.
@@ -105,7 +106,11 @@ func (s *Server) listTracks(w http.ResponseWriter, r *http.Request) {
 		finishTrack(&t, tags)
 		return t, err
 	})
-	s.answer(w, r, orEmpty(out), err)
+	out = orEmpty(out)
+	if err == nil {
+		err = withPresets(r.Context(), s.DB, out)
+	}
+	s.answer(w, r, out, err)
 }
 
 func (s *Server) getTrack(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +124,11 @@ func (s *Server) getTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := s.track(r.Context(), id)
+	if err == nil {
+		list := []audioTrackOut{t}
+		err = withPresets(r.Context(), s.DB, list)
+		t = list[0]
+	}
 	s.answer(w, r, t, err)
 }
 
@@ -288,7 +298,7 @@ func (s *Server) deleteTrack(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) exposureLinks(ctx context.Context, exposure uuid.UUID, track *uuid.UUID) ([]audioLinkOut, error) {
-	sql := `SELECT a.audio_track_id, a.volume, a.loop, a.fade_in, a.fade_out, a.order_num, ` + audioCols + `
+	sql := `SELECT a.audio_track_id, a.volume, a.loop, a.fade_in, a.fade_out, a.order_num, a.preset_id, ` + audioCols + `
 		FROM scene_exposure_audio a JOIN audio_track t ON t.id = a.audio_track_id WHERE a.scene_exposure_id = $1`
 	args := []any{exposure}
 	if track != nil {
@@ -303,13 +313,20 @@ func (s *Server) exposureLinks(ctx context.Context, exposure uuid.UUID, track *u
 		var l audioLinkOut
 		var tags *string
 		var vol, in, outF float64
-		dest := []any{&l.AudioTrackID, &vol, &l.Loop, &in, &outF, &l.OrderNum}
+		dest := []any{&l.AudioTrackID, &vol, &l.Loop, &in, &outF, &l.OrderNum, &l.PresetID}
 		err := r.Scan(scanTrack(dest, &l.AudioTrack, &tags)...)
 		l.Volume, l.FadeIn, l.FadeOut = pyFloat(vol), pyFloat(in), pyFloat(outF)
 		finishTrack(&l.AudioTrack, tags)
 		return l, err
 	})
-	return orEmpty(out), err
+	if err != nil {
+		return nil, err
+	}
+	by := map[uuid.UUID][]audioLinkOut{exposure: orEmpty(out)}
+	if err := linkPresets(ctx, s.DB, by); err != nil {
+		return nil, err
+	}
+	return by[exposure], nil
 }
 
 func (s *Server) exposureAudio(w http.ResponseWriter, r *http.Request) {
@@ -331,6 +348,7 @@ type exposureAudioIn struct {
 	volume, fadeIn, fadeOut float64
 	loop                    bool
 	order                   int
+	preset                  *uuid.UUID
 }
 
 func readExposureAudio(r *http.Request) (exposureAudioIn, error) {
@@ -348,6 +366,7 @@ func readExposureAudio(r *http.Request) (exposureAudioIn, error) {
 	in.fadeIn = b.Float("fade_in", 2.0)
 	in.fadeOut = b.Float("fade_out", 2.0)
 	in.order = b.Int("order_num", 0)
+	in.preset = b.UUID("preset_id")
 	return in, b.Err()
 }
 
@@ -371,11 +390,16 @@ func (s *Server) addExposureAudio(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
+	if err := presetOfTrack(ctx, s.DB, in.preset, in.track); err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
 	_, err = s.DB.Exec(ctx, `INSERT INTO scene_exposure_audio (scene_exposure_id, audio_track_id, volume, loop, fade_in,
-			fade_out, order_num) VALUES ($1, $2, $3, $4, $5, $6, $7)
+			fade_out, order_num, preset_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (scene_exposure_id, audio_track_id) DO UPDATE SET volume = EXCLUDED.volume, loop = EXCLUDED.loop,
-			fade_in = EXCLUDED.fade_in, fade_out = EXCLUDED.fade_out, order_num = EXCLUDED.order_num`,
-		exposure, in.track, in.volume, in.loop, in.fadeIn, in.fadeOut, in.order)
+			fade_in = EXCLUDED.fade_in, fade_out = EXCLUDED.fade_out, order_num = EXCLUDED.order_num,
+			preset_id = EXCLUDED.preset_id`,
+		exposure, in.track, in.volume, in.loop, in.fadeIn, in.fadeOut, in.order, in.preset)
 	if err != nil {
 		s.answer(w, r, nil, err)
 		return
@@ -414,9 +438,13 @@ func (s *Server) updateExposureAudio(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if err := presetOfTrack(ctx, s.DB, in.preset, track); err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
 	tag, err := s.DB.Exec(ctx, `UPDATE scene_exposure_audio SET volume = $3, loop = $4, fade_in = $5, fade_out = $6,
-		order_num = $7 WHERE scene_exposure_id = $1 AND audio_track_id = $2`,
-		exposure, track, in.volume, in.loop, in.fadeIn, in.fadeOut, in.order)
+		order_num = $7, preset_id = $8 WHERE scene_exposure_id = $1 AND audio_track_id = $2`,
+		exposure, track, in.volume, in.loop, in.fadeIn, in.fadeOut, in.order, in.preset)
 	if err == nil && tag.RowsAffected() == 0 {
 		err = linkNotFound
 	}

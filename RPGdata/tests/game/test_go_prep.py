@@ -1584,7 +1584,8 @@ async def test_audio_answers_like_python(server):
         if isinstance(body, (list, tuple)):
             return type(body)(track(b) for b in body)
         if isinstance(body, dict):
-            out = {k: track(v) for k, v in body.items() if k not in ("id", "audio_track_id")}
+            # Заготовки трека (presets) есть только у Go: музыку переделали, их проверяет test_music.py.
+            out = {k: track(v) for k, v in body.items() if k not in ("id", "audio_track_id", "presets")}
             if isinstance(out.get("url"), str):
                 out["url"] = re.sub(r"/audio/[0-9a-f-]{36}_\d+", "/audio/ID_TS", out["url"])
             return out
@@ -1617,7 +1618,12 @@ async def test_audio_answers_like_python(server):
                            "минус": "/audio?limit=-1", "кривой": "/audio?offset=x", "трек": f"/audio/{song[0]}",
                            "нет трека": f"/audio/{uuid.uuid4()}", "кривой id": "/audio/xyz"}.items():
             go, py = await guest.both("GET", path)
-            same(go, py, what)
+            a, b = shape(go), shape(py)
+            if go.status_code == 200:
+                # Заготовки трека (presets) есть только у Go, их проверяет test_music.py.
+                tracks = a[1] if isinstance(a[1], list) else [a[1]]
+                assert all(t.pop("presets") == [] for t in tracks), what
+            assert a == b, f"{what}:\n{differ(a, b)}"
         assert len((await gm.get(f"/audio?search={mark}"))) == 4
 
         # Музыка заготовки сцены: по заготовке на сторону.

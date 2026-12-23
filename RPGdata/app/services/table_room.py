@@ -147,8 +147,11 @@ async def audio_snapshot(session_id: UUID) -> dict | None:
         return None
     return {
         "path": relative,
-        "volume": player.volume if player.volume is not None else entry.volume,
+        # Громкость плеера мастера на громкость заготовки трека.
+        "volume": (player.volume if player.volume is not None else 1.0) * (entry.volume if entry.volume is not None else 1.0),
         "loop": bool(entry.loop),
+        "start_sec": float(entry.start_sec or 0),
+        "end_sec": float(entry.end_sec) if entry.end_sec is not None else None,
         "playing": bool(player.playing),
         "position_sec": float(player.position_sec or 0),
         "position_at": player.position_at.isoformat() if player.position_at is not None else "",

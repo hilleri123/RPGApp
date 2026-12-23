@@ -34,6 +34,23 @@ class AudioTrack(Base):
     )
 
 
+class AudioPreset(Base):
+    """Заготовка трека: кусок от start_sec до end_sec, по кругу или один раз. Ведёт её ядро на Go."""
+    __tablename__ = "audio_preset"
+
+    id             = Column(Uuid, primary_key=True, default=uuid.uuid4)
+    audio_track_id = Column(Uuid, ForeignKey("audio_track.id", ondelete="CASCADE"), nullable=False, index=True)
+    name           = Column(String, nullable=False)
+    start_sec      = Column(Float, nullable=False, default=0.0)
+    end_sec        = Column(Float, nullable=True)
+    loop           = Column(Boolean, nullable=False, default=True)
+    volume         = Column(Float, nullable=False, default=1.0)
+    fade_in        = Column(Float, nullable=False, default=0.0)
+    fade_out       = Column(Float, nullable=False, default=0.0)
+    order_num      = Column(Integer, nullable=False, default=0)
+    created_at     = Column(DateTime, server_default=func.now(), nullable=False)
+
+
 class SceneExposureAudio(Base):
     """
     Связь экспозиции с треком, с настройками воспроизведения.
@@ -53,6 +70,8 @@ class SceneExposureAudio(Base):
     fade_in   = Column(Float,   nullable=False, default=2.0)   # секунды
     fade_out  = Column(Float,   nullable=False, default=2.0)
     order_num = Column(Integer, nullable=False, default=0)
+    preset_id = Column(Uuid, ForeignKey("audio_preset.id", ondelete="SET NULL"), nullable=True)
 
+    preset         = relationship("AudioPreset", lazy="joined")
     scene_exposure = relationship("SceneExposure", back_populates="audio_tracks")
     audio_track    = relationship("AudioTrack",    back_populates="exposure_links")

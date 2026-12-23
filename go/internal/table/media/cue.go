@@ -27,7 +27,8 @@ func Follow(open *OpenCue, audio *api.Audio, now time.Time) (*ClosedCue, *OpenCu
 	if audio == nil || !audio.Playing || audio.Path == "" {
 		return closeCue(open, now), nil
 	}
-	pos := cursorSec(audio, now)
+	// Кусок заготовки по кругу: каждый круг — свой отрезок с местом в файле.
+	pos := audio.Within(cursorSec(audio, now))
 	if open == nil || open.Path == "" {
 		return nil, &OpenCue{Path: audio.Path, Wall: now, Start: pos, Last: pos}
 	}

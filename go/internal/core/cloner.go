@@ -260,9 +260,10 @@ func cloneScenario(ctx context.Context, tx pgx.Tx, src uuid.UUID, name string, o
 		`INSERT INTO scene_exposure_template_item (id, scene_exposure_id, template_item_id, qty)
 			SELECT gen_random_uuid(), m.new, l.template_item_id, coalesce(l.qty, 1) FROM scene_exposure_template_item l
 			JOIN clone_map m ON m.old = l.scene_exposure_id AND m.kind = 'exposure'`,
-		`INSERT INTO scene_exposure_audio (scene_exposure_id, audio_track_id, volume, "loop", fade_in, fade_out, order_num)
+		`INSERT INTO scene_exposure_audio (scene_exposure_id, audio_track_id, volume, "loop", fade_in, fade_out, order_num,
+				preset_id)
 			SELECT m.new, l.audio_track_id, coalesce(l.volume, 0.5), coalesce(l."loop", true), coalesce(l.fade_in, 2.0),
-				coalesce(l.fade_out, 2.0), coalesce(l.order_num, 0) FROM scene_exposure_audio l
+				coalesce(l.fade_out, 2.0), coalesce(l.order_num, 0), l.preset_id FROM scene_exposure_audio l
 			JOIN clone_map m ON m.old = l.scene_exposure_id AND m.kind = 'exposure'`,
 
 		// Наборы заготовок и имён — те же, ссылками.

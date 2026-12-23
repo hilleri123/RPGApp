@@ -789,12 +789,13 @@ export function useSessionWebSocket(sessionId: string) {
     sendAction(action);
   }, [sendAction]);
 
-  const enqueueAudioTrack = useCallback((audioTrackId: string, play = true) => {
+  const enqueueAudioTrack = useCallback((audioTrackId: string, play = true, presetId?: string | null) => {
     const action: AudioCommandEnqueueTrack = {
       user_role: MASTER_ROLE,
       msg_type: 'audio_command_enqueue_track',
       audio_track_id: audioTrackId,
       play,
+      ...(presetId ? { preset_id: presetId } : {}),
     };
     sendAction(action);
   }, [sendAction]);

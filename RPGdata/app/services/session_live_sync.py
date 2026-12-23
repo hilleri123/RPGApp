@@ -151,9 +151,13 @@ async def notify_session_action(session_id: str, fields: list[str]) -> None:
     seen = sm._filter_fields_for_observer(fields)
     if not seen:
         return
+    inner = await sm.get_inner()
     for observer in await sm.get_observer_recipients():
         code = getattr(observer, "code", None)
         if not code:
+            continue
+        # Мастер удалил код, а сокет наблюдателя ещё открыт: ему больше нечего показывать.
+        if sm._find_observer_by_code(inner, str(code)) is None:
             continue
         msg = await sm.build_observer_update(str(code), seen)
         await observer_channels.broadcast_json(ChannelKey(code=str(code)), msg.model_dump(mode="json"))

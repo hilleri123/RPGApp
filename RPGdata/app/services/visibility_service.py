@@ -149,6 +149,9 @@ def wanted_ids(
         if shared or user_id in participants or participants & character_ids or not raw_ids:
             add("action", _id_of(action))
     for line in logs:
+        kind = line.get("log_type") if isinstance(line, dict) else getattr(line, "log_type", None)
+        if kind == "audio":
+            continue  # что играло, видит мастер: игроку название трека бывает скрыто
         add("log", _id_of(line))
     return wanted
 

@@ -20,6 +20,8 @@ export function LogFeed({ sessionId, fillAvailable = false }: Props) {
     locations,
   } = useCommonSessionWebSocket(sessionId);
 
+  // Строки про музыку лежат в журнале, чтобы восстановить ход музыки, но в ленте не нужны.
+  const shown = logs.filter((msg) => msg.log_type !== "audio");
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevLen = useRef(logs.length);
 
@@ -52,7 +54,7 @@ export function LogFeed({ sessionId, fillAvailable = false }: Props) {
       style={fillAvailable ? undefined : { minHeight: 120 }}
       tabIndex={0}
     >
-      {logs.slice().reverse().map((msg) => (
+      {shown.slice().reverse().map((msg) => (
         <BaseFeedRow
           key={msg.id + (msg.log_type ?? "")}
           id={msg.id + (msg.log_type ?? "")}
@@ -68,7 +70,7 @@ export function LogFeed({ sessionId, fillAvailable = false }: Props) {
           />
         </BaseFeedRow>
       ))}
-      {logs.length === 0 && (
+      {shown.length === 0 && (
         <div className="text-xs text-gray-500 italic px-2 py-1">
           Логов пока нет
         </div>

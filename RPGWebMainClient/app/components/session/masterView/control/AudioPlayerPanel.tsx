@@ -6,6 +6,7 @@ import { Play, Pause, Square, SkipForward, Music2, Volume2, VolumeX, Clock, Tras
 import { create } from 'zustand';
 import type { AudioQueueEntry } from '@/app/services/types/audio';
 import { useSessionWebSocket } from '@/app/services/hooks/useSessionWebSocket';
+import { cutOf, fmtTime, watchCut, withinCut, type Cut } from '@/app/components/audio/cutPlayback';
 
 // ── локальный стор ────────────────────────────────────────────────────────────
 type AudioPlayerStore = {
@@ -25,16 +26,23 @@ export const useAudioPlayerStore = create<AudioPlayerStore>((set) => ({
 function ProgressBar({
   audioRef,
   duration,
+  cut,
   isMaster,
   onSeek,
   clock,
 }: {
   audioRef: React.RefObject<HTMLAudioElement | null>;
   duration: number | null;
+  cut: Cut;
   isMaster: boolean;
   onSeek?: (sec: number) => void;
   clock?: { positionSec: number; positionAt: string | null; playing: boolean } | null;
 }) {
+  // Полоса — кусок заготовки: от его начала до конца (или до конца трека).
+  const from = cut.start;
+  const to = cut.end ?? duration;
+  const cutRef = useRef(cut);
+  cutRef.current = cut;
   const [currentTime, setCurrentTime] = useState(0);
   const rafRef = useRef<number | null>(null);
 
@@ -46,12 +54,12 @@ function ProgressBar({
     if (current) {
       const started = current.positionAt ? new Date(current.positionAt).getTime() : NaN;
       const elapsed = current.playing && !Number.isNaN(started) ? (Date.now() - started) / 1000 : 0;
-      setCurrentTime(Math.max(0, current.positionSec + elapsed));
+      setCurrentTime(withinCut(Math.max(0, current.positionSec + elapsed), cutRef.current, duration));
     } else if (audioRef.current) {
       setCurrentTime(audioRef.current.currentTime);
     }
     rafRef.current = requestAnimationFrame(tick);
-  }, [audioRef]);
+  }, [audioRef, duration]);
 
   useEffect(() => {
     rafRef.current = requestAnimationFrame(tick);
@@ -61,13 +69,14 @@ function ProgressBar({
   const fmt = (s: number) =>
     `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-  const pct = duration ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const span = to != null && to > from ? to - from : null;
+  const pct = span ? Math.max(0, Math.min(100, ((currentTime - from) / span) * 100)) : 0;
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!isMaster || !duration) return;
+    if (!isMaster || !span) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = (e.clientX - rect.left) / rect.width;
-    const sec = Math.max(0, Math.min(duration, ratio * duration));
+    const sec = from + Math.max(0, Math.min(span, ratio * span));
     if (audioRef.current) audioRef.current.currentTime = sec;
     onSeek?.(sec);
   };
@@ -96,8 +105,8 @@ function ProgressBar({
       </div>
 
       <div className="flex justify-between text-xs text-gray-500 tabular-nums">
-        <span>{fmt(currentTime)}</span>
-        {duration != null && <span>{fmt(duration)}</span>}
+        <span>{fmt(Math.max(0, currentTime - from))}</span>
+        {span != null && <span>{fmt(span)}</span>}
       </div>
     </div>
   );
@@ -129,41 +138,49 @@ export function AudioPlayerPanel({ sessionId }: Props) {
   const inJitsi        = audio_player?.via === 'jitsi';
   const audible        = playing && !inJitsi;
 
-  const effectiveVolume = muted ? 0 : Math.min(1, masterVolume * localVolume);
-
-  const currentEntry = (audio_queue ?? []).find((e) => e.id === currentEntryId) ?? null;
-  const unplayed     = (audio_queue ?? []).filter((e) => !e.played);
-  const nextEntry    = unplayed.find((e) => e.id !== currentEntryId);
+  const queue        = audio_queue ?? [];
+  const currentEntry = queue.find((e) => e.id === currentEntryId) ?? null;
+  // Громкость плеера мастера на громкость заготовки трека и свою, локальную.
+  const effectiveVolume = muted ? 0 : Math.min(1, masterVolume * (currentEntry?.volume ?? 1) * localVolume);
+  const currentIndex = currentEntry ? queue.indexOf(currentEntry) : -1;
+  const nextEntry    = currentIndex >= 0 ? queue[currentIndex + 1] : undefined;
+  const cut          = currentEntry ? cutOf(currentEntry) : cutOf({ loop: false });
+  const duration     = currentEntry?.track_duration ?? null;
+  const unwatchRef   = useRef<(() => void) | null>(null);
 
   // ── инициализация ──────────────────────────────────────────────────────────
   useEffect(() => {
     audioRef.current = new Audio();
     return () => {
+      unwatchRef.current?.();
       audioRef.current?.pause();
       audioRef.current = null;
       if (syncRef.current) clearInterval(syncRef.current);
     };
   }, []);
 
+  // Место, где должен играть трек сейчас: по часам сервера и внутри куска заготовки.
+  const shouldBeAt = () => {
+    const elapsed = positionAt && audible ? (Date.now() - new Date(positionAt).getTime()) / 1000 : 0;
+    return withinCut(Math.max(0, positionSec + elapsed), cut, duration);
+  };
+
   // ── смена трека ────────────────────────────────────────────────────────────
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
+    unwatchRef.current?.();
+    unwatchRef.current = null;
     if (currentEntry) {
-      el.src    = currentEntry.track_url;
-      el.loop   = currentEntry.loop;
+      if (el.src !== currentEntry.track_url) el.src = currentEntry.track_url;
       el.volume = effectiveVolume;
-      if (positionAt && audible) {
-        const elapsed = (Date.now() - new Date(positionAt).getTime()) / 1000;
-        el.currentTime = Math.max(0, positionSec + elapsed);
-      } else {
-        el.currentTime = positionSec;
-      }
+      el.currentTime = shouldBeAt();
+      unwatchRef.current = watchCut(el, cut);
       if (audible) el.play().catch(() => {});
       else el.pause();
     } else {
       el.pause();
-      el.src = '';
+      el.removeAttribute('src');
     }
   }, [currentEntryId, audible]); // eslint-disable-line
 
@@ -172,15 +189,19 @@ export function AudioPlayerPanel({ sessionId }: Props) {
     const el = audioRef.current;
     if (!el || !currentEntry) return;
     if (audible) {
-      if (positionAt) {
-        const elapsed = (Date.now() - new Date(positionAt).getTime()) / 1000;
-        el.currentTime = Math.max(0, positionSec + elapsed);
-      }
+      if (positionAt) el.currentTime = shouldBeAt();
       el.play().catch(() => {});
     } else {
       el.pause();
     }
   }, [audible]); // eslint-disable-line
+
+  // ── перемотка мастером или с другого окна: догоняем, если ушли далеко ───────
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el || !currentEntry || !audible) return;
+    if (Math.abs(el.currentTime - shouldBeAt()) > 2) el.currentTime = shouldBeAt();
+  }, [positionSec, positionAt]); // eslint-disable-line
 
   // ── громкость ──────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -214,6 +235,9 @@ export function AudioPlayerPanel({ sessionId }: Props) {
               {currentEntry?.track_name ?? (
                 <span className="font-normal text-gray-500">Не выбран</span>
               )}
+              {currentEntry?.preset_name && (
+                <span className="ml-1.5 font-normal text-xs text-gray-400">· {currentEntry.preset_name}</span>
+              )}
             </span>
             {playing && !inJitsi && <span className="shrink-0 text-xs text-indigo-400 animate-pulse">▶</span>}
             {playing && inJitsi && <span className="shrink-0 text-xs text-gray-500">в Jitsi</span>}
@@ -233,7 +257,7 @@ export function AudioPlayerPanel({ sessionId }: Props) {
           <div className="flex items-center gap-0.5 shrink-0">
             <button
               onClick={() => audioCommand(playing ? 'pause' : 'play')}
-              disabled={!currentEntryId && unplayed.length === 0}
+              disabled={!currentEntryId && queue.length === 0}
               className="rounded p-1.5 text-gray-300 hover:bg-indigo-500/20 hover:text-indigo-300
                          disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
               aria-label={playing ? 'Пауза' : 'Играть'}
@@ -266,7 +290,8 @@ export function AudioPlayerPanel({ sessionId }: Props) {
       {currentEntry && (
         <ProgressBar
           audioRef={audioRef}
-          duration={currentEntry.track_duration ?? null}
+          duration={duration}
+          cut={cut}
           isMaster={isMaster}
           onSeek={isMaster ? syncPosition : undefined}
           clock={inJitsi ? { positionSec, positionAt, playing } : null}
@@ -359,8 +384,6 @@ function QueueRow({ entry, isActive, isPlaying, onPlay }: {
         'w-full flex items-start gap-2 rounded px-2 py-1.5 text-left transition-colors',
         isActive
           ? 'bg-indigo-500/20 ring-1 ring-indigo-500/40'
-          : entry.played
-          ? 'opacity-40 hover:opacity-70 hover:bg-gray-800/40'
           : 'hover:bg-gray-800/60',
       ].join(' ')}
     >
@@ -368,6 +391,7 @@ function QueueRow({ entry, isActive, isPlaying, onPlay }: {
       <div className="min-w-0 flex-1">
         <div className={['truncate', isActive ? 'text-indigo-300' : 'text-gray-200'].join(' ')}>
           {entry.track_name}
+          {entry.preset_name && <span className="ml-1.5 text-xs text-gray-400">· {entry.preset_name}</span>}
           {isPlaying && <span className="ml-1.5 text-xs text-indigo-400 animate-pulse">▶</span>}
         </div>
         <div className="flex items-center gap-1 mt-0.5 text-xs text-gray-500">
@@ -379,7 +403,11 @@ function QueueRow({ entry, isActive, isPlaying, onPlay }: {
           </span>
         </div>
       </div>
-      {entry.track_duration != null && (
+      {entry.preset_id ? (
+        <span className="mt-0.5 shrink-0 text-xs text-gray-500 tabular-nums">
+          {fmtTime(entry.start_sec ?? 0)}–{entry.end_sec != null ? fmtTime(entry.end_sec) : 'конец'}
+        </span>
+      ) : entry.track_duration != null && (
         <span className="mt-0.5 shrink-0 text-xs text-gray-500">
           {Math.floor(entry.track_duration / 60)}:
           {String(Math.floor(entry.track_duration % 60)).padStart(2, '0')}

@@ -25,6 +25,24 @@ def _as_uuid_set(value) -> set[SAUUID]:
 
 
 # ── конвертеры ORM -> dict ──────────────────────────────────────────────────
+def _audio_link(a: dict) -> dict:
+    """Связь экспозиции с треком. С заготовкой играет её кусок с её громкостью и кругом."""
+    preset = a.get("preset")
+    src = preset or a
+    return {
+        "audio_track_id": str(a["audio_track_id"]),
+        "volume": src.get("volume", 0.5),
+        "loop": src.get("loop", True),
+        "fade_in": src.get("fade_in", 2.0),
+        "fade_out": src.get("fade_out", 2.0),
+        "order_num": a.get("order_num", 0),
+        "preset_id": str(preset["id"]) if preset else None,
+        "preset_name": preset.get("name") if preset else None,
+        "start_sec": (preset.get("start_sec") or 0.0) if preset else 0.0,
+        "end_sec": preset.get("end_sec") if preset else None,
+    }
+
+
 def _convert_exposure(orm_exposure: models.SceneExposure) -> tuple[dict, list]:
     data = {
         "id": orm_exposure.id,
@@ -68,17 +86,7 @@ def _convert_exposure(orm_exposure: models.SceneExposure) -> tuple[dict, list]:
     data["template_item_ids"] = extract_ids(data.pop("template_items", []))
 
     raw_audios = data.pop("audio_tracks", []) or []
-    data["audio_links"] = [
-        {
-            "audio_track_id": str(a["audio_track_id"]),
-            "volume": a.get("volume", 0.5),
-            "loop": a.get("loop", True),
-            "fade_in": a.get("fade_in", 2.0),
-            "fade_out": a.get("fade_out", 2.0),
-            "order_num": a.get("order_num", 0),
-        }
-        for a in raw_audios
-    ]
+    data["audio_links"] = [_audio_link(a) for a in raw_audios]
 
     return data, raw_audios
 

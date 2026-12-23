@@ -382,12 +382,28 @@ func innerCharacterOf(c characterOut) innerCharacter {
 }
 
 type innerAudioLink struct {
-	AudioTrackID uuid.UUID `json:"audio_track_id"`
-	Volume       pyFloat   `json:"volume"`
-	Loop         bool      `json:"loop"`
-	FadeIn       pyFloat   `json:"fade_in"`
-	FadeOut      pyFloat   `json:"fade_out"`
-	OrderNum     int       `json:"order_num"`
+	AudioTrackID uuid.UUID  `json:"audio_track_id"`
+	Volume       pyFloat    `json:"volume"`
+	Loop         bool       `json:"loop"`
+	FadeIn       pyFloat    `json:"fade_in"`
+	FadeOut      pyFloat    `json:"fade_out"`
+	OrderNum     int        `json:"order_num"`
+	PresetID     *uuid.UUID `json:"preset_id"`
+	PresetName   *string    `json:"preset_name"`
+	StartSec     pyFloat    `json:"start_sec"`
+	EndSec       *pyFloat   `json:"end_sec"`
+}
+
+// audioLinkInner — как _audio_link в Python: с заготовкой играет её кусок с её громкостью и кругом.
+func audioLinkInner(a audioLinkOut) innerAudioLink {
+	l := innerAudioLink{AudioTrackID: a.AudioTrackID, Volume: a.Volume, Loop: a.Loop, FadeIn: a.FadeIn,
+		FadeOut: a.FadeOut, OrderNum: a.OrderNum}
+	if p := a.Preset; p != nil {
+		id, name := p.ID, p.Name
+		l.Volume, l.Loop, l.FadeIn, l.FadeOut = p.Volume, p.Loop, p.FadeIn, p.FadeOut
+		l.PresetID, l.PresetName, l.StartSec, l.EndSec = &id, &name, p.StartSec, p.EndSec
+	}
+	return l
 }
 
 // innerExposure — InnerSceneExposure: связи списками id, шаблоны повторены по количеству.
@@ -433,8 +449,7 @@ func innerExposures(list []exposureOut) []innerExposure {
 			}
 		}
 		for _, a := range e.AudioTracks {
-			x.AudioLinks = append(x.AudioLinks, innerAudioLink{AudioTrackID: a.AudioTrackID, Volume: a.Volume, Loop: a.Loop,
-				FadeIn: a.FadeIn, FadeOut: a.FadeOut, OrderNum: a.OrderNum})
+			x.AudioLinks = append(x.AudioLinks, audioLinkInner(a))
 		}
 		out = append(out, x)
 	}

@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +29,42 @@ type Audio struct {
 	Playing    bool    `json:"playing"`
 	Position   float64 `json:"position_sec"`
 	PositionAt string  `json:"position_at"`
+	// Заготовка трека: играет кусок файла от StartSec до EndSec (nil — до конца).
+	StartSec float64  `json:"start_sec"`
+	EndSec   *float64 `json:"end_sec"`
+}
+
+// Cut — играет ли кусок файла, а не файл целиком.
+func (a *Audio) Cut() bool { return a.StartSec > 0 || a.EndSec != nil }
+
+// Source — что именно звучит: файл и кусок в нём.
+func (a *Audio) Source() string {
+	if !a.Cut() {
+		return a.Path
+	}
+	end := ""
+	if a.EndSec != nil {
+		end = strconv.FormatFloat(*a.EndSec, 'f', 3, 64)
+	}
+	return a.Path + "#" + strconv.FormatFloat(a.StartSec, 'f', 3, 64) + "-" + end
+}
+
+// Within переводит место в файле в место внутри куска: по кругу — снова с начала куска,
+// один раз — не дальше его конца.
+func (a *Audio) Within(pos float64) float64 {
+	if !a.Cut() {
+		return pos
+	}
+	if pos < a.StartSec {
+		return a.StartSec
+	}
+	if a.EndSec == nil || *a.EndSec <= a.StartSec || pos < *a.EndSec {
+		return pos
+	}
+	if !a.Loop {
+		return *a.EndSec
+	}
+	return a.StartSec + math.Mod(pos-a.StartSec, *a.EndSec-a.StartSec)
 }
 
 // State — что ядро знает о комнате.
