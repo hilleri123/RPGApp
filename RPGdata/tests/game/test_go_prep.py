@@ -3726,6 +3726,10 @@ async def copy_dump(conn: asyncpg.Connection, sid: str, source: str) -> dict[str
         for r in rows:
             if r.get("source_entity_id") and r.get("id"):
                 names[r["id"]] = f"copy:{r['source_entity_id']}"
+    for t in ("npc", "game_item"):
+        for r in out[t]:
+            if not r.get("source_entity_id"):
+                names[r["id"]] = f"new:{t}:{r['name']}"
     for r in out["scenario_tag"]:
         names[r["id"]] = f"tag:{r['key']}"
     for r in out["front"]:
@@ -3927,3 +3931,285 @@ async def test_clone_answers_like_python(server):
             await t.close()
         for p in (gm, other, player):
             await p.close()
+
+
+async def ready_lobby(table: world.Table, *, launched: str | None = None, tags: list[str] | None = None,
+                      name: str = "Вечер") -> tuple[str, list]:
+    """Лобби, готовое к старту: сценарий выбран, оба игрока с персонажами и готовы."""
+    from stand import eventually
+    lobby = (await table.gm.post("/lobby", {"name": name, "max_players": 4}))["id"]
+    gm = await table.gm.lobby(lobby, "master")
+    await gm.send("set_lobby_open", is_open=True)
+    await eventually(lambda: gm.state.get("is_open"), what="лобби открыто")
+    if launched:
+        await gm.send("select_launched_scenario", launched_scenario_id=launched)
+    else:
+        await gm.send("select_scenario", scenario_id=table.prep.id)
+    await eventually(lambda: gm.state.get("scenario"), what="сценарий выбран")
+    if tags is not None:
+        await gm.send("select_tags", tags=tags)
+        await eventually(lambda: gm.state["session_tags"] == tags, what="теги игры")
+    sockets = [gm]
+    for person, hero in ((table.p1, "Бран"), (table.p2, "Искра")):
+        seat = await person.lobby(lobby, "user")
+        sockets.append(seat)
+        await seat.send("user_become_player", player={"name": person.name})
+
+        def me(p=person) -> dict | None:
+            return next((x for x in gm.state.get("players") or [] if x["user"]["id"] == p.id), None)
+
+        await eventually(me, what="стал игроком")
+        seat.role = "player"
+        if not me().get("character_id"):
+            await seat.send("select_character", character_id=table.prep.heroes[hero])
+            await eventually(lambda: me().get("character_id"), what="персонаж выбран")
+        await seat.send("player_ready", is_ready=True)
+        await eventually(lambda: me().get("is_ready"), what="готов")
+    return lobby, sockets
+
+
+async def game_state(conn: asyncpg.Connection, session: str, extra: dict[str, str] | None = None) -> dict:
+    """Игра, её игроки и состояние стола в Redis: новые id заменены на то, из чего они сделаны."""
+    import redis.asyncio as aioredis
+    s = uuid.UUID(session)
+    gs = dict(await conn.fetchrow("""SELECT g.name, g.master_id::text, g.is_active, g.status::text, g.campaign_id::text,
+            g.campaign_step_index, g.prior_session_id::text, g.default_tags::text, g.telegram_chat_id, g.telegram_thread_id,
+            g.launched_scenario_id::text AS launched, g.scenario_id::text AS scenario, p.name AS party, p.filter_tags::text AS party_tags,
+            p.id::text AS party_id
+        FROM game_session g LEFT JOIN scenario_party p ON p.id = g.party_id WHERE g.id = $1""", s))
+    launched = gs["launched"]
+    names = {session: "SESSION", launched: "LAUNCHED", gs.pop("party_id"): "PARTY"}
+    names.update(extra or {})
+    for r in await conn.fetch("""SELECT pc.id::text, pc.source_entity_id::text FROM player_character pc
+            JOIN character_scenario cs ON cs.character_id = pc.id WHERE cs.scenario_id = $1""", uuid.UUID(launched)):
+        if r["source_entity_id"]:
+            names[r["id"]] = f"copy:{r['source_entity_id']}"
+    for r in await conn.fetch("SELECT id::text, source_entity_id::text FROM game_item WHERE scenario_id = $1", uuid.UUID(launched)):
+        if r["source_entity_id"]:
+            names[r["id"]] = f"copy:{r['source_entity_id']}"
+    for r in await conn.fetch("""SELECT a.id::text, a.user_id::text, a.name FROM character_application a
+            JOIN character_scenario cs ON cs.character_id = a.player_character_id WHERE cs.scenario_id = $1""", uuid.UUID(launched)):
+        names[r["id"]] = f"app:{r['user_id']}:{r['name']}"
+    players = [dict(r) for r in await conn.fetch("""SELECT id::text, user_id::text, name, color, icon_url, img_url,
+            character_source_type, character_id::text, character_snapshot::text FROM player WHERE game_session_id = $1""", s)]
+    for p in players:
+        names[p.pop("id")] = f"player:{p['user_id']}"
+    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+    try:
+        runtime = json.loads(await client.execute_command("JSON.GET", f"launched:{launched}") or "null")
+    finally:
+        await client.aclose()
+
+    def sub(v: Any, key: str = "") -> Any:
+        if key in ("created_at", "joined_at", "captured_at"):
+            return "TIME" if v else v
+        if isinstance(v, str):
+            return names.get(v, v)
+        if isinstance(v, dict):
+            return {k: sub(x, k) for k, x in v.items()}
+        if isinstance(v, list):
+            return [sub(x) for x in v]
+        return v
+
+    for p in players:
+        p["character_snapshot"] = json.loads(p["character_snapshot"]) if p["character_snapshot"] else None
+    gs.pop("launched"), gs.pop("scenario")
+    if runtime:
+        runtime["seen"] = sorted(runtime.get("seen") or [])
+    return {"game": sub(gs), "players": sorted(sub(players), key=lambda p: p["user_id"]), "runtime": sub(runtime)}
+
+
+async def python_start(twin: Twin, lobby: str) -> dict:
+    done = await twin.py.post(f"/lobby/{lobby}/start")
+    assert done.status_code == 200, done.text
+    return done.json()
+
+
+async def test_game_start_answers_like_python(server):
+    from stand import eventually
+    table = await world.Table(server).gather(extras=True)
+    twin = Twin(table.gm)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    sockets: list = []
+    try:
+        await conn.execute("UPDATE scenario SET scenario_starts_at = '2020-01-01T10:00:00Z' WHERE id = $1", uuid.UUID(table.prep.id))
+        tag = (await table.gm.post(f"/scenarios/{table.prep.id}/tags", {"key": "Порт", "label": "Порт"}))["key"]
+
+        # Первый запуск: одно лобби стартует через Go, такое же — через Python.
+        a, sa = await ready_lobby(table, tags=[tag])
+        b, sb = await ready_lobby(table, tags=[tag])
+        sockets += sa + sb
+        await sa[0].send("start_session")
+        await eventually(lambda: sa[0].session_id or sa[0].errors, timeout=20, what="старт через Go")
+        assert sa[0].session_id, sa[0].errors
+        go_session = sa[0].session_id
+        for seat in sa[1:]:
+            await eventually(lambda s=seat: s.session_id, what="игрок узнал о старте")
+        py_session = (await python_start(twin, b))["message"]["session_id"]
+        go, py = await game_state(conn, go_session), await game_state(conn, py_session)
+        assert go == py, f"первый запуск:\n{differ(go, py)}"
+        assert go["runtime"]["players"] and go["players"][0]["character_source_type"] == "scenario", go
+        go_launched, py_launched = [str(await conn.fetchval("SELECT launched_scenario_id FROM game_session WHERE id = $1",
+                                                            uuid.UUID(x))) for x in (go_session, py_session)]
+        same_dump(await copy_dump(conn, go_launched, table.prep.id), await copy_dump(conn, py_launched, table.prep.id),
+                  "копия первого запуска")
+        # Комнату Переговорки сервис стола переносит из лобби в игру.
+        import redis.asyncio as aioredis
+        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+        try:
+            assert await client.get(f"table:moved:{a}") == go_session
+        finally:
+            await client.aclose()
+
+        # Пока игра идёт, вторая партия на ту же копию не садится.
+        c, sc = await ready_lobby(table, launched=go_launched, name="Занято")
+        sockets += sc
+        await sc[0].send("start_session")
+        await eventually(lambda: sc[0].errors, what="отказ Go")
+        refused = (await python_start(twin, c))["error"]
+        assert sc[0].errors[-1] == refused, (sc[0].errors, refused)
+        assert refused["code"] == "concurrent_approach", refused
+
+        # Второй подход к той же копии: мир остаётся, игра и игроки новые.
+        for session in (go_session, py_session):
+            done = await table.gm.http.post(f"/session/{session}/finish", json={"forced": False})
+            assert done.status_code == 200, done.text
+        a2, sa2 = await ready_lobby(table, launched=go_launched, name="Снова")
+        b2, sb2 = await ready_lobby(table, launched=py_launched, name="Снова")
+        sockets += sa2 + sb2
+        await sa2[0].send("start_session")
+        await eventually(lambda: sa2[0].session_id or sa2[0].errors, timeout=20, what="подход через Go")
+        assert sa2[0].session_id, sa2[0].errors
+        py_again = (await python_start(twin, b2))["message"]["session_id"]
+        go, py = await game_state(conn, sa2[0].session_id), await game_state(conn, py_again)
+        assert go == py, f"второй подход:\n{differ(go, py)}"
+
+        # Не готов игрок — общий отказ; закрытая копия — текст Python.
+        d, sd = await ready_lobby(table, launched=go_launched, name="Не готов")
+        sockets += sd
+        await sd[1].send("player_ready", is_ready=False)
+        await eventually(lambda: not any(p.get("is_ready") for p in sd[0].state["players"]
+                                         if p["user"]["id"] == table.p1.id), what="не готов")
+        await sd[0].send("start_session")
+        await eventually(lambda: sd[0].errors, what="отказ: не готов")
+        assert sd[0].errors[-1] == (await python_start(twin, d))["error"]
+    finally:
+        for socket in sockets:
+            await socket.close()
+        await conn.close()
+        await twin.close()
+        await table.close()
+
+
+async def test_campaign_start_answers_like_python(server):
+    table = await world.Table(server).gather(extras=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    twin, stranger, guest = Twin(table.gm), Twin(other), Twin(table.p1)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    sockets: list = []
+    try:
+        await conn.execute("UPDATE scenario SET scenario_starts_at = '2020-01-01T10:00:00Z' WHERE id = $1", uuid.UUID(table.prep.id))
+        final = (await table.gm.post("/scenarios", {"name": "Финал", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        body = {"name": "Сага", "scenarios": [{"scenario_id": table.prep.id, "order_num": 1},
+                                             {"scenario_id": final, "order_num": 2}]}
+        ours = (await table.gm.post("/campaigns", body))["id"]
+        theirs = (await table.gm.post("/campaigns", body))["id"]
+        names = {ours: "CAMPAIGN", theirs: "CAMPAIGN"}
+
+        go, py = await twin.both("POST", f"/campaigns/{ours}/continue")
+        same(go, py, "продолжить без переноса")
+        for what, (client, path, sent) in {
+            "чужой": (stranger, ours, {}), "игрок": (guest, ours, {}), "нет": (twin, str(uuid.uuid4()), {}),
+            "не id": (twin, "abc", {"step_index": "x"}), "не объект": (twin, ours, [1]), "пусто": (twin, ours, None),
+            "шаг мимо": (twin, ours, {"step_index": 5}), "нет лобби": (twin, ours, {"lobby_id": str(uuid.uuid4())}),
+        }.items():
+            go, py = await client.both("POST", f"/campaigns/{path}/start-session", json=sent)
+            same(go, py, f"старт: {what}")
+        foreign = (await other.post("/lobby", {"name": "Чужое", "max_players": 4}))["id"]
+        go, py = await twin.both("POST", f"/campaigns/{ours}/start-session", json={"lobby_id": foreign})
+        same(go, py, "старт: чужое лобби")
+
+        # Шаг первый: у каждой кампании своё лобби с готовыми игроками.
+        a, sa = await ready_lobby(table)
+        b, sb = await ready_lobby(table)
+        sockets += sa + sb
+        go = await table.gm.http.post(f"/campaigns/{ours}/start-session", json={"lobby_id": a})
+        py = await twin.py.post(f"/campaigns/{theirs}/start-session", json={"lobby_id": b})
+        assert go.status_code == py.status_code == 200, (go.text, py.text)
+        assert go.json().keys() == py.json().keys() and go.json()["msg_type"] == "session_started"
+        gs, ps = go.json()["session_id"], py.json()["session_id"]
+        mine, ref = await game_state(conn, gs, names), await game_state(conn, ps, names)
+        assert mine == ref, f"шаг 1:\n{differ(mine, ref)}"
+        assert mine["runtime"]["campaign_id"] == "CAMPAIGN" and mine["runtime"]["campaign_total_steps"] == 2
+        rows = {r["id"]: r for r in await conn.fetch(
+            "SELECT id::text, prep_scenario_id::text AS prep, launched_scenario_id IS NOT NULL AS launched FROM campaign "
+            "WHERE id = ANY($1::uuid[])", [uuid.UUID(ours), uuid.UUID(theirs)])}
+        assert (rows[ours]["prep"], rows[ours]["launched"]) == (rows[theirs]["prep"], rows[theirs]["launched"]) == \
+            (table.prep.id, True), rows
+
+        go, py = await twin.both("POST", f"/campaigns/{ours}/start-session", json={})
+        same(go, py, "старт: копия занята")
+
+        # Шаг второй: перенос сохранён на финише, продолжение собирает игроков из него.
+        for session in (gs, ps):
+            done = await table.gm.http.post(f"/session/{session}/finish", json={"forced": False})
+            assert done.status_code == 200, done.text
+        # Python тут падает: scheme.Player без icon_url и img_url не собирается. Go продолжает.
+        go = await table.gm.http.post(f"/campaigns/{ours}/continue")
+        assert go.status_code == 200, go.text
+        mine = await game_state(conn, go.json()["session_id"], names)
+        assert mine["game"]["name"] == "Сага — шаг 2" and mine["game"]["campaign_step_index"] == 1, mine["game"]
+        assert mine["runtime"]["campaign_step_index"] == 1 and mine["runtime"]["campaign_name"] == "Сага"
+        seats = {p["user_id"]: p for p in mine["players"]}
+        assert set(seats) == {table.p1.id, table.p2.id}, seats
+        assert all(p["character_id"] and p["character_source_type"] == "application" for p in seats.values()), seats
+        assert all(p["character"] for p in mine["runtime"]["players"]), mine["runtime"]["players"]
+    finally:
+        for socket in sockets:
+            await socket.close()
+        await conn.close()
+        for t in (twin, stranger, guest):
+            await t.close()
+        await other.close()
+        await table.close()
+
+
+async def test_campaign_carryover_answers_like_python(server):
+    table = await world.Table(server).gather()
+    twin = Twin(table.gm)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        await conn.execute("UPDATE scenario SET scenario_starts_at = '2020-01-01T10:00:00Z' WHERE id = $1", uuid.UUID(table.prep.id))
+        body = {"name": "Перенос", "scenarios": [{"scenario_id": table.prep.id, "order_num": 1}]}
+        ours, theirs = [(await table.gm.post("/campaigns", body))["id"] for _ in range(2)]
+        carry = {
+            "version": 2, "player_user_ids": [],
+            "characters_by_user": {table.p1.id: {"id": table.prep.heroes["Бран"], "owned_items": [
+                {"name": "Кольцо", "data": {"b": 1, "a": 2}, "qty": 2, "equipped": True, "tags": ["лес"]}]},
+                table.p2.id: {"id": table.prep.heroes["Искра"], "data": {"_campaign_containers": [
+                    {"name": "Сума", "data": {"z": 1}, "items": [{"name": "Стрела", "qty": 5}]}]}}},
+            "npcs": [{"name": "Пленник", "tags": ["пленный"], "data": {"hp": 3},
+                      "containers": [{"name": "Мешок", "data": {"x": 1}, "items": [{"name": "Ключ"}]},
+                                     {"name": "Своё", "is_default": True, "data": {"y": 2}, "items": [{"name": "Хлеб", "qty": 3}]}]},
+                     {"name": None, "owned_items": [{"name": "Нож", "equipped": 1}]}],
+            "items": [{"name": "Карта", "data": {"rule_id_str": "чужие", "k": 1}, "quest_html_mark": "q"}, {}],
+        }
+        await conn.execute("UPDATE campaign SET carryover_state = $1::json, current_step_index = 1 WHERE id = ANY($2::uuid[])",
+                           json.dumps(carry), [uuid.UUID(ours), uuid.UUID(theirs)])
+        go = await table.gm.http.post(f"/campaigns/{ours}/start-session", json={"step_index": 0})
+        py = await twin.py.post(f"/campaigns/{theirs}/start-session", json={"step_index": 0})
+        assert go.status_code == py.status_code == 200, (go.text, py.text)
+        names = {ours: "CAMPAIGN", theirs: "CAMPAIGN"}
+        mine = await game_state(conn, go.json()["session_id"], names)
+        ref = await game_state(conn, py.json()["session_id"], names)
+        assert mine == ref, f"игра:\n{differ(mine, ref)}"
+        a, b = [str(await conn.fetchval("SELECT launched_scenario_id FROM game_session WHERE id = $1", uuid.UUID(x.json()["session_id"])))
+                for x in (go, py)]
+        dump = await copy_dump(conn, a, table.prep.id)
+        same_dump(dump, await copy_dump(conn, b, table.prep.id), "перенос")
+        assert {r["name"] for r in dump["game_item"]} >= {"Кольцо", "Стрела", "Ключ", "Хлеб", "Нож", "Карта", "Предмет"}, dump["game_item"]
+        assert {r["name"] for r in dump["npc"]} >= {"Пленник", "NPC"}, dump["npc"]
+    finally:
+        await conn.close()
+        await twin.close()
+        await table.close()

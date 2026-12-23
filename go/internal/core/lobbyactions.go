@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -1022,17 +1021,3 @@ func (s *Server) addUser(ctx context.Context, id string, u User) error {
 }
 
 // ── старт ─────────────────────────────────────────────────────────────────────
-
-// startLobby — игру собирает ядро на Python. Отвечает, что разослать всем, или ошибку мастеру.
-func (s *Server) startLobby(ctx context.Context, id string, u User) (message, refusal json.RawMessage, err error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	var out struct {
-		Message json.RawMessage `json:"message"`
-		Error   json.RawMessage `json:"error"`
-	}
-	if err := s.callPython(ctx, u, "/lobby/"+pathEscape(id)+"/start", &out); err != nil {
-		return nil, nil, err
-	}
-	return out.Message, out.Error, nil
-}
