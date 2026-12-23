@@ -136,6 +136,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.walletRoutes(mux)
 	s.lobbyRoutes(mux)
 	s.botRoutes(mux)
+	s.launchRoutes(mux)
 	s.applicationEditRoutes(mux)
 }
 

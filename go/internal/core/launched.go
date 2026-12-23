@@ -17,9 +17,8 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// Запущенные сценарии — app/routes/launched_scenarios.py: список, карточка, партии и игроки.
-// Запуск, закрытие и назначение игрока пока у Python: запуск клонирует заготовку, назначение
-// встаёт в очередь стола вместе с правкой персонажа.
+// Запущенные сценарии — app/routes/launched_scenarios.py: список, карточка, партии, игроки,
+// закрытие. Первый запуск заготовки — launch.go.
 
 var forbidden = failure{status: http.StatusForbidden, detail: "forbidden"}
 
@@ -194,17 +193,19 @@ func (s *Server) parties(ctx context.Context, where string, args ...any) ([]part
 	if err != nil {
 		return nil, err
 	}
-	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (partyOut, error) {
-		var p partyOut
-		var tags string
-		err := r.Scan(&p.ID, &p.LaunchedScenarioID, &p.Name, &tags, &p.SortOrder)
-		p.FilterTags = json.RawMessage(tags)
-		if tags == "null" {
-			p.FilterTags = json.RawMessage("[]")
-		}
-		return p, err
-	})
+	list, err := pgx.CollectRows(rows, scanParty)
 	return orEmpty(list), err
+}
+
+func scanParty(r pgx.CollectableRow) (partyOut, error) {
+	var p partyOut
+	var tags string
+	err := r.Scan(&p.ID, &p.LaunchedScenarioID, &p.Name, &tags, &p.SortOrder)
+	p.FilterTags = json.RawMessage(tags)
+	if tags == "null" {
+		p.FilterTags = json.RawMessage("[]")
+	}
+	return p, err
 }
 
 func (s *Server) listParties(w http.ResponseWriter, r *http.Request) {
