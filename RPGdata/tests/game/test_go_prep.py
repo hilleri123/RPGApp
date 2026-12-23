@@ -8128,3 +8128,183 @@ async def test_exposition_socket_answer_like_python(server):
     assert go["queue"][-1][1]["start_sec"] == 1.5 and go["queue"][-1][1]["volume"] == 0.25, go["queue"][-1]
     for seat in (py_m, py_a):
         await seat.close()
+
+
+async def test_player_assign_and_kick_socket_answer_like_python(server):
+    """Выдать персонажа и выгнать игрока ведёт Go: список игроков, строки player, сцены и сокет выгнанного."""
+    import redis.asyncio as aioredis
+
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    py_b = await stand.Seat(py_t.p2, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a, "b": go_t.b}), "py": (py_t, {"m": py_m, "a": py_a, "b": py_b})}
+    stray = str(uuid.uuid4())
+
+    async def doc_players(t) -> list:
+        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+        try:
+            raw = await client.execute_command("JSON.GET", f"launched:{t.launched_id}", ".players")
+        finally:
+            await client.aclose()
+        return json.loads(raw)
+
+    async def player_id(t, who: str) -> str:
+        person = {"first": t.p1, "second": t.p2}[who]
+        for p in await doc_players(t):
+            if str((p.get("user") or {}).get("id")) == str(person.id):
+                return p["id"]
+        return stray
+
+    async def resolve(t, raw: dict) -> dict:
+        out = {}
+        for k, v in raw.items():
+            if isinstance(v, str) and ":" in v and v.split(":", 1)[0] in ("hero", "scene", "player"):
+                kind, name = v.split(":", 1)
+                if kind == "hero":
+                    v = t.hero(name)
+                elif kind == "player":
+                    v = await player_id(t, name)
+                else:
+                    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+                    try:
+                        v = await conn.fetchval("SELECT id::text FROM session_scene WHERE session_id = $1"
+                                                " AND body->>'name' = $2", uuid.UUID(t.session_id), name)
+                    finally:
+                        await conn.close()
+                v = v or stray
+            out[k] = v
+        return out
+
+    def masked(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: (bool(v) if k in ("captured_at", "joined_at") else masked(v)) for k, v in value.items()}
+        if isinstance(value, list):
+            return [masked(v) for v in value]
+        return value
+
+    async def player_rows(t) -> list:
+        names = await table_names(t)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            rows = []
+            for r in await conn.fetch("SELECT user_id::text, character_id::text, character_source_type,"
+                                      " character_snapshot::text FROM player WHERE game_session_id = $1",
+                                      uuid.UUID(t.session_id)):
+                r = dict(r)
+                snap = json.loads(r["character_snapshot"]) if r["character_snapshot"] else None
+                # снимок — по порядку ключей, как его записали
+                r["character_snapshot"] = [[k, v] for k, v in snap.items()] if isinstance(snap, dict) else snap
+                rows.append(r)
+        finally:
+            await conn.close()
+        out = by_names(masked(rows), names)
+        for r in out:
+            if isinstance(r["character_snapshot"], list):
+                r["character_snapshot"] = [[k, bool(v) if k == "captured_at" else v] for k, v in r["character_snapshot"]]
+        out.sort(key=lambda r: json.dumps(r, ensure_ascii=False, sort_keys=True))
+        return out
+
+    async def players_view(t) -> Any:
+        names = await table_names(t)
+        out = [await player_rows(t)]
+        for p in await doc_players(t):
+            p = masked(p)
+            p["name"] = p["name"].rsplit(" ", 1)[0] if isinstance(p.get("name"), str) else p.get("name")
+            if isinstance(p.get("user"), dict):
+                p["user"] = {k: (v.rsplit(" ", 1)[0] if k == "full_name" and isinstance(v, str) else
+                                 None if k == "email" else v) for k, v in p["user"].items()}
+            out.append([list(p.keys()), p])
+        return by_names(out, names)
+
+    s1 = "scene:Сцена 1"
+    # Выдать и выгнать Go берётся, только когда список игроков в виде модели. Снятие и выдача
+    # персонажа оставляют в нём лишние ключи; цвет ведёт тогда Python и пишет список заново.
+    paint = lambda who: ("m", "master_set_player_color", {"player_id": f"player:{who}", "color": "#123456"})  # noqa: E731
+    steps = [
+        ("m", "add_scene", {"location_id": None}),
+        ("m", "move_character_to_scene", {"scene_id": s1, "character_id": "hero:Бран"}),
+        ("m", "move_character_to_scene", {"scene_id": s1, "character_id": "hero:Искра"}),
+        ("m", "kick_player", {"player_id": stray}),
+        ("m", "master_assign_character", {"player_id": "player:first", "character_id": "hero:Искра"}),
+        ("m", "master_assign_character", {"player_id": stray, "character_id": "hero:Бран"}),
+        ("m", "master_assign_character", {"player_id": "player:first", "character_id": stray}),
+        ("m", "master_deselect_character", {"player_id": "player:second"}),
+        paint("first"),
+        ("m", "master_assign_character", {"player_id": "player:first", "character_id": "hero:Искра"}),
+        paint("first"),
+        ("m", "master_assign_character", {"player_id": "player:first", "character_id": "hero:Искра"}),
+        paint("second"),
+        ("m", "master_assign_character", {"player_id": "player:second", "character_id": "hero:Бран"}),
+        ("a", "master_assign_character", {"player_id": "player:first", "character_id": "hero:Бран"}),
+        ("m", "master_assign_character", {"player_id": "player:first", "character_id": "xyz"}),
+        paint("first"),
+        ("m", "kick_player", {"player_id": "player:second"}),
+        ("m", "kick_player", {"player_id": "player:second"}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            body = await resolve(t, raw)
+            if kind == "add_scene":
+                body["location_id"] = t.place("Деревня")
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **body))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+        if kind == "master_assign_character" and answers[0]["ok"]:
+            go, py = await players_view(go_t), await players_view(py_t)
+            assert go == py, f"{i} {kind}: " + differ(go, py)
+
+    # Выгнанная узнаёт причину, и сокет её закрыт — и через Go, и у Python.
+    for seat in (go_t.b, py_b):
+        await stand.eventually(lambda: seat.closed_by_server, what="сокет выгнанной закрыт")
+        assert seat.refused and seat.refused["reason"] == "kicked", seat.messages[-3:]
+    go_t.seats.remove(go_t.b)
+    await asyncio.sleep(0.5)
+    assert not go_t.a.closed_by_server and not py_a.closed_by_server, "первый игрок остаётся за столом"
+
+    async def state(t) -> Any:
+        names = await table_names(t)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            rows = []
+            for r in await conn.fetch("SELECT user_id::text, character_id::text, character_source_type,"
+                                      " character_snapshot::text FROM player WHERE game_session_id = $1",
+                                      uuid.UUID(t.session_id)):
+                r = dict(r)
+                r["character_snapshot"] = json.loads(r["character_snapshot"]) if r["character_snapshot"] else None
+                rows.append(r)
+            scenes = [json.loads(r["body"]) for r in await conn.fetch(
+                "SELECT body::text AS body FROM session_scene WHERE session_id = $1", uuid.UUID(t.session_id))]
+            journal = sorted(list(r) for r in await conn.fetch(
+                "SELECT object_type, object_id::text, op, count(*) FROM object_change"
+                " WHERE session_id = $1 AND version = 0 AND op = 'updated' GROUP BY 1, 2, 3", uuid.UUID(t.session_id)))
+            # appeared и gone пишет пересборка зон в своё время: их число от действия не зависит.
+        finally:
+            await conn.close()
+        for body in scenes:
+            body.pop("datetime", None)
+        players = [[list(p.keys()), p] for p in await doc_players(t)]
+        out = by_names(masked({"players": players, "rows": rows, "scenes": scenes, "journal": journal}), names)
+        for p in out["players"]:
+            # имена людей у столов свои: только без хвоста
+            for k in ("name",):
+                if isinstance(p[1].get(k), str):
+                    p[1][k] = p[1][k].rsplit(" ", 1)[0]
+            if isinstance(p[1].get("user"), dict):
+                p[1]["user"] = {k: (v.rsplit(" ", 1)[0] if k == "full_name" and isinstance(v, str) else
+                                    None if k == "email" else v) for k, v in p[1]["user"].items()}
+        out["rows"].sort(key=lambda r: json.dumps(r, ensure_ascii=False, sort_keys=True))
+        out["journal"].sort()
+        return out
+
+    go, py = await state(go_t), await state(py_t)
+    assert go == py, differ(go, py)
+    assert [r["character_id"] for r in go["rows"]] == ["hero:Искра"], go["rows"]
+    for seat in (py_m, py_a):
+        await seat.close()

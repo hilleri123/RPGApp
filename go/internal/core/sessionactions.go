@@ -29,9 +29,10 @@ const (
 
 // sessionPipe — один сокет сессии: человек и стол.
 type sessionPipe struct {
-	session string // как в пути: из него ключи client_msg_id у Python
-	user    User
-	client  *lobbyConn
+	session  string // как в пути: из него ключи client_msg_id у Python
+	user     User
+	client   *lobbyConn
+	upstream *lobbyConn // сокет к Python за этим клиентом
 }
 
 // wsAction — разобранное сообщение. run выполняется в очереди стола над свежим миром;
@@ -40,6 +41,8 @@ type wsAction struct {
 	role, kind string
 	fields     []string
 	extra      *[]string // поля, которые действие добавило по ходу (рисунки холста)
+	// after — что сделать после удачного действия и ответа (закрыть сокеты выгнанного).
+	after func(s *Server)
 	// scenes — действие правит строки session_scene. Мир, у которого сцены ещё в документе
 	// Redis, ведёт Python: при чтении он сам перенесёт их в базу.
 	scenes bool
@@ -115,6 +118,9 @@ func (s *Server) sessionAction(ctx context.Context, p *sessionPipe, raw []byte) 
 	}
 	if ok {
 		s.ack(p, msgID, false, true, false)
+		if act.after != nil {
+			act.after(s)
+		}
 		fields := act.fields
 		if act.extra != nil {
 			fields = append(slices.Clone(fields), *act.extra...)

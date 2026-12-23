@@ -44,7 +44,9 @@ func (s *Server) sessionSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	upstream := &lobbyConn{ws: up}
-	pipe := &sessionPipe{session: r.PathValue("session_id"), user: user, client: client}
+	pipe := &sessionPipe{session: r.PathValue("session_id"), user: user, client: client, upstream: upstream}
+	s.sessions.add(pipe)
+	defer s.sessions.remove(pipe)
 	ctx := context.WithoutCancel(r.Context())
 
 	stop := make(chan struct{})
