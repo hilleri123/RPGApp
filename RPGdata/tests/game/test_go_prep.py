@@ -11,6 +11,8 @@ from typing import Any
 from urllib.parse import quote
 
 import asyncio
+import base64
+import hashlib
 import json
 import re
 
@@ -8372,5 +8374,483 @@ async def test_scene_cue_socket_answer_like_python(server):
     assert go["m"][0]["name"] == "Бран" and go["m"][0]["icon_url"] == "http://img.example/", go["m"][0]
     assert go["m"][0]["color"] == "#aa5500", go["m"][0]
     assert go["a"] == go["m"] == go["b"], go
+    for seat in (py_m, py_a, py_b):
+        await seat.close()
+
+
+async def test_cancel_action_socket_answer_like_python(server):
+    """Отмену хода ведёт Go: мастер отменяет любой ход, начавший — пока кубы не брошены, как у Python."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    py_b = await stand.Seat(py_t.p2, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a, "b": go_t.b}), "py": (py_t, {"m": py_m, "a": py_a, "b": py_b})}
+    for t in (go_t, py_t):
+        t.village = await t.open_scene("Деревня")
+        for hero in ("Бран", "Искра"):
+            await t.m.act("move_character_to_scene", scene_id=t.village, character_id=t.hero(hero))
+        await t.settle()
+    labels = {"go": {}, "py": {}}
+    png = "data:image/png;base64," + base64.b64encode(b"\x89PNG" + b"0" * 120).decode()
+
+    async def action_ids(t) -> list[str]:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            return [r["id"] for r in await conn.fetch(
+                "SELECT body->>'id' AS id FROM session_action WHERE session_id = $1"
+                " ORDER BY coalesce((body->>'_position')::int, 0)", uuid.UUID(t.session_id))]
+        finally:
+            await conn.close()
+
+    async def bodies(t) -> list:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            rows = [json.loads(r["body"]) for r in await conn.fetch(
+                "SELECT body::text AS body FROM session_action WHERE session_id = $1"
+                " ORDER BY coalesce((body->>'_position')::int, 0)", uuid.UUID(t.session_id))]
+        finally:
+            await conn.close()
+        text = json.dumps(rows, ensure_ascii=False)
+        side = "go" if t is go_t else "py"
+        names = {t.session_id: "сессия", t.village: "Деревня", str(t.gm.id): "мастер", str(t.p1.id): "a",
+                 str(t.p2.id): "b", t.hero("Бран"): "Бран", t.hero("Искра"): "Искра"}
+        names.update({v: k for k, v in labels[side].items()})
+        for old, new in names.items():
+            text = text.replace(old, new)
+        # Жест броска — своя строка у каждого стола.
+        text = re.sub(r'("\w*gesture_id": )"[0-9a-f-]{36}"', r'\1"жест"', text)
+        return json.loads(text)
+
+    # (кто, что, ход по метке, вход). «run» начинает ход, метка — его имя.
+    steps = [
+        ("a", "run", "A1", None),
+        ("b", "cancel_action_step", "A1", None),
+        ("m", "cancel_action_step", "мимо", None),
+        ("a", "cancel_action_step", "A1", None),
+        ("a", "cancel_action_step", "A1", None),
+        ("b", "cancel_action_step", "A1", None),
+        ("a", "run", "A2", None),
+        ("a", "patch_action_step", "A2", {"declaration": "Бран прыгает", "expression": "2d6"}),
+        ("a", "cancel_action_step", "A2", None),
+        ("a", "run", "A3", None),
+        ("a", "patch_action_step", "A3", {"declaration": "Бран прыгает", "expression": "2d6"}),
+        ("a", "submit_action_step", "A3", {}),
+        ("a", "submit_action_step", "A3", {"roll_seed": "seed-1"}),
+        ("a", "cancel_action_step", "A3", None),
+        ("b", "cancel_action_step", "A3", None),
+        ("m", "cancel_action_step", "A3", None),
+        ("m", "run", "M1", None),
+        ("a", "cancel_action_step", "M1", None),
+        ("m", "cancel_action_step", "M1", None),
+        ("b", "run", "B1", None),
+        ("m", "cancel_action_step", "B1", None),
+        ("b", "cancel_action_step", "B1", None),
+        ("a", "move", "D1", None),
+        ("a", "submit_action_step", "D1", {"_stageKey": "perform_move.declare", "move_ids": ["go_aggro"], "stat_id": "str"}),
+        ("a", "cancel_action_step", "D1", None),
+        ("a", "move", "D2", None),
+        ("a", "submit_action_step", "D2", {"_stageKey": "perform_move.declare", "move_ids": ["go_aggro"], "stat_id": "str"}),
+        ("a", "submit_action_step", "D2", {"_stageKey": "perform_move.aid", "request_aid": False}),
+        ("a", "submit_action_step", "D2", {"_stageKey": "perform_move.roll", "roll_seed": png}),
+        ("a", "cancel_action_step", "D2", None),
+        ("m", "cancel_action_step", "D2", None),
+    ]
+    for i, (who, kind, label, data) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            if kind in ("run", "move"):
+                before = await action_ids(t)
+                ack = await seat.ack(await seat.send("run_scene_action", scene_id=t.village, action_key=(
+                    "common.free_dice_roll" if kind == "run" else "perform_move")))
+                after = await action_ids(t)
+                labels[side][label] = next(x for x in after if x not in before)
+            else:
+                action = labels[side].get(label, str(uuid.uuid5(uuid.NAMESPACE_DNS, label)))
+                body = {"action_id": action}
+                if data is not None:
+                    body["input"] = data
+                ack = await seat.ack(await seat.send(kind, **body))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {who} {kind} {label}: Go {answers[0]}, Python {answers[1]}"
+    go, py = await bodies(go_t), await bodies(py_t)
+    assert go == py, differ(go, py)
+    status = {a["id"]: a["status"] for a in go}
+    assert set(status.values()) == {"canceled"} and len(status) == 7, status
+    by = {a["id"]: a["lastError"]["issues"][0]["byUserId"] for a in go}
+    # Свободный бросок начавший отменяет и после кубов: Python запирает только ход с entry.roll.
+    assert by == {"A1": "a", "A2": "a", "A3": "a", "M1": "мастер", "B1": "мастер", "D1": "a", "D2": "мастер"}, by
+    d2 = next(a for a in go if a["id"] == "D2")["workflow"]
+    assert d2["status"] == "canceled" and d2["context"]["entry"]["roll"]["dice"], d2
+    for seat in (py_m, py_a, py_b):
+        await seat.close()
+
+
+async def test_start_action_socket_answer_like_python(server):
+    """Начало хода ведёт Go: тот же запрос к правилам, броски по просьбе правил и та же запись хода, что у Python."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    for t in (go_t, py_t):
+        t.village = await t.open_scene("Деревня")
+        for hero in ("Бран", "Искра"):
+            await t.m.act("move_character_to_scene", scene_id=t.village, character_id=t.hero(hero))
+        await t.settle()
+    png = "data:image/png;base64," + base64.b64encode(b"\x89PNG" + b"1" * 90).decode()
+
+    def names(t) -> dict:
+        return {t.session_id: "сессия", t.village: "Деревня", str(t.gm.id): "мастер", str(t.p1.id): "a",
+                str(t.p2.id): "b", t.hero("Бран"): "Бран", t.hero("Искра"): "Искра", t.launched_id: "сценарий"}
+
+    def masked(t, value):
+        text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        for old, new in names(t).items():
+            text = text.replace(old, new)
+        for person, label in ((t.gm, "Мастер"), (t.p1, "Первый"), (t.p2, "Вторая")):
+            text = text.replace(person.name, label)
+        seen: dict[str, str] = {}
+        text = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+                      lambda m: seen.setdefault(m.group(0), f"id{len(seen)}"), text)
+        return json.loads(text)
+
+    async def bodies(t) -> list:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            rows = [json.loads(r["body"]) for r in await conn.fetch(
+                "SELECT body::text AS body FROM session_action WHERE session_id = $1"
+                " ORDER BY coalesce((body->>'_position')::int, 0)", uuid.UUID(t.session_id))]
+        finally:
+            await conn.close()
+        for row in rows:
+            row["id"] = "ход"
+        return masked(t, rows)
+
+    asked = {"go": [], "py": []}
+
+    def side_of(request) -> str | None:
+        scene = (request.get("scene") or {}).get("id")
+        return "go" if scene == go_t.village else "py" if scene == py_t.village else None
+
+    def record(request):
+        side = side_of(request)
+        if side:
+            asked[side].append(masked(go_t if side == "go" else py_t, request))
+
+    def passing(request):
+        record(request)
+        return None
+
+    def rolling(request):
+        record(request)
+        if not request["rolls"]:
+            return {"ok": True, "need": [{"id": "r1", "expression": "2d6+1d8", "seed": png, "salt": "s1"},
+                                          {"id": "r2", "expression": "d20", "seed": "простой"}]}
+        return {"ok": True, "issues": [], "participantIds": [request["actorUserId"].upper()], "can_close": True,
+                "workflow": {"actionKey": request["actionKey"], "stageKey": "x", "stageData": {"z": 1, "a": [2, {"b": 3}]},
+                             "context": {"rolls": request["rolls"]}, "status": "active", "tags": ["t", "a"]}}
+
+    def bare(request):
+        record(request)
+        return {"ok": True, "workflow": {"actionKey": request["actionKey"], "stageKey": "голый"}}
+
+    def endless(request):
+        record(request)
+        return {"ok": True, "need": [{"id": f"r{len(request['rolls'])}", "expression": "1d6", "seed": "x"}]}
+
+    def refusing(request):
+        record(request)
+        return {"ok": False, "issues": [{"path": "", "level": "error", "message": "нельзя"}],
+                "workflow": {"actionKey": request["actionKey"], "stageKey": ""}}
+
+    def closed(request):
+        record(request)
+        return {"ok": True, "workflow": {"actionKey": request["actionKey"], "stageKey": "done", "status": "completed"},
+                "participantIds": [], "can_close": False}
+
+    steps = [
+        ("m", "common.free_dice_roll", "village", passing),
+        ("a", "common.free_dice_roll", "village", passing),
+        ("a", "perform_move", "village", passing),
+        ("a", "common.free_dice_roll", "мимо", passing),
+        ("a", "нет_такого", "village", passing),
+        ("a", "свой", "village", rolling),
+        ("m", "свой", "village", bare),
+        ("m", "свой", "village", endless),
+        ("m", "свой", "village", refusing),
+        ("a", "свой", "village", closed),
+        ("a", "common.free_dice_roll", "village", "down"),
+    ]
+    try:
+        for i, (who, key, where, answer) in enumerate(steps):
+            answers = []
+            for side in ("go", "py"):
+                t, seats = sides[side]
+                server.rules.down = answer == "down"
+                server.rules.answer = passing if answer == "down" else answer
+                scene = t.village if where == "village" else str(uuid.uuid5(uuid.NAMESPACE_DNS, where))
+                seat = seats[who]
+                drawing = server.media / "rolls" / (hashlib.sha256(png.encode()).hexdigest()[:32] + ".png")
+                drawing.unlink(missing_ok=True)
+                ack = await seat.ack(await seat.send("run_scene_action", scene_id=scene, action_key=key))
+                answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+                if answer is rolling:
+                    assert drawing.read_bytes() == base64.b64decode(png.split(",", 1)[1]), f"{side}: рисунок броска"
+            assert answers[0] == answers[1], f"{i} {who} {key} {where}: Go {answers[0]}, Python {answers[1]}"
+    finally:
+        await server.rules.recover()
+    assert asked["go"] == asked["py"], differ(asked["go"], asked["py"])
+    go, py = await bodies(go_t), await bodies(py_t)
+    assert go == py, differ(go, py)
+    keys = [a["actionKey"] for a in go]
+    assert keys == ["common.free_dice_roll", "common.free_dice_roll", "perform_move", "свой", "свой", "свой"], keys
+    rolled = go[3]["workflow"]["context"]["rolls"]
+    assert rolled["r1"]["gesture"] and rolled["r1"]["seed_image"].startswith("rolls/") and rolled["r2"]["seed_image"] is None, rolled
+    assert go[3]["participantIds"] == ["a"] and go[3]["tags"] == ["t", "a"] and go[3]["can_close"], go[3]
+    assert go[4]["workflow"] == {"actionKey": "свой", "stageKey": "голый", "stageData": {}, "context": {},
+                                 "status": "active", "tags": []}, go[4]
+    assert go[5]["status"] == "completed", go[5]
+    for seat in (py_m, py_a):
+        await seat.close()
+
+
+async def test_action_step_socket_answer_like_python(server):
+    """Шаг хода ведёт Go: запрос к правилам, жесты, журнал, история бросков и запись хода — как у Python.
+    Чего Go пока не умеет (операции, заготовленные рисунки, странные строки журнала), он отдаёт Python."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    py_b = await stand.Seat(py_t.p2, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a, "b": go_t.b}), "py": (py_t, {"m": py_m, "a": py_a, "b": py_b})}
+    for t in (go_t, py_t):
+        t.village = await t.open_scene("Деревня")
+        for hero in ("Бран", "Искра"):
+            await t.m.act("move_character_to_scene", scene_id=t.village, character_id=t.hero(hero))
+        await t.m.act("make_element_public", scene_id=t.village, npc_id=t.npc("Волк"), public=True)
+        await t.settle()
+    png = "data:image/png;base64," + base64.b64encode(b"\x89PNG" + b"2" * 120).decode()
+    other = "data:image/png;base64," + base64.b64encode(b"\x89PNG" + b"3" * 60).decode()
+    stocked = "data:image/png;base64," + base64.b64encode(b"\x89PNG" + b"4" * 70).decode()
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        for t in (go_t, py_t):
+            await conn.execute(
+                "INSERT INTO prepared_roll_seed (id, player_id, position, image) SELECT $1, id, 0, $2 FROM player"
+                " WHERE game_session_id = $3 AND user_id = $4", uuid.uuid4(), stocked, uuid.UUID(t.session_id), t.p1.id)
+    finally:
+        await conn.close()
+    labels = {"go": {}, "py": {}}
+
+    def masked(t, value):
+        side = "go" if t is go_t else "py"
+        text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        known = {t.session_id: "сессия", t.village: "Деревня", str(t.gm.id): "мастер", str(t.p1.id): "a",
+                 str(t.p2.id): "b", t.hero("Бран"): "Бран", t.hero("Искра"): "Искра", t.npc("Волк"): "Волк"}
+        known.update({v: k for k, v in labels[side].items()})
+        for old, new in known.items():
+            text = text.replace(old, new)
+        for person, label in ((t.gm, "Мастер"), (t.p1, "Первый"), (t.p2, "Вторая")):
+            text = text.replace(person.name, label)
+        seen: dict[str, str] = {}
+        text = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+                      lambda m: seen.setdefault(m.group(0), f"id{len(seen)}"), text)
+        text = re.sub(r'"(dt|created_at|changed_at)": "[^"]*"', r'"\1": "время"', text)
+        return json.loads(text)
+
+    async def fetch(query: str, t) -> list:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            return [dict(r) for r in await conn.fetch(query, uuid.UUID(t.session_id))]
+        finally:
+            await conn.close()
+
+    async def state(t) -> dict:
+        actions = [json.loads(r["body"]) for r in await fetch(
+            "SELECT body::text AS body FROM session_action WHERE session_id = $1"
+            " ORDER BY coalesce((body->>'_position')::int, 0)", t)]
+        logs = [json.loads(r["body"]) for r in await fetch(
+            "SELECT body::text AS body FROM session_log_line WHERE session_id = $1"
+            " ORDER BY coalesce((body->>'_position')::int, 0)", t)]
+        # dice и meta — колонки json: сравнивается разобранное, Go пишет их без пробелов.
+        rolls = [{k: (str(v) if isinstance(v, uuid.UUID) else json.loads(v) if k in ("dice", "meta") else v)
+                  for k, v in r.items()} for r in await fetch(
+            "SELECT user_id, player_id, character_id, action_id, action_key, roll_kind, system_id, title, expression,"
+            " dice::text AS dice, total, outcome, seed_hash, seed_image_ref, meta::text AS meta FROM roll_record"
+            " WHERE session_id = $1 ORDER BY created_at", t)]
+        gestures = sorted([{k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in r.items()} for r in await fetch(
+            "SELECT user_id, seed_hash, image_ref, reason, version FROM roll_gesture WHERE session_id = $1", t)],
+            key=lambda g: json.dumps(g, sort_keys=True, default=str))
+        return masked(t, {"actions": actions, "logs": logs, "rolls": rolls, "gestures": gestures})
+
+    asked = {"go": [], "py": []}
+
+    def side_of(request) -> str | None:
+        scene = (request.get("scene") or {}).get("id")
+        return "go" if scene == go_t.village else "py" if scene == py_t.village else None
+
+    def record(request):
+        side = side_of(request)
+        if side:
+            asked[side].append(masked(go_t if side == "go" else py_t, request))
+
+    def passing(request):
+        record(request)
+        return None
+
+    def faking(answer):
+        def run(request):
+            record(request)
+            if request["kind"] == "start":
+                return {"ok": True, "workflow": {"actionKey": request["actionKey"], "stageKey": "s"}, "participantIds": []}
+            done = answer(request)
+            done.setdefault("ok", True)
+            done.setdefault("workflow", {**request["workflow"], "stageData": {"шаг": request["kind"]}})
+            return done
+        return run
+
+    def logged(request):
+        return {"logEvents": [
+            {"log_type": "action_text", "text": "Бран смотрит", "tags": ["x"]},
+            {"log_type": "roll", "title": "Проверка", "roll_kind": "dw.move", "dice": [3, 4], "total": 9, "outcome": "7-9",
+             "seed": png, "meta": {"character_id": request["actorUserId"], "expression": "2d6", "system_id": "dungeon_world"}},
+            {"log_type": "roll", "seed": "простой", "action_id": None, "action_key": None, "meta": {"stat_id": "str"}},
+            {"log_type": "roll", "seed": "x" * 300, "dice": [], "meta": {"expression": 5}},
+            {"log_type": "чужой", "text": "мимо"},
+        ], "participantIds": [request["actorUserId"]]}
+
+    def seeded(request):
+        return {"workflow": {**request["workflow"], "context": {"entry": {"roll": {"roll_seed": png, "gesture_id": "старый"},
+                                                                          "damage": [{"damage_seed": other}, {"seed": other}]}}}}
+
+    def finishing(request):
+        return {"workflow": {**request["workflow"], "status": "completed",
+                             "context": {"entry": {"log_lines": ["первая", "  ", "вторая"]}}}, "can_close": True}
+
+    def odd_lines(request):
+        return {"workflow": {**request["workflow"], "status": "completed", "context": {"entry": {"log_lines": ["а", 5]}}}}
+
+    def odd_log(request):
+        own = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"строка-{side_of(request)}"))
+        labels[side_of(request)]["СТРОКА"] = own
+        return {"logEvents": [{"log_type": "action_text", "text": "свой id", "id": own}]}
+
+    def operating(request):
+        return {"operations": [{"op": "tags.add", "kind": "npc", "id": go_npc(request), "tags": ["ранен"]}]}
+
+    def go_npc(request):
+        return go_t.npc("Волк") if side_of(request) == "go" else py_t.npc("Волк")
+
+    def broken(request):
+        return {"logEvents": ["не объект"]}
+
+    def refusing(request):
+        return {"ok": False, "issues": [{"path": "x", "message": "нельзя", "level": "error"}],
+                "participantIds": [request["actorUserId"]]}
+
+    def untagged(request):
+        return {"workflow": {**request["workflow"], "stageKey": "другая", "tags": []}}
+
+    def tagged(request):
+        return {"workflow": {**request["workflow"], "stageKey": "другая", "tags": ["свой"]}}
+
+    # (кто, что, ход, вход, ответ правил). «start:ключ» начинает ход с меткой.
+    steps = [
+        ("a", "start:common.free_dice_roll", "F1", None, passing),
+        ("a", "patch_action_step", "F1", {"declaration": "Бран прыгает", "expression": "2d6+1d4"}, passing),
+        ("a", "submit_action_step", "F1", {}, passing),
+        ("a", "submit_action_step", "F1", {"usePreparedSeed": False}, passing),
+        ("a", "submit_action_step", "F1", {"roll_seed": png}, passing),
+        ("a", "submit_action_step", "F1", {}, passing),
+        ("a", "submit_action_step", "мимо", {}, passing),
+        ("a", "start:common.free_dice_roll", "F2", None, passing),
+        ("a", "patch_action_step", "F2", {"declaration": "Бран бежит"}, passing),
+        ("a", "submit_action_step", "F2", {}, passing),
+        ("a", "submit_action_step", "F2", {"roll_seed": png, "usePreparedSeed": True}, passing),
+        ("a", "start:common.free_dice_roll", "F3", None, passing),
+        ("a", "patch_action_step", "F3", {"declaration": "Бран из запаса", "expression": "1d6"}, passing),
+        ("a", "submit_action_step", "F3", {}, passing),
+        ("a", "submit_action_step", "F3", {"usePreparedSeed": True}, passing),
+        ("m", "start:свой", "S1", None, faking(logged)),
+        ("m", "submit_action_step", "S1", {"x": 1}, faking(logged)),
+        ("m", "patch_action_step", "S1", {"x": 2}, faking(logged)),
+        ("m", "submit_action_step", "S1", {"seed": png}, faking(seeded)),
+        ("m", "patch_action_step", "S1", {}, faking(refusing)),
+        ("m", "submit_action_step", "S1", {}, faking(refusing)),
+        ("m", "submit_action_step", "S1", {}, "down"),
+        ("m", "patch_action_step", "S1", {}, "down"),
+        ("m", "submit_action_step", "S1", {}, faking(odd_log)),
+        ("m", "submit_action_step", "S1", {}, faking(broken)),
+        ("m", "patch_action_step", "S1", {}, faking(broken)),
+        ("m", "submit_action_step", "S1", {}, faking(operating)),
+        ("m", "submit_action_step", "S1", {}, faking(finishing)),
+        ("m", "start:свой", "S3", None, faking(seeded)),
+        ("m", "submit_action_step", "S3", {"seed": other}, faking(seeded)),
+        ("m", "patch_action_step", "S3", {}, faking(tagged)),
+        ("m", "patch_action_step", "S3", {}, faking(untagged)),
+        ("m", "start:свой", "S2", None, faking(odd_lines)),
+        ("m", "submit_action_step", "S2", {}, faking(odd_lines)),
+        ("a", "start:perform_move", "D1", None, passing),
+        ("a", "submit_action_step", "D1", {"_stageKey": "perform_move.declare", "move_ids": ["go_aggro"], "stat_id": "str"}, passing),
+        ("a", "submit_action_step", "D1", {"_stageKey": "perform_move.aid", "request_aid": False}, passing),
+        ("a", "submit_action_step", "D1", {"_stageKey": "perform_move.roll", "roll_seed": png}, passing),
+    ]
+    try:
+        for i, (who, kind, label, data, answer) in enumerate(steps):
+            answers = []
+            for side in ("go", "py"):
+                t, seats = sides[side]
+                server.rules.down = answer == "down"
+                server.rules.answer = passing if answer == "down" else answer
+                seat = seats[who]
+                if kind.startswith("start:"):
+                    before = {a["id"] for a in (await state(t))["actions"]}
+                    raw = await fetch("SELECT body->>'id' AS id FROM session_action WHERE session_id = $1", t)
+                    known = {r["id"] for r in raw}
+                    ack = await seat.ack(await seat.send("run_scene_action", scene_id=t.village, action_key=kind[6:]))
+                    raw = await fetch("SELECT body->>'id' AS id FROM session_action WHERE session_id = $1", t)
+                    labels[side][label] = next((r["id"] for r in raw if r["id"] not in known), None)
+                    assert labels[side][label], f"{i} {side}: ход {label} не начат"
+                    del before
+                else:
+                    action = labels[side].get(label, str(uuid.uuid5(uuid.NAMESPACE_DNS, label)))
+                    ack = await seat.ack(await seat.send(kind, action_id=action, input=data))
+                answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+            assert answers[0] == answers[1], f"{i} {who} {kind} {label}: Go {answers[0]}, Python {answers[1]}" + (
+                "\n" + server.log_tail(6000) if answers[1].get("failed") else "")
+    finally:
+        await server.rules.recover()
+    # Шаг, который Go отдал Python, правила слышат дважды подряд: от Go и от Python.
+    def once(requests: list) -> list:
+        return [r for i, r in enumerate(requests) if i == 0 or r != requests[i - 1]]
+
+    assert len(asked["go"]) > len(once(asked["go"])), "Go отдал Python хоть один шаг"
+    assert once(asked["go"]) == once(asked["py"]), differ(once(asked["go"]), once(asked["py"]))
+    go, py = await state(go_t), await state(py_t)
+    assert go == py, differ(go, py)
+    by = {a["id"]: a for a in go["actions"]}
+    assert by["F1"]["status"] == "completed" and by["S1"]["status"] == "completed" and by["S2"]["status"] == "completed", by
+    roll = by["S1"]["workflow"]["context"]
+    assert [r["log_type"] for r in go["logs"]].count("roll") >= 4, go["logs"]
+    assert any(r.get("text") == "вторая" and r["tags"] == ["workflow"] for r in go["logs"]), go["logs"]
+    assert any(g["reason"] == "Проверка" for g in go["gestures"]), go["gestures"]
+    assert (by["F3"]["workflow"]["context"].get("roll") or {}).get("dice"), json.dumps(by["F3"], ensure_ascii=False)[:3000]  # бросок из запаса
+    assert by["S3"]["tags"] == ["свой"] and by["S3"]["workflow"]["stageKey"] == "s", by["S3"]
+    assert any(r["id"] == "СТРОКА" for r in go["logs"]), "строка со своим id"
+    entry = by["S3"]["workflow"]["context"]["entry"]
+    assert sorted(entry["damage"][0]) == ["damage_seed", "damage_seed_gesture_id", "damage_seed_gesture_url"], entry
+    assert sorted(entry["damage"][1]) == ["gesture_id", "gesture_url", "seed", "seed_gesture_id", "seed_gesture_url"], entry
+    # Python: прежний gesture_id, стоящий после roll_seed, перебивает новый. Go повторяет.
+    assert entry["roll"]["gesture_id"] == "старый" and entry["roll"]["roll_seed_gesture_id"] != "старый", entry
+    del roll
     for seat in (py_m, py_a, py_b):
         await seat.close()

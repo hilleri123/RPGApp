@@ -57,7 +57,7 @@ type wsAction struct {
 
 // wsParsers — разбор сообщений, которые Go выполняет сам.
 var wsParsers = []func(*Body) (wsAction, bool){parseWallet, parseSceneAction, parseCanvasAction, parseMapAction,
-	parseEntityAction, parseObstacleAction, parseContainerAction, parseItemAction, parseTimelineAction, parseNotificationAction, parseSettingsAction, parsePlayerAction, parseObserverAction, parseAudioAction, parseNoteAction, parsePresentAction, parseFactoryAction, parseExpositionAction, parseCueAction}
+	parseEntityAction, parseObstacleAction, parseContainerAction, parseItemAction, parseTimelineAction, parseNotificationAction, parseSettingsAction, parsePlayerAction, parseObserverAction, parseAudioAction, parseNoteAction, parsePresentAction, parseFactoryAction, parseExpositionAction, parseCueAction, parseTurnAction}
 
 func parseAction(b *Body) (wsAction, bool) {
 	for _, parse := range wsParsers {
@@ -107,6 +107,13 @@ func (s *Server) sessionAction(ctx context.Context, p *sessionPipe, raw []byte) 
 	ok, failed := false, false
 	if (act.role == "master") == master {
 		ok, err = s.perform(ctx, sid, p.user, act)
+		if errors.Is(err, errHandOff) {
+			// Go ничего не записал: сообщение уходит Python как есть, и повтор с этим id он примет.
+			if msgID != "" {
+				_ = s.Redis.Del(context.WithoutCancel(ctx), idemKey(p.session, p.user.ID, msgID)).Err()
+			}
+			return false
+		}
 		if err != nil {
 			if errors.Is(err, tableBusy) {
 				s.Log.Warn("действие отклонено: стол занят", "session", p.session)
