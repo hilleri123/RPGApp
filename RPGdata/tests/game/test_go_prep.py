@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 import asyncio
 import json
+import re
 
 import asyncpg
 import httpx
@@ -7243,5 +7244,95 @@ async def test_player_actions_socket_answer_like_python(server):
         go, py = await state(go_t), await state(py_t)
         assert go == py, f"{i} {kind} {raw}\n" + differ(go, py)
     assert "#444444" in json.dumps(go, ensure_ascii=False) and go["journal"], go
+    await py_m.close()
+    await py_a.close()
+
+
+async def test_observer_actions_socket_answer_like_python(server):
+    """Наблюдателей ведёт Go: список в документе стола — как у Python."""
+    import redis.asyncio as aioredis
+
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+
+    async def observers(t) -> list:
+        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+        try:
+            raw = await client.execute_command("JSON.GET", f"launched:{t.launched_id}", ".observers")
+        finally:
+            await client.aclose()
+        return json.loads(raw, object_pairs_hook=lambda pairs: [list(p) for p in pairs]) if raw else raw
+
+    async def code(t, n: int, mangle: bool) -> str:
+        found = [dict(o)["code"] for o in await observers(t) or []]
+        if n >= len(found):
+            return "NOPE42"
+        c = found[n]
+        # Тот же код, как его набрал бы человек: строчными, с дефисом и пробелами.
+        return f"  {c[:3].lower()}-{c[3:]} " if mangle else c
+
+    async def resolve(t, raw: Any) -> Any:
+        if isinstance(raw, dict):
+            return {k: await resolve(t, v) for k, v in raw.items()}
+        if isinstance(raw, str) and raw.startswith(("obs:", "typed:")):
+            kind, n = raw.split(":")
+            return await code(t, int(n), kind == "typed")
+        if isinstance(raw, str) and raw.startswith("place:"):
+            return t.place(raw.split(":", 1)[1])
+        if isinstance(raw, str) and raw.startswith("scene:"):
+            return next((k for k, v in (await canvas_names(t)).items() if v == raw), None)
+        return raw
+
+    async def state(t) -> Any:
+        names = await table_names(t)
+        listed = await observers(t)
+        if not listed:
+            return listed
+        out = by_names(listed, names)
+        for i, o in enumerate(out):
+            for pair in o:
+                if pair[0] == "code":
+                    # Код случайный, но вид тот же: шесть знаков из алфавита без 0/O и 1/I/L.
+                    assert re.fullmatch(r"[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}", pair[1]), pair
+                    pair[1] = f"code:{i}"
+        return out
+
+    steps = [
+        ("m", "add_scene", {"location_id": "place:Деревня"}),
+        ("m", "create_observer", {}),
+        ("m", "create_observer", {}),
+        ("m", "create_observer", {}),
+        ("m", "update_observer", {"observer": {"code": "obs:0", "scene_id": "scene:Сцена 1"}}),
+        ("m", "update_observer", {"observer": {"code": "obs:0", "scene_id": "scene:Сцена 1"}}),
+        ("m", "update_observer", {"observer": {"code": "typed:1", "location_id": "place:Лес"}}),
+        ("m", "update_observer", {"observer": {"code": "typed:0"}}),
+        ("m", "update_observer", {"observer": {"code": "NOPE42", "scene_id": None}}),
+        ("m", "update_observer", {"observer": {"code": 5}}),
+        ("m", "update_observer", {"observer": {"code": "obs:2", "scene_id": "x"}}),
+        ("m", "update_observer", {"observer": None}),
+        ("m", "update_observer", {}),
+        ("m", "delete_observer", {"code": "typed:1"}),
+        ("m", "delete_observer", {"code": "typed:5"}),
+        ("m", "delete_observer", {"code": None}),
+        ("a", "create_observer", {}),
+        ("a", "delete_observer", {"code": "obs:0"}),
+        ("m", "delete_observer", {"code": "obs:0"}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+        go, py = await state(go_t), await state(py_t)
+        assert go == py, f"{i} {kind} {raw}\n" + differ(go, py)
+    assert go and len(go) == 1 and "location:Лес" not in json.dumps(go, ensure_ascii=False), go
     await py_m.close()
     await py_a.close()
