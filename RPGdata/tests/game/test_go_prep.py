@@ -9329,3 +9329,158 @@ async def test_table_state_answers_like_python(server):
         await go_http.aclose()
         await py_http.aclose()
         await table.close()
+
+
+async def test_session_init_matches_python(server):
+    """Оболочку session_init Go собирает рядом с Python и сверяет по смыслу: и у голого стола, и у стола
+    с показом, рассылками, ответами, наблюдателями, временем, музыкой и рисунками на карте."""
+    import redis.asyncio as aioredis
+
+    t = await world.Table(server).gather(extras=True)
+    stray = str(uuid.uuid4())
+
+    def verdicts(since: int) -> list[str]:
+        text = server.log_path.read_bytes()[since:].decode(errors="replace")
+        return [line for line in text.splitlines() if "session_init:" in line and t.session_id in line]
+
+    async def wait_verdicts(since: int, count: int) -> list[str]:
+        for _ in range(100):
+            got = verdicts(since)
+            if len(got) >= count:
+                return got
+            await asyncio.sleep(0.05)
+        return verdicts(since)
+
+    mark = server.log_path.stat().st_size
+    await t.start()
+    got = await wait_verdicts(mark, 3)
+    assert len(got) >= 3 and all("Go совпал с Python" in line for line in got), got
+
+    async def resolve(raw: Any) -> Any:
+        if isinstance(raw, dict):
+            return {k: await resolve(v) for k, v in raw.items()}
+        if isinstance(raw, list):
+            return [await resolve(v) for v in raw]
+        if not isinstance(raw, str) or ":" not in raw:
+            return raw
+        kind, name = raw.split(":", 1)
+        if kind in ("place", "npc", "item", "hero"):
+            return {"place": t.place, "npc": t.npc, "item": t.item, "hero": t.hero}[kind](name) or stray
+        if kind in ("scene", "canvas", "overlay"):
+            want = f"{kind}:{name}"
+            return next((k for k, v in (await canvas_names(t)).items() if v == want), None) or stray
+        if kind == "dispatch":
+            client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+            try:
+                listed = json.loads(await client.execute_command("JSON.GET", f"launched:{t.launched_id}",
+                                                                 ".dispatches"))
+            finally:
+                await client.aclose()
+            return listed[int(name)]["id"] if int(name) < len(listed) else stray
+        if kind == "note":
+            conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+            try:
+                return await conn.fetchval("SELECT id::text FROM note WHERE scenario_id = $1 AND name = $2",
+                                           uuid.UUID(t.launched_id), name) or stray
+            finally:
+                await conn.close()
+        return raw
+
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        track = await conn.fetchval("SELECT id::text FROM audio_track WHERE created_by = $1 ORDER BY ctid LIMIT 1",
+                                    uuid.UUID(str(t.gm.id)))
+    finally:
+        await conn.close()
+    s1, s2, c0 = "scene:Сцена 1", "scene:Сцена 2", "canvas:Сцена 1:0"
+    seats = {"m": t.m, "a": t.a, "b": t.b}
+    # Пометки мастера на персонаже: игрок получает своего персонажа без них.
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        await conn.execute("UPDATE player_character SET tags = $2 WHERE id = $1", uuid.UUID(t.hero("Бран")),
+                           json.dumps(["секрет"]))
+        await conn.execute("INSERT INTO counter (id, scenario_id, name, value) VALUES ($1, $2, 'Тревога', 2)",
+                           uuid.uuid4(), uuid.UUID(t.launched_id))
+    finally:
+        await conn.close()
+    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+    try:
+        await client.publish("core:scenario_changed", json.dumps(
+            {"scenario_id": t.launched_id, "fields": ["characters", "counters"], "deleted_id": None}))
+    finally:
+        await client.aclose()
+    steps = [
+        ("m", "add_scene", {"location_id": "place:Деревня"}),
+        ("m", "add_scene", {"location_id": "place:Лес"}),
+        ("m", "move_to_scene", {"scene_id": s1, "npc_id": "npc:Гоблин"}),
+        ("m", "make_element_public", {"scene_id": s1, "npc_id": "npc:Гоблин", "public": True}),
+        ("m", "move_character_to_scene", {"scene_id": s1, "character_id": "hero:Бран"}),
+        ("m", "move_character_to_scene", {"scene_id": s2, "character_id": "hero:Искра"}),
+        ("m", "present_entity", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин", "data_access": "full"}),
+        ("m", "note_shown", {"note_id": "note:Слух", "characters_ids": ["hero:Бран"]}),
+        ("a", "note_create", {"note": {"name": "Догадка", "text": "Это мельник", "tags": ["улика"]}}),
+        ("a", "dispatch_note", {"note": {"name": "Весть", "text": "Иду к мельнице", "tags": ["срочно"],
+                                         "allowed_character_shown_json": ["hero:Искра"]}, "include_master": False}),
+        ("a", "dispatch_note", {"note": {"name": "Мастеру", "tags": ["вопрос"]}}),
+        ("m", "note_create", {"note": {"name": "Тайна", "text": "Ключ под камнем"}}),
+        ("m", "note_shown", {"note_id": "note:Тайна", "characters_ids": ["hero:Бран"]}),
+        ("a", "mark_dispatch_opened", {"dispatch_id": "dispatch:0"}),
+        ("m", "revoke_dispatch", {"dispatch_id": "dispatch:0"}),
+        ("m", "grant_entity_data_access", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин"}),
+        ("a", "add_message_reply", {"note_id": "note:Весть", "text": "Жду"}),
+        ("m", "add_message_reply", {"note_id": "note:Слух", "text": "Волки рядом"}),
+        ("m", "create_observer", {}),
+        ("m", "set_settings", {"settings": {"session_tags": ["evening"], "show_action_to_everyone": True}}),
+        ("m", "set_session_time", {"time": "2026-05-04T08:30:15"}),
+        ("m", "audio_command_enqueue_track", {"audio_track_id": track, "play": True}),
+        ("m", "audio_command_set_volume", {"volume": 0.25}),
+        ("m", "create_scene_canvases", {"scene_id": s1, "all_maps": True}),
+        ("m", "save_map_overlay", {"overlay": {"location_id": "place:Деревня", "canvas_id": c0, "name": "дым",
+                                               "scene": {"elements": [{"id": "r1", "x": 1.5}]}}}),
+        ("m", "save_map_overlay", {"overlay": {"location_id": "place:Деревня", "name": "чужой"}}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0, "mask_ids": ["overlay:дым"]}),
+    ]
+    refused = []
+    for i, (who, kind, raw) in enumerate(steps):
+        seat = seats[who]
+        ack = await seat.ack(await seat.send(kind, **await resolve(raw)))
+        if ack.get("ok") is False:
+            refused.append((i, kind))
+
+    # То, что сокет не пишет, но pydantic принимает: лишние ключи, целое вместо float, событие времени.
+    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+    key = f"launched:{t.launched_id}"
+    try:
+        await client.execute_command("JSON.SET", key, ".players[0].extra_key", json.dumps(1))
+        await client.execute_command("JSON.SET", key, ".audio_player.volume", json.dumps(1))
+        await client.execute_command("JSON.DEL", key, ".settings.hide_audio_name")
+        # Рассылка всем — без получателей.
+        first = json.loads(await client.execute_command("JSON.GET", key, ".dispatches[0]"))
+        await client.execute_command("JSON.ARRAPPEND", key, ".dispatches", json.dumps(
+            {**first, "id": str(uuid.uuid4()), "recipient_user_ids": [], "recipient_character_ids": [],
+             "revoked_at": None}))
+        await client.execute_command("JSON.ARRAPPEND", key, ".timeline.events", json.dumps({
+            "id": str(uuid.uuid4()), "kind": "scene_started", "title": "Сцена 1", "occurred_at": "2026-05-04T08:30:15Z",
+            "payload": {"a": [1, 2.5]}}))
+    finally:
+        await client.aclose()
+    await asyncio.sleep(0.3)
+
+    mark = server.log_path.stat().st_size
+    fresh = [await stand.Seat(person, t.session_id, role).open()
+             for person, role in ((t.gm, "master"), (t.p1, "player"), (t.p2, "player"))]
+    got = await wait_verdicts(mark, 3)
+    assert len(got) >= 3 and all("Go совпал с Python" in line for line in got), got
+    init = next(m for m in fresh[1].messages if m["msg_type"] == "session_init")
+    for key in ("presented_entity", "map_overlays", "message_replies", "dispatches", "notifications"):
+        assert init[key], (key, refused, init[key])
+    assert init["self_player"]["character"]["tags"] == [], init["self_player"]
+    master = next(m for m in fresh[0].messages if m["msg_type"] == "session_init")
+    for key in ("audio", "factories", "observers", "counters", "data_revealed_entities"):
+        assert master[key], (key, refused, master[key])
+    assert master["timeline"]["events"], master["timeline"]
+    assert any(d.get("revoked_at") for d in master["dispatches"]), (refused, master["dispatches"])
+    assert any(not d["recipient_user_ids"] for d in master["dispatches"]), master["dispatches"]
+    for seat in fresh:
+        await seat.close()
+    await t.close()
