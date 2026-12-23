@@ -9013,3 +9013,319 @@ async def test_action_operations_socket_answer_like_python(server):
     assert go["rows"]["Бран"][0]["hp"] == 7 and go["rows"]["Волк"][1] == ["ранен"], go["rows"]
     for seat in (py_m,):
         await seat.close()
+
+
+async def test_session_finish_answers_like_python(server):
+    """Конец игры ведёт Go: итог персонажа в строке игрока, заявка на ту же строку с историей игр, персонаж
+    и цвет на следующий подход, перенос кампании, мир запущенного сценария без игроков. Отказы — как у Python."""
+    from stand import eventually
+    import redis.asyncio as aioredis
+    table = await world.Table(server).gather(extras=True)
+    twin, guest = Twin(table.gm), Twin(table.p1)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    sockets: list = []
+    try:
+        await conn.execute("UPDATE scenario SET scenario_starts_at = '2020-01-01T10:00:00Z' WHERE id = $1", uuid.UUID(table.prep.id))
+        final = (await table.gm.post("/scenarios", {"name": "Финал", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        body = {"name": "Сага", "scenarios": [{"scenario_id": table.prep.id, "order_num": 1},
+                                             {"scenario_id": final, "order_num": 2}]}
+        ours = (await table.gm.post("/campaigns", body))["id"]
+        theirs = (await table.gm.post("/campaigns", body))["id"]
+        a, sa = await ready_lobby(table)
+        b, sb = await ready_lobby(table)
+        sockets += sa + sb
+        go = await table.gm.http.post(f"/campaigns/{ours}/start-session", json={"lobby_id": a})
+        py = await twin.py.post(f"/campaigns/{theirs}/start-session", json={"lobby_id": b})
+        assert go.status_code == py.status_code == 200, (go.text, py.text)
+        gs, ps = go.json()["session_id"], py.json()["session_id"]
+        sides = {gs: ours, ps: theirs}
+
+        async def launched_of(session: str) -> str:
+            return str(await conn.fetchval("SELECT launched_scenario_id FROM game_session WHERE id = $1", uuid.UUID(session)))
+
+        async def copy_of(session: str, hero: str) -> uuid.UUID:
+            return await conn.fetchval("""SELECT pc.id FROM player_character pc JOIN character_scenario cs
+                ON cs.character_id = pc.id WHERE cs.scenario_id = $1 AND pc.source_entity_id = $2""",
+                uuid.UUID(await launched_of(session)), uuid.UUID(table.prep.heroes[hero]))
+
+        # Сокеты открыты заранее: Python уже держит снимок сценария обеих игр.
+        seats = {gs: await table.p1.sit(gs, "player"),
+                 ps: await stand.Seat(table.p1, ps, "player", python=True).open()}
+        sockets += list(seats.values())
+        masters = {gs: await table.gm.sit(gs, "master"),
+                   ps: await stand.Seat(table.gm, ps, "master", python=True).open()}
+        sockets += list(masters.values())
+
+        # Итог отличается от заготовки; у Искры уже есть заявка со своей историей, у Брана — нет.
+        # Цвет игрока в мире стола свой, Волк в перенос кампании не едет.
+        for session in (gs, ps):
+            bran, iskra = await copy_of(session, "Бран"), await copy_of(session, "Искра")
+            await conn.execute("""UPDATE player_character SET data = jsonb_set(coalesce(data, '{}')::jsonb, '{hp}', '3')::json,
+                short_desc = 'ранен' WHERE id = $1""", bran)
+            await conn.execute("""INSERT INTO character_application (id, user_id, rule_id_str, name, status, created_at,
+                    updated_at, data, player_character_id)
+                VALUES ($1, $2, 'dungeon_world', 'Старая', 'approved', now(), now(),
+                    '{"старое": 1, "_history": [{"kind": "manual", "n": 1}]}', $3)""",
+                uuid.uuid4(), uuid.UUID(table.p2.id), iskra)
+            await conn.execute("""UPDATE npc SET tags = '["campaign_skip"]' WHERE scenario_id = $1 AND name = 'Волк'""",
+                               uuid.UUID(await launched_of(session)))
+            signal = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+            try:
+                await signal.execute_command("JSON.SET", f"launched:{await launched_of(session)}", "$.players[*].color",
+                                             '"#123456"')
+                # Строки правим мимо ядра. Python сбрасывает снимок по тому же сигналу, что шлёт Go, но только у своей
+                # игры: отдай Go финиш Python, тот взял бы прежнего Брана.
+                if session == ps:
+                    await signal.publish("core:scenario_changed", json.dumps(
+                        {"scenario_id": await launched_of(session), "fields": ["characters", "npcs"], "deleted_id": None}))
+            finally:
+                await signal.aclose()
+
+
+        # Отказы — на живой игре Go, ничего не меняя.
+        unknown = str(uuid.uuid4())
+        for what, (client, method, path, sent) in {
+            "игрок": (guest, "POST", f"/session/{gs}/finish", {"forced": False}),
+            "нет": (twin, "POST", f"/session/{unknown}/finish", {"forced": False}),
+            "не bool": (twin, "POST", f"/session/{gs}/finish", {"forced": "может"}),
+            "не объект": (twin, "POST", f"/session/{gs}/finish", [1]),
+            "не id": (twin, "POST", "/session/abc/finish", {}),
+            "удалить: игрок": (guest, "DELETE", f"/session/{gs}", None),
+            "удалить: нет": (twin, "DELETE", f"/session/{unknown}", None),
+        }.items():
+            kwargs = {} if sent is None else {"json": sent}
+            go, py = await client.both(method, path, **kwargs)
+            if "json" not in go.headers.get("content-type", "") or "json" not in py.headers.get("content-type", ""):
+                assert (go.status_code, go.text) == (py.status_code, py.text), (what, go.text, py.text)
+                continue
+            same(go, py, what)
+        go = await table.gm.http.post(f"/session/{gs}/finish")
+        py = await twin.py.post(f"/session/{gs}/finish")
+        same(go, py, "без тела")
+
+        async def state(session: str) -> dict:
+            s = uuid.UUID(session)
+            launched = await launched_of(session)
+            base = await game_state(conn, session, {sides[session]: "CAMPAIGN"})
+            players = [dict(r) for r in await conn.fetch("""SELECT user_id::text, color,
+                    finished_with_character_data::text AS result FROM player WHERE game_session_id = $1 ORDER BY user_id""", s)]
+            for p in players:
+                p["result"] = json.loads(p["result"]) if p["result"] else None
+            apps = [dict(r) for r in await conn.fetch("""SELECT a.user_id::text, a.rule_id_str, a.name, a.status::text,
+                    a.source_kind, a.source_session_id::text, a.source_player_id::text, a.is_result_snapshot,
+                    a.data::text, a.tags::text, a.short_desc, a.story, a.icon_url, a.img_url, a.player_character_id::text,
+                    a.updated_at > a.created_at AS touched
+                FROM character_application a JOIN character_scenario cs ON cs.character_id = a.player_character_id
+                WHERE cs.scenario_id = $1 ORDER BY a.user_id""", uuid.UUID(launched))]
+            for x in apps:
+                x["data"], x["tags"] = json.loads(x["data"] or "null"), json.loads(x["tags"] or "null")
+            remembered = [dict(r) for r in await conn.fetch("""SELECT user_id::text, character_id::text, color
+                FROM launched_scenario_player WHERE launched_scenario_id = $1 ORDER BY user_id""", uuid.UUID(launched))]
+            bound = [dict(r) for r in await conn.fetch("""SELECT pc.source_entity_id::text, pc.bound_user_id::text
+                FROM player_character pc JOIN character_scenario cs ON cs.character_id = pc.id
+                WHERE cs.scenario_id = $1 ORDER BY pc.source_entity_id""", uuid.UUID(launched))]
+            camp = dict(await conn.fetchrow("""SELECT current_step_index, carryover_state::text AS carry FROM campaign
+                WHERE id = $1""", uuid.UUID(sides[session])))
+            camp["carry"] = json.loads(camp["carry"] or "null")
+            text = json.dumps({"players": players, "apps": apps, "remembered": remembered, "bound": bound,
+                               "campaign": camp}, ensure_ascii=False, sort_keys=True)
+            for old, new in {session: "SESSION", launched: "LAUNCHED", sides[session]: "CAMPAIGN"}.items():
+                text = text.replace(old, new)
+            for r in await conn.fetch("SELECT id::text FROM player WHERE game_session_id = $1", s):
+                text = text.replace(r["id"], "PLAYER")
+            people = {table.gm.id, table.p1.id, table.p2.id, table.prep.id, *table.prep.heroes.values()}
+            seen: dict[str, str] = {}
+            text = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+                          lambda m: m.group(0) if m.group(0) in people else seen.setdefault(m.group(0), f"id{len(seen)}"), text)
+            return {**base, **json.loads(text)}
+
+        go = await table.gm.http.post(f"/session/{gs}/finish", json={"forced": False})
+        py = await twin.py.post(f"/session/{ps}/finish", json={"forced": False})
+        assert go.status_code == py.status_code == 200, (go.text, py.text)
+        go_body = json.loads(go.text.replace(ours, "CAMPAIGN"))
+        py_body = json.loads(py.text.replace(theirs, "CAMPAIGN"))
+        assert go_body == py_body, differ(go_body, py_body)
+        assert go_body["campaign"]["has_next"] and go_body["campaign"]["next_step_index"] == 1, go_body
+
+        # Игрок узнаёт о конце сразу.
+        for session, seat in seats.items():
+            await eventually(lambda s=seat: s.refused, what="конец игры у игрока")
+        go_msg, py_msg = [{**seats[x].refused, "session_id": "SESSION"} for x in (gs, ps)]
+        assert seats[gs].refused["session_id"] == gs and go_msg == py_msg, (go_msg, py_msg)
+        await asyncio.sleep(0.5)
+        assert [masters[x].refused for x in (gs, ps)] == [None, None], "мастер идёт по ответу, его сокет не закрывают"
+
+        mine, ref = await state(gs), await state(ps)
+        assert mine == ref, f"после финиша:\n{differ(mine, ref)}"
+        assert mine["game"]["is_active"] is False and mine["game"]["status"] == "finished_ok", mine["game"]
+        assert mine["runtime"]["players"] == [] and mine["runtime"]["approach_session_id"] is None, mine["runtime"]
+        assert all(p["result"] for p in mine["players"]), mine["players"]
+        iskra = next(x for x in mine["apps"] if x["user_id"] == table.p2.id)
+        assert [h["kind"] for h in iskra["data"]["_history"]] == ["manual", "session_result"], iskra
+        assert len(mine["apps"]) == 2 and all(x["source_kind"] == "session_result" for x in mine["apps"]), mine["apps"]
+        assert mine["campaign"]["current_step_index"] == 1 and mine["campaign"]["carry"]["characters_by_user"], mine["campaign"]
+        assert "Волк" not in {n["name"] for n in mine["campaign"]["carry"]["npcs"]}, mine["campaign"]["carry"]["npcs"]
+        assert {p["color"] for p in mine["remembered"]} == {"#123456"}, mine["remembered"]
+        assert {p["result"]["short_desc"] for p in mine["players"] if p["user_id"] == table.p1.id} == {"ранен"}
+        # Финиш провёл сам Go: заявка Брана и конец игры — одна транзакция, одно now(). У Python это два момента.
+        stamps = """SELECT a.created_at = g.finished_at FROM character_application a JOIN game_session g
+            ON g.id = a.source_session_id WHERE g.id = $1 AND a.user_id = $2"""
+        assert await conn.fetchval(stamps, uuid.UUID(gs), uuid.UUID(table.p1.id)) is True
+        assert await conn.fetchval(stamps, uuid.UUID(ps), uuid.UUID(table.p1.id)) is False
+
+        # Повторный финиш закрытой игры — тот же ответ.
+        go = await table.gm.http.post(f"/session/{gs}/finish", json={"forced": True})
+        py = await twin.py.post(f"/session/{ps}/finish", json={"forced": True})
+        same(go, py, "второй финиш")
+        assert await state(gs) == await state(ps)
+
+        # Прерванная игра на свежей копии: без итогов и переноса, копия закрыта, мир стёрт.
+        c, sc = await ready_lobby(table, name="Прервём")
+        d, sd = await ready_lobby(table, name="Прервём")
+        sockets += sc + sd
+        await sc[0].send("start_session")
+        await eventually(lambda: sc[0].session_id or sc[0].errors, timeout=20, what="старт через Go")
+        assert sc[0].session_id, sc[0].errors
+        gi, pi = sc[0].session_id, (await python_start(twin, d))["message"]["session_id"]
+        go = await table.gm.http.post(f"/session/{gi}/finish", json={"forced": True, "close_launched_scenario": True})
+        py = await twin.py.post(f"/session/{pi}/finish", json={"forced": True, "close_launched_scenario": True})
+        same(go, py, "прервать и закрыть копию")
+        for session in (gi, pi):
+            sides[session] = ours
+        mine, ref = await state(gi), await state(pi)
+        mine.pop("campaign"), ref.pop("campaign")
+        assert mine == ref, f"прервано:\n{differ(mine, ref)}"
+        assert mine["game"]["status"] == "finished_forced" and mine["runtime"] is None, mine
+        assert all(p["result"] for p in mine["players"]), mine
+        closed = [r["lifecycle_status"] for r in await conn.fetch(
+            "SELECT lifecycle_status FROM scenario WHERE id = ANY($1::uuid[])",
+            [uuid.UUID(await launched_of(x)) for x in (gi, pi)])]
+        assert closed == ["closed", "closed"], closed
+
+        # Удалить: рабочие строки стола и мир. Строка игры остаётся.
+        e, se = await ready_lobby(table, name="Удалим")
+        f, sf = await ready_lobby(table, name="Удалим")
+        sockets += se + sf
+        await se[0].send("start_session")
+        await eventually(lambda: se[0].session_id or se[0].errors, timeout=20, what="старт через Go")
+        gd, pd = se[0].session_id, (await python_start(twin, f))["message"]["session_id"]
+        for session in (gd, pd):
+            master = await table.gm.sit(session, "master")
+            sockets.append(master)
+            await master.act("add_scene", location_id=next(b["id"] for b in master.all("location")))
+            await eventually(lambda s=master: s.all("scene"), what="сцена у мастера")
+        # Сигнал Python о сцене должен дойти до удаления: иначе он ищет мир, которого уже нет.
+        await asyncio.sleep(1)
+        go = await table.gm.http.delete(f"/session/{gd}")
+        py = await twin.py.delete(f"/session/{pd}")
+        same(go, py, "удалить")
+        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+        try:
+            for session in (gd, pd):
+                assert await conn.fetchval("SELECT count(*) FROM session_scene WHERE session_id = $1", uuid.UUID(session)) == 0
+                assert await conn.fetchval("SELECT is_active FROM game_session WHERE id = $1", uuid.UUID(session)) is True
+                assert not await client.exists(f"launched:{await launched_of(session)}")
+        finally:
+            await client.aclose()
+        go, py = await twin.both("DELETE", f"/session/{gd}")
+        same(go, py, "удалить снова")
+    finally:
+        for socket in sockets:
+            await socket.close()
+        await conn.close()
+        await twin.close()
+        await guest.close()
+        await table.close()
+
+
+async def test_table_state_answers_like_python(server):
+    """Что с комнатами сервиса стола, отвечает Go: игра открыта или закрыта и что в ней играет, лобби стало
+    игрой или показывает комнату, музыка переходит в комнату и обратно. Ответ — как у Python."""
+    from stand import eventually
+    from test_auth import service_token
+    import redis.asyncio as aioredis
+    table = await world.Table(server).gather(extras=True)
+    chorus = (await table.gm.http.post("/audio/presets", json={"audio_track_id": table.prep.track, "name": "Припев",
+                                                               "start_sec": 10, "end_sec": 20, "loop": True, "volume": 0.5})).json()
+    await table.start()
+    bridge = await service_token(server, "table-bridge", "dev-table-bridge")
+    go_http = httpx.AsyncClient(base_url=server.http, headers=bridge, timeout=30)
+    py_http = httpx.AsyncClient(base_url=f"http://127.0.0.1:{server.python_port}", headers=bridge, timeout=30)
+    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+    sockets: list = []
+    try:
+        m, sid = table.m, table.session_id
+        ack = await m.ack(await m.send("audio_command_enqueue_track", audio_track_id=table.prep.track,
+                                       preset_id=chorus["id"]))
+        assert ack.get("ok"), ack
+        await eventually(lambda: m.init["audio_player"]["playing"], what="музыка играет")
+        ack = await m.ack(await m.send("audio_command_set_volume", volume=0.8))
+        assert ack.get("ok"), ack
+        lobby = (await table.gm.post("/lobby", {"name": "Новый вечер", "max_players": 4}))["id"]
+        gm = await table.gm.lobby(lobby, "master")
+        sockets.append(gm)
+        key = f"launched:{table.launched_id}"
+
+        async def via() -> str:
+            return json.loads(await client.execute_command("JSON.GET", key, "$.audio_player.via"))[0]
+
+        async def both(rooms: dict, what: str) -> dict:
+            go = await go_http.post("/internal/tables/state", json={"rooms": rooms})
+            py = await py_http.post("/internal/tables/state", json={"rooms": rooms})
+            a, b = shape(go), shape(py)
+            assert a == b, f"{what}:\n{differ(a, b)}"
+            return go.json() if go.status_code == 200 else {}
+
+        room = {"room_url": "https://peregovorka.mos.ru/room/r1", "password": "п"}
+        rooms = {
+            f"session:{sid}": {},
+            f"session:{uuid.uuid4()}": {"music": False},
+            f"lobby:{table.lobby_id}": room,
+            f"lobby:{uuid.uuid4()}": room,
+            "session:криво": {},
+            "без двоеточия": {},
+            f"session:{{{sid.upper()}}}": {},
+            f"другое:{lobby}": {**room, "лишнее": 1},
+        }
+        got = await both(rooms, "все комнаты")
+        assert list(got) == [k for k in rooms if k not in ("session:криво", "без двоеточия")], got
+        audio = got[f"session:{sid}"]["audio"]
+        assert audio["playing"] and abs(audio["volume"] - 0.4) < 1e-9 and audio["path"].startswith("audio/"), audio
+        assert (audio["start_sec"], audio["end_sec"], audio["loop"]) == (10.0, 20.0, True), audio
+        assert audio["position_at"].endswith("+00:00"), audio
+        assert got[f"lobby:{table.lobby_id}"] == {"state": "moved", "moved_to": f"session:{sid}"}
+        doc = json.loads(await client.execute_command("JSON.GET", f"lobby:{lobby}"))
+        assert (doc["jitsi_room_url"], doc["jitsi_password"]) == (room["room_url"], room["password"]), doc
+        await eventually(lambda: gm.state.get("jitsi_room_url") == room["room_url"], what="ссылка видна в лобби")
+
+        # Музыка в комнате: очередь переходит туда и обратно, отметка «слышно» живёт, пока слышно.
+        label = f"session:{sid}"
+        go = await go_http.post("/internal/tables/state", json={"rooms": {label: {"music": True}}})
+        assert go.status_code == 200 and await via() == "jitsi" and await client.hexists("table:heard", sid)
+        await eventually(lambda: m.init["audio_player"].get("via") == "jitsi", what="мастер видит: музыка в комнате")
+        await both({label: {"music": True}}, "слышно в комнате")
+        go = await go_http.post("/internal/tables/state", json={"rooms": {label: {"music": False}}})
+        assert go.status_code == 200 and await via() == "web" and not await client.hexists("table:heard", sid)
+        await eventually(lambda: m.init["audio_player"].get("via") == "web", what="музыка снова в браузерах")
+
+        # Тело, которое разбирает pydantic, — Python.
+        for what, body in {"не объект": [1], "без комнат": {}, "не bool": {"rooms": {label: {"music": "да"}}},
+                           "много": {"rooms": {f"session:{uuid.uuid4()}": {} for _ in range(201)}}}.items():
+            go = await go_http.post("/internal/tables/state", json=body)
+            py = await py_http.post("/internal/tables/state", json=body)
+            same(go, py, what)
+        async with httpx.AsyncClient(base_url=server.http) as a, \
+                httpx.AsyncClient(base_url=f"http://127.0.0.1:{server.python_port}") as b:
+            same(await a.post("/internal/tables/state", json={"rooms": {}}),
+                 await b.post("/internal/tables/state", json={"rooms": {}}), "без токена")
+
+        await table.finish()
+        await both({label: {}}, "игра кончилась")
+        await both({f"lobby:{table.lobby_id}": room}, "лобби после игры")
+    finally:
+        for socket in sockets:
+            await socket.close()
+        await client.aclose()
+        await go_http.aclose()
+        await py_http.aclose()
+        await table.close()
