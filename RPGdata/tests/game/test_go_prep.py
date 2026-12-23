@@ -7134,3 +7134,114 @@ async def test_settings_socket_answer_like_python(server):
         assert seen[0] == seen[1] == dict(go["settings"]), (who, seen)
     await py_m.close()
     await py_a.close()
+
+
+async def test_player_actions_socket_answer_like_python(server):
+    """Цвет игрока и снятие персонажа ведёт Go: документ, строки player, сцены и журнал — как у Python."""
+    import redis.asyncio as aioredis
+
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    stray = str(uuid.uuid4())
+
+    async def players(t) -> list:
+        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+        try:
+            return json.loads(await client.execute_command("JSON.GET", f"launched:{t.launched_id}", ".players"),
+                              object_pairs_hook=lambda pairs: [list(p) for p in pairs])
+        finally:
+            await client.aclose()
+
+    async def names_of(t) -> dict:
+        names = await table_names(t)
+        for p in await players(t):
+            body = dict((k, v) for k, v in p)
+            user = dict((k, v) for k, v in body["user"]) if body.get("user") else {}
+            names[str(body["id"])] = "player:" + names.get(str(user.get("id")), "?")
+        return names
+
+    async def resolve(t, raw: Any) -> Any:
+        if isinstance(raw, dict):
+            return {k: await resolve(t, v) for k, v in raw.items()}
+        if not isinstance(raw, str) or ":" not in raw:
+            return raw
+        kind, name = raw.split(":", 1)
+        if kind == "player":
+            return next((k for k, v in (await names_of(t)).items() if v == raw), stray)
+        if kind == "place":
+            return t.place(name)
+        if kind == "hero":
+            return next((k for k, v in (await table_names(t)).items() if v == raw), stray)
+        if kind == "scene":
+            return next((k for k, v in (await canvas_names(t)).items() if v == raw), None) or stray
+        return raw
+
+    async def state(t) -> dict:
+        names = await names_of(t)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            rows = sorted([names.get(str(r["id"]), "?"), r["color"], names.get(str(r["character_id"]), r["character_id"]),
+                           r["snapshot"], r["character_source_type"]] for r in await conn.fetch(
+                "SELECT id, color, character_id, character_snapshot IS NOT NULL AS snapshot, character_source_type"
+                " FROM player WHERE game_session_id = $1", uuid.UUID(t.session_id)))
+            scenes = [[json_pairs(r["body"]), r["version"]] for r in await conn.fetch(
+                "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1"
+                " ORDER BY (body->>'_position')::int, id", uuid.UUID(t.session_id))]
+            journal = sorted(names.get(str(r["object_id"]), "?") for r in await conn.fetch(
+                "SELECT object_id FROM object_change WHERE session_id = $1 AND object_type = 'player_character'"
+                " AND version = 0 AND op = 'updated'", uuid.UUID(t.session_id)))
+        finally:
+            await conn.close()
+        for body, _ in scenes:
+            for pair in list(body):
+                if pair[0] in ("datetime", "id"):
+                    body.remove(pair)
+        def strip(body: Any) -> Any:
+            # Люди, время входа и снимка — свои у каждого стола.
+            if isinstance(body, list) and all(isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) for x in body):
+                return [[k, strip(v)] for k, v in body
+                        if k not in ("captured_at", "joined_at", "name", "email", "full_name", "tg", "telegram_id")]
+            if isinstance(body, list):
+                return [strip(x) for x in body]
+            return body
+
+        docs = [strip(p) for p in await players(t)]
+        return by_names({"rows": rows, "players": docs, "scenes": scenes, "journal": journal}, names)
+
+    steps = [
+        ("m", "add_scene", {"location_id": "place:Деревня"}),
+        ("m", "move_character_to_scene", {"scene_id": "scene:Сцена 1", "character_id": "hero:Бран"}),
+        ("m", "master_set_player_color", {"player_id": "player:первый", "color": "#123456"}),
+        ("m", "master_set_player_color", {"player_id": stray, "color": "#000000"}),
+        ("m", "master_set_player_color", {"player_id": "player:первый", "color": 5}),
+        ("m", "master_set_player_color", {"player_id": "player:первый"}),
+        ("a", "master_set_player_color", {"player_id": "player:первый", "color": "#ffffff"}),
+        ("m", "master_deselect_character", {"player_id": "player:первый"}),
+        ("m", "master_deselect_character", {"player_id": "player:первый"}),
+        ("m", "master_deselect_character", {"player_id": stray}),
+        ("m", "master_set_player_color", {"player_id": "player:вторая", "color": "тёмно-синий"}),
+        ("m", "master_assign_character", {"player_id": "player:первый", "character_id": "hero:Бран"}),
+        ("m", "master_set_player_color", {"player_id": "player:первый", "color": "#0000ff"}),
+        ("m", "master_set_player_color", {"player_id": "player:первый", "color": "#00ff00"}),
+        ("m", "master_deselect_character", {"player_id": "player:вторая"}),
+        ("m", "master_set_player_color", {"player_id": "player:вторая", "color": "#333333"}),
+        ("m", "master_set_player_color", {"player_id": "player:первый", "color": "#444444"}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+        go, py = await state(go_t), await state(py_t)
+        assert go == py, f"{i} {kind} {raw}\n" + differ(go, py)
+    assert "#444444" in json.dumps(go, ensure_ascii=False) and go["journal"], go
+    await py_m.close()
+    await py_a.close()
