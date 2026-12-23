@@ -35,6 +35,7 @@ type liveWorld struct {
 	// Списки рабочего состояния — тела как у SceneInner, ActionRecord и прочих, по порядку.
 	scenes, actions, logs, audio []map[string]any
 	scenesStored                 bool    // сцены лежат в session_scene, а не только в документе Redis
+	docLists                     bool    // в документе Redis ещё есть списки, которые Python перенесёт в базу
 	logsStored                   bool    // журнал лежит в session_log_line или пуст и в документе
 	currentTime                  *string // timeline.current_time
 
@@ -132,24 +133,29 @@ func (s *Server) loadLive(ctx context.Context, session uuid.UUID) (*liveWorld, e
 			Character   any            `json:"character"`
 		} `json:"players"`
 		Settings map[string]any `json:"settings"`
-		Timeline struct {
+		Timeline *struct {
 			CurrentTime *string `json:"current_time"`
 		} `json:"timeline"`
 		Scenes     []any `json:"scenes"`
 		Actions    []any `json:"actions"`
 		Logs       []any `json:"logs"`
 		AudioQueue []any `json:"audio_queue"`
+		MapOverlay []any `json:"map_overlays"`
 	}
 	if err := decodeNumbers([]byte(raw), &doc); err != nil {
 		return nil, fmt.Errorf("мир игры %s: %w", session, err)
 	}
-	w := &liveWorld{session: session, launched: launched, rule: doc.RuleIDStr, audioMode: "local",
-		currentTime: doc.Timeline.CurrentTime}
+	w := &liveWorld{session: session, launched: launched, rule: doc.RuleIDStr, audioMode: "local"}
+	if doc.Timeline != nil {
+		w.currentTime = doc.Timeline.CurrentTime
+	}
 	scenario, ok := pyUUID(doc.ScenarioID)
 	if !ok {
 		return nil, fmt.Errorf("мир игры %s без сценария", session)
 	}
 	w.scenario = scenario
+	w.docLists = len(doc.Scenes) > 0 || len(doc.Actions) > 0 || len(doc.Logs) > 0 || len(doc.AudioQueue) > 0 ||
+		len(doc.MapOverlay) > 0 || doc.Timeline == nil
 	if m := uidOf(doc.Master.ID); m != nil {
 		w.master = *m
 	}
