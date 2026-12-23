@@ -36,6 +36,8 @@ type Server struct {
 	TablePublicURL string
 	// Transcript — сервис записей стола и итогов игры.
 	Transcript *Transcript
+	// FeedbackDir — папка комментариев тестировщика. Только на деве: пустая — ручек нет.
+	FeedbackDir string
 	// Python — адрес ядра на Python: всё, что ещё не переехало.
 	Python *url.URL
 	// Rules — сервис правил: проверка карточек.
@@ -114,6 +116,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.reportRoutes(mux)
 	s.approachPackRoutes(mux)
 	s.deleteRoutes(mux)
+	s.flaticonRoutes(mux)
+	s.feedbackRoutes(mux)
 	s.scenarioRoutes(mux)
 	s.noteRoutes(mux)
 	s.counterRoutes(mux)

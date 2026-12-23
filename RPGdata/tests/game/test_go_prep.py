@@ -4805,3 +4805,93 @@ async def test_scenario_icon_answers_like_python(server):
             await t.close()
         for p in (gm, other):
             await p.close()
+
+
+async def test_dev_feedback_writes_like_python(server):
+    """Python пишет в настоящую папку дева, поэтому сам он комментарий не создаёт: ожидаемые
+    meta.json и comment.md собирают его же функции, а Go пишет в папку стенда."""
+    from datetime import datetime
+    from pathlib import Path
+
+    from app.routes import dev_feedback as py_feedback
+
+    gm = await stand.Person(server, name("тестировщик")).sign_up()
+    twin = Twin(gm)
+    root = server.media.parent / f"rpg-game-tests-feedback-{server.port}"
+    try:
+        for what, data in {"пусто": {"title": " ", "text": ""}, "нет полей": {}}.items():
+            go, py = await twin.both("POST", "/dev/feedback", data=data)
+            same(go, py, f"отзыв: {what}")
+        go, py = await twin.both("POST", "/dev/feedback", json={"title": "x"})
+        same(go, py, "отзыв: JSON вместо формы")
+        go, py = await twin.both("GET", "/dev/feedback?limit=x")
+        same(go, py, "отзывы: кривой limit")
+
+        errors = [{"at": f"10:{i:02d}", "kind": "fetch", "message": "строка\nвторая" * (60 if i == 40 else 1)} for i in range(41)]
+        meta = {"title": "старый", "context": {"role": "master", "viewport": "1280x720", "session_id": "", "lobby_id": 5},
+                "errors": errors, "nested": {"b": [1, 2.5, {"c": None}], "a": "ё<&>"}}
+        cases = [
+            (gm.http, {"title": "Кнопка «Готово» не жмётся!", "text": "  Жму — ничего.  ", "url": "http://x/lobby/1",
+                       "meta": json.dumps(meta, ensure_ascii=False)}, {"screenshot": ("s.png", b"\x89PNG shot", "image/png")}),
+            (httpx.AsyncClient(base_url=server.http), {"text": "без заголовка", "meta": "не json"}, None),
+        ]
+        made = []
+        for client, data, files in cases:
+            done = await client.post("/dev/feedback", data=data, files=files)
+            assert done.status_code == 200, done.text
+            folder = done.json()["folder"]
+            made.append(folder)
+            target = root / folder
+            written = json.loads((target / "meta.json").read_text(encoding="utf-8"))
+            created = datetime.fromisoformat(written["created_at"])
+            who = None if client is not gm.http else {"id": gm.id, "name": gm.name, "is_admin": False}
+            try:
+                expected = json.loads(data.get("meta") or "{}")
+            except json.JSONDecodeError:
+                expected = {"raw": data["meta"][:10000]}
+            expected = {**expected, "title": data.get("title", ""), "text": data.get("text", ""), "url": data.get("url", ""),
+                        "user": who, "created_at": created.isoformat()}
+            assert (target / "meta.json").read_text(encoding="utf-8") == json.dumps(expected, ensure_ascii=False, indent=2)
+            comment = py_feedback._comment_md(title=data.get("title", ""), text=data.get("text", ""), url=data.get("url", ""),
+                                              who=who, meta=expected, created=created, folder=folder)
+            assert (target / "comment.md").read_text(encoding="utf-8") == comment
+            assert folder == f"{created.strftime('%Y-%m-%d_%H-%M-%S')}_{py_feedback._slug(data.get('title', ''))}"
+            assert (target / "screenshot.png").exists() is bool(files)
+            if client is not gm.http:
+                await client.aclose()
+        listed = (await gm.http.get("/dev/feedback")).json()
+        mine = {row["folder"]: row for row in listed if row["folder"] in made}
+        assert mine[made[0]]["has_screenshot"] and mine[made[0]]["title"] == cases[0][1]["title"]
+        assert not mine[made[1]]["has_screenshot"] and mine[made[1]]["title"] == ""
+    finally:
+        await twin.close()
+        await gm.close()
+
+
+async def test_flaticon_answers_like_python(server):
+    """Без сети: подписи авторов и проверки запроса. Сам поиск и скачивание идут во Flaticon."""
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    twin = Twin(gm)
+    try:
+        icon = uuid.uuid4().int % 10**8 + 1
+        for what, body in {"новый": {"icon_id": icon, "author_name": "  Good   Ware "}, "тот же": {"icon_id": icon, "author_name": "Freepik"},
+                           "без имени": {"icon_id": icon + 1}, "ноль": {"icon_id": 0}, "строка": {"icon_id": "7"},
+                           "дробь": {"icon_id": 1.5}, "нет id": {"author_name": "x"}, "имя числом": {"icon_id": 3, "author_name": 5},
+                           "список": [1]}.items():
+            go, py = await twin.both("POST", "/integrations/flaticon/credits", json=body)
+            same(go, py, f"подпись: {what}")
+        go, py = await twin.both("GET", "/integrations/flaticon/credits")
+        same(go, py, "подписи")
+        names = [row["author_name"] for row in go.json()["items"]]
+        assert "Freepik" in names and "Flaticon" in names and len(names) == len(set(names))
+        for what, path in {"пустой поиск": "/integrations/flaticon/search?q=%20%20", "без запроса": "/integrations/flaticon/search",
+                           "не номер": "/integrations/flaticon/icons/abc"}.items():
+            go, py = await twin.both("GET", path)
+            same(go, py, what)
+        async with httpx.AsyncClient(base_url=server.http) as anon:
+            assert (await anon.get("/integrations/flaticon/search?q=кот")).status_code == 401
+            assert (await anon.post("/integrations/flaticon/credits", json={"icon_id": 1})).status_code == 401
+            assert (await anon.get("/integrations/flaticon/credits")).status_code == 200
+    finally:
+        await twin.close()
+        await gm.close()
