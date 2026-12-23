@@ -7060,3 +7060,77 @@ async def test_read_notifications_socket_answers_like_python(server):
     assert ["первый"] in readers and ["вторая"] in readers, go
     for seat in (py_m, py_a, py_b):
         await seat.close()
+
+
+async def test_settings_socket_answer_like_python(server):
+    """Настройки стола ведёт Go: документ, теги игры в game_session и рассылка — как у Python."""
+    import redis.asyncio as aioredis
+
+    async def with_tags(t):
+        for key, label in (("evening", "Вечер"), ("night", "Ночь")):
+            await t.gm.post(f"/scenarios/{t.prep.id}/tags", {"key": key, "label": label})
+        return t
+
+    go_t = await with_tags(await world.Table(server).gather())
+    await go_t.start(tags=["evening"])
+    py_t = await with_tags(await world.Table(server).gather())
+    await py_t.start(tags=["evening"])
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    full = {"show_action_to_everyone": True, "merge_scenes_for_players": True, "audio_mode": "observer",
+            "hide_audio_name": False, "allow_character_swap": True, "edit_scenario": True,
+            "master_filter_tags": ["b", "a", "b"], "session_tags": ["night", "чужой", "night", "evening"]}
+    steps = [
+        ("m", "set_settings", {"settings": full}),
+        ("m", "set_settings", {"settings": {"audio_mode": "local", "extra": 1}}),
+        ("m", "set_settings", {"settings": {"session_tags": []}}),
+        ("m", "set_settings", {"settings": {"session_tags": ["evening"], "show_action_to_everyone": True}}),
+        ("m", "set_settings", {"settings": {"hide_audio_name": "yes"}}),
+        ("m", "set_settings", {"settings": {"audio_mode": "loud"}}),
+        ("m", "set_settings", {"settings": None}),
+        ("m", "set_settings", {}),
+        ("m", "set_settings", {"settings": {"session_tags": None}}),
+        ("m", "set_settings", {"settings": {"master_filter_tags": [1]}}),
+        ("a", "set_settings", {"settings": {"edit_scenario": True}}),
+        ("m", "set_settings", {"settings": {"session_tags": ["night"], "merge_scenes_for_players": 1}}),
+        ("m", "set_default_settings", {}),
+        ("a", "set_default_settings", {}),
+    ]
+    async def state(t) -> dict:
+        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+        try:
+            settings = json.loads(await client.execute_command("JSON.GET", f"launched:{t.launched_id}", ".settings"))
+        finally:
+            await client.aclose()
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            tags = await conn.fetchval("SELECT default_tags::text FROM game_session WHERE id = $1", uuid.UUID(t.session_id))
+        finally:
+            await conn.close()
+        return {"settings": list(settings.items()), "default_tags": json.loads(tags) if tags else tags}
+
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **raw))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+        # После каждого шага: иначе следующий шаг, который ведёт Python, затёр бы разницу.
+        go, py = await state(go_t), await state(py_t)
+        assert go == py, f"{i} {kind} {raw}\n" + differ(go, py)
+
+    go, py = await state(go_t), await state(py_t)
+    assert go == py, differ(go, py)
+    assert dict(go["settings"])["session_tags"] == ["night"], go
+    for who in ("m", "a"):
+        for _ in range(100):
+            seen = [sides[s][1][who].init.get("settings") for s in ("go", "py")]
+            if seen[0] == seen[1] == dict(go["settings"]):
+                break
+            await asyncio.sleep(0.1)
+        assert seen[0] == seen[1] == dict(go["settings"]), (who, seen)
+    await py_m.close()
+    await py_a.close()

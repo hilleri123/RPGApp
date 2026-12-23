@@ -47,12 +47,12 @@ type wsAction struct {
 	logs bool
 	// runtime — действие у Python переписывает весь документ (set_runtime) и переносит его списки в базу.
 	runtime bool
-	run  func(ctx context.Context, s *Server, w *liveWorld, u User) (bool, error)
+	run     func(ctx context.Context, s *Server, w *liveWorld, u User) (bool, error)
 }
 
 // wsParsers — разбор сообщений, которые Go выполняет сам.
 var wsParsers = []func(*Body) (wsAction, bool){parseWallet, parseSceneAction, parseCanvasAction, parseMapAction,
-	parseEntityAction, parseObstacleAction, parseContainerAction, parseItemAction, parseTimelineAction, parseNotificationAction}
+	parseEntityAction, parseObstacleAction, parseContainerAction, parseItemAction, parseTimelineAction, parseNotificationAction, parseSettingsAction}
 
 func parseAction(b *Body) (wsAction, bool) {
 	for _, parse := range wsParsers {
