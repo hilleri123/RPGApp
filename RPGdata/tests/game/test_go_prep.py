@@ -5458,7 +5458,12 @@ def objects_view(done: httpx.Response) -> Any:
     if done.status_code != 200:
         return shape(done)
     body = done.json()
-    return 200, [f"{o['object_type']}:{o['object_id']}" for o in body], {f"{o['object_type']}:{o['object_id']}": o["body"] for o in body}
+    order = [f"{o['object_type']}:{o['object_id']}" for o in body]
+    # scenario.characters у Python читается связкой без ORDER BY: под нагрузкой Postgres выбирает
+    # другой план и отдаёт персонажей в другом порядке. Их места в списке те же, порядок между ними — нет.
+    heroes = iter(sorted(x for x in order if x.startswith("player_character:")))
+    order = [next(heroes) if x.startswith("player_character:") else x for x in order]
+    return 200, order, {f"{o['object_type']}:{o['object_id']}": o["body"] for o in body}
 
 
 async def live_objects_alike(twins: list[Twin], sid: str, ids: list[str]) -> None:
@@ -6896,5 +6901,64 @@ async def test_item_actions_socket_answer_like_python(server):
                 break
             await asyncio.sleep(0.1)
         assert seen_go == seen_py, differ(seen_go, seen_py)
+    await py_m.close()
+    await py_a.close()
+
+
+async def test_session_time_socket_answers_like_python(server):
+    """Время игры из сокета ведёт Go: документ стола и отметка времени — как у Python."""
+    import redis.asyncio as aioredis
+
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    steps = [
+        ("m", {"time": "2026-05-01T10:00"}),
+        ("m", {"time": "2026-05-01T10:00:00.5Z"}),
+        ("m", {"time": "2026-01-01T01:00:00.123+03:00"}),
+        ("m", {"time": "2026-05-01 10:00:00-00:30"}),
+        ("m", {"time": "2026-05-02"}),
+        ("m", {"time": ""}),
+        ("m", {"time": "вчера"}),
+        ("m", {"time": "20260503T1015"}),
+        ("m", {"time": "2026-02-30T10:00"}),
+        ("m", {"time": None}),
+        ("m", {}),
+        ("a", {"time": "2026-06-01T00:00Z"}),
+        ("m", {"time": "2026-05-04T08:30:15+00:00"}),
+    ]
+    for i, (who, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send("set_session_time", **raw))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    async def state(t) -> dict:
+        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+        try:
+            doc = json.loads(await client.execute_command("JSON.GET", f"launched:{t.launched_id}") or "null")
+        finally:
+            await client.aclose()
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            marks = [r["game_time"] for r in await conn.fetch(
+                "SELECT game_time FROM game_time_mark WHERE session_id = $1 ORDER BY real_at, ctid",
+                uuid.UUID(t.session_id))]
+        finally:
+            await conn.close()
+        lists = {k: doc.get(k) for k in ("scenes", "actions", "logs", "audio_queue", "map_overlays")}
+        timeline = {k: v for k, v in doc["timeline"].items() if k != "scenario_started_at"}  # свой у каждого стола
+        return {"timeline": timeline, "keys": sorted(doc), "lists": lists, "marks": marks}
+
+    go, py = await state(go_t), await state(py_t)
+    assert go == py, differ(go, py)
+    assert go["timeline"]["current_time"] == "2026-05-04T08:30:15Z" and len(go["marks"]) >= 6, go
     await py_m.close()
     await py_a.close()
