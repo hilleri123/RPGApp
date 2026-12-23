@@ -7623,3 +7623,140 @@ async def test_note_publish_socket_answer_like_python(server):
     assert ["улика", "kind:dispatch", "вечер"] in [n[5] for n in go["notes"]], go["notes"]
     for seat in (py_m, py_a, py_b):
         await seat.close()
+
+
+async def test_presentation_socket_answer_like_python(server):
+    """Показ сущности ведёт Go: показ в документе стола, «видел» с характеристиками и журнал — как у Python."""
+    import redis.asyncio as aioredis
+
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    stray = str(uuid.uuid4())
+
+    async def scene_id(t, name: str) -> str | None:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            return await conn.fetchval("SELECT id::text FROM session_scene WHERE session_id = $1 AND body->>'name' = $2",
+                                       uuid.UUID(t.session_id), name)
+        finally:
+            await conn.close()
+
+    async def resolve(t, raw: dict) -> dict:
+        out = {}
+        for k, v in raw.items():
+            if isinstance(v, str) and ":" in v and v.split(":", 1)[0] in ("place", "npc", "item", "hero", "scene"):
+                kind, name = v.split(":", 1)
+                v = (await scene_id(t, name)) if kind == "scene" else \
+                    {"place": t.place, "npc": t.npc, "item": t.item, "hero": t.hero}[kind](name)
+                v = v or stray
+            out[k] = v
+        return out
+
+    # Копия НПС и персонажа со ссылкой на заготовку: «видел» пишется по канонический id.
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        for t in (go_t, py_t):
+            await conn.execute("UPDATE npc SET copied_from = $2 WHERE id = $1",
+                               uuid.UUID(t.npc("Гоблин")), uuid.UUID(t.npc("Староста")))
+            await conn.execute("UPDATE player_character SET copied_from = $2 WHERE id = $1",
+                               uuid.UUID(t.hero("Бран")), uuid.UUID(t.hero("Искра")))
+    finally:
+        await conn.close()
+    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+    try:
+        for t in (go_t, py_t):
+            await client.publish("core:session_changed",
+                                 json.dumps({"session_id": t.session_id, "fields": ["npcs", "characters"]}))
+    finally:
+        await client.aclose()
+    await asyncio.sleep(0.5)
+
+    async def presented(t) -> Any:
+        names = await table_names(t)
+        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+        try:
+            raw = await client.execute_command("JSON.GET", f"launched:{t.launched_id}", ".presented_entity")
+        finally:
+            await client.aclose()
+        got = json.loads(raw, object_pairs_hook=lambda pairs: [list(p) for p in pairs])
+        for pair in got or []:
+            if pair[0] == "presentation_id":
+                pair[1] = bool(pair[1])
+        return by_names(got, names)
+
+    s1 = "scene:Сцена 1"
+    steps = [
+        ("m", "add_scene", {"location_id": "place:Деревня"}),
+        ("m", "move_to_scene", {"scene_id": s1, "npc_id": "npc:Гоблин"}),
+        ("m", "move_to_scene", {"scene_id": s1, "item_id": "item:Факел", "npc_id": "npc:Волк"}),
+        ("m", "make_element_public", {"scene_id": s1, "npc_id": "npc:Гоблин", "public": True}),
+        ("m", "make_element_public", {"scene_id": s1, "item_id": "item:Факел", "public": True}),
+        ("m", "move_character_to_scene", {"scene_id": s1, "character_id": "hero:Бран"}),
+        ("m", "present_entity", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин"}),
+        ("m", "present_entity", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин", "data_access": "full"}),
+        ("m", "present_entity", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Волк"}),
+        ("m", "present_entity", {"scene_id": s1, "entity_type": "game_item", "entity_id": "item:Факел"}),
+        ("m", "present_entity", {"scene_id": s1, "entity_type": "player_character", "entity_id": "hero:Бран",
+                                 "data_access": "full"}),
+        ("m", "present_entity", {"scene_id": s1, "entity_type": "player_character", "entity_id": "hero:Искра"}),
+        ("m", "present_entity", {"scene_id": s1, "entity_type": "location", "entity_id": "place:Деревня"}),
+        ("m", "present_entity", {"scene_id": stray, "entity_type": "npc", "entity_id": "npc:Гоблин"}),
+        ("m", "present_entity", {"scene_id": s1, "entity_type": "x", "entity_id": "npc:Гоблин"}),
+        ("m", "present_entity", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин", "data_access": "half"}),
+        ("m", "present_entity", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин", "data_access": None}),
+        ("a", "present_entity", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин"}),
+        ("m", "grant_entity_data_access", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин"}),
+        ("m", "grant_entity_data_access", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин"}),
+        ("m", "grant_entity_data_access", {"scene_id": s1, "entity_type": "player_character", "entity_id": "hero:Бран"}),
+        ("m", "grant_entity_data_access", {"scene_id": s1, "entity_type": "game_item", "entity_id": "item:Факел"}),
+        ("m", "revoke_entity_data_access", {"scene_id": s1, "entity_type": "game_item", "entity_id": "item:Факел"}),
+        ("m", "revoke_entity_data_access", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Волк"}),
+        ("m", "grant_entity_data_access", {"scene_id": s1, "entity_type": "location", "entity_id": "place:Деревня"}),
+        ("m", "grant_entity_data_access", {"scene_id": stray, "entity_type": "npc", "entity_id": "npc:Гоблин"}),
+        ("a", "grant_entity_data_access", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин"}),
+        ("m", "dismiss_presented_entity", {}),
+        ("m", "dismiss_presented_entity", {}),
+        ("a", "dismiss_presented_entity", {}),
+        ("m", "present_entity", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин"}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+        if kind in ("present_entity", "dismiss_presented_entity") and answers[0]["ok"]:
+            go, py = await presented(go_t), await presented(py_t)
+            assert go == py, f"{i} {kind}: " + differ(go, py)
+
+    async def state(t) -> Any:
+        names = await table_names(t)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            seen = sorted(list(r) for r in await conn.fetch(
+                "SELECT user_id::text, entity_type, entity_id::text, data_access FROM player_seen"
+                " WHERE launched_scenario_id = $1", uuid.UUID(t.launched_id)))
+            journal = sorted(list(r) for r in await conn.fetch(
+                "SELECT object_type, object_id::text, op, count(*) FROM object_change"
+                " WHERE session_id = $1 AND version = 0 GROUP BY 1, 2, 3", uuid.UUID(t.session_id)))
+        finally:
+            await conn.close()
+        out = by_names({"presented": await presented(t), "seen": seen, "journal": journal}, names)
+        out["seen"].sort()
+        out["journal"].sort()
+        return out
+
+    go, py = await state(go_t), await state(py_t)
+    assert go == py, differ(go, py)
+    assert go["presented"] and dict(go["presented"])["entity_type"] == "npc", go["presented"]
+    full = sorted(r[:3] for r in go["seen"] if r[3] == "full")
+    assert ["первый", "npc", "prep-npc:Гоблин"] in full and ["первый", "player_character", "hero:Бран"] in full, go["seen"]
+    for seat in (py_m, py_a):
+        await seat.close()

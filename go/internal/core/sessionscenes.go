@@ -228,7 +228,8 @@ func (s *Server) addSeen(ctx context.Context, tx pgx.Tx, w *liveWorld, ids []uui
 		return nil
 	}
 	copied := map[uuid.UUID]*uuid.UUID{}
-	for _, table := range []string{"npc", "game_item", "player_character"} {
+	// Персонаж в мире стола без copied_from (_convert_character его не кладёт): Python пишет его собственный id.
+	for _, table := range []string{"npc", "game_item"} {
 		rows, err := tx.Query(ctx, `SELECT id, copied_from FROM `+table+` WHERE id = ANY($1)`, ids)
 		if err != nil {
 			return err
