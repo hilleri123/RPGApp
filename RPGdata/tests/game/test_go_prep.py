@@ -5319,3 +5319,134 @@ async def test_scenario_archive_answers_like_python(server):
             await t.close()
         for person in (gm, other, player):
             await person.close()
+
+
+def chronicle_view(done: httpx.Response) -> tuple[int, Any]:
+    """Строка хроники без своего id и времени записи: у двойников они свои."""
+    code, body = shape(done)
+    drop = ("id", "real_at", "created_at")
+    if isinstance(body, dict):
+        body = {k: v for k, v in body.items() if k not in drop}
+    if isinstance(body, list):
+        body = [{k: v for k, v in x.items() if k not in drop} if isinstance(x, dict) else x for x in body]
+    return code, body
+
+
+async def test_chronicle_and_seeds_answer_like_python(server):
+    table = await world.Table(server).gather()
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    twin, stranger, guest = Twin(table.gm), Twin(other), Twin(table.p1)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        await table.start()
+        lid, sid = table.launched_id, table.session_id
+        forest = await table.open_scene("Лес")
+        bran = table.hero("Бран")
+        base = f"/scenarios/{lid}/chronicle"
+
+        # Строки: Go и Python пишут каждый свою, сравниваем всё, кроме id и времени записи.
+        made: dict[str, tuple[str, str]] = {}
+        for what, body in {
+            "заметка в сцене": {"kind": "core:note", "text": "  тишина  ", "subject_id": str(uuid.uuid4()), "scene_id": forest},
+            "опыт": {"kind": "plugin:dw:xp", "subject_kind": "character", "subject_id": bran, "payload": {"amount": "2", "why": "бой"}},
+            "новый НПС": {"kind": "core:npc_created", "subject_id": str(uuid.uuid4())},
+            "в сцене": {"kind": "core:scene_join", "subject_id": str(uuid.uuid4()), "scene_id": forest},
+            "без отрисовки": {"kind": "свой", "text": "как есть", "render": "no", "payload": {"b": 1, "a": [1]}},
+            "чужая сцена": {"kind": "core:note", "scene_id": str(uuid.uuid4())},
+        }.items():
+            go, py = await twin.both("POST", base, json=body)
+            assert chronicle_view(go) == chronicle_view(py), f"строка: {what}\n{differ(chronicle_view(go), chronicle_view(py))}"
+            assert go.status_code == 200, go.text
+            made[what] = (go.json()["id"], py.json()["id"])
+        note = (await twin.person.http.get(base, params={"kinds": "core:note"})).json()
+        assert any(x["location_id"] and x["scene_id"] == forest for x in note), note
+        for what, client, kwargs in [
+            ("пустое тело", twin, {}),
+            ("без вида", twin, {"json": {"text": "x"}}),
+            ("payload null", twin, {"json": {"kind": "x", "payload": None}}),
+            ("render мимо", twin, {"json": {"kind": "x", "render": "может"}}),
+            ("render null", twin, {"json": {"kind": "x", "render": None}}),
+            ("игрок", guest, {"json": {"kind": "x"}}),
+            ("чужой", stranger, {"json": {"kind": "x"}}),
+        ]:
+            go, py = await client.both("POST", base, **kwargs)
+            same(go, py, f"строка: {what}")
+        go, py = await twin.both("POST", f"/scenarios/{uuid.uuid4()}/chronicle", json={"kind": "x"})
+        same(go, py, "строка: нет сценария")
+
+        for what, client, params in [
+            ("без фильтра", twin, {}),
+            ("всё", twin, {"all": "true"}),
+            ("по персонажу", twin, {"subject_id": bran}),
+            ("по видам", twin, {"kinds": "core:note, plugin:dw:xp,"}),
+            ("по сцене", twin, {"scene_id": forest}),
+            ("игроку всё нельзя", guest, {"all": "1"}),
+            ("игрок по персонажу", guest, {"subject_id": bran}),
+            ("чужой", stranger, {"all": "true"}),
+            ("кривые", twin, {"subject_id": "x", "all": "может"}),
+        ]:
+            go, py = await client.both("GET", base, params=params)
+            same(go, py, f"хроника: {what}")
+
+        # Правка строки опыта двигает опыт персонажа на разницу: и в Go, и в Python.
+        xp = lambda: conn.fetchval("SELECT (data->>'xp')::int FROM player_character WHERE id = $1", uuid.UUID(bran))  # noqa: E731
+        start = await xp() or 0
+        mine, theirs = made["опыт"]
+        go = await twin.person.http.patch(f"{base}/{mine}", json={"payload": {"amount": 5}, "text": "правка"})
+        assert await xp() == start + 3
+        py = await twin.py.patch(f"{base}/{theirs}", json={"payload": {"amount": 5}, "text": "правка"})
+        assert await xp() == start + 6
+        assert chronicle_view(go) == chronicle_view(py), differ(chronicle_view(go), chronicle_view(py))
+        keys = await conn.fetchval("SELECT data::text FROM player_character WHERE id = $1", uuid.UUID(bran))
+        assert '"xp"' in keys
+        for what, client, line, kwargs in [
+            ("нет строки", twin, str(uuid.uuid4()), {"json": {"text": "x"}}),
+            ("не id", twin, "abc", {"json": {}}),
+            ("payload список", twin, mine, {"json": {"payload": [1]}}),
+            ("игрок", guest, mine, {"json": {"text": "x"}}),
+        ]:
+            go, py = await client.both("PATCH", f"{base}/{line}", **kwargs)
+            same(go, py, f"правка: {what}")
+
+        # Запас жестов игрока.
+        seeds = f"/sessions/{sid}/prepared-seeds"
+        png = "data:image/png;base64,iVBORw0KGgo="
+        go, py = await guest.both("GET", seeds)
+        same(go, py, "запас пуст")
+        a = await guest.person.http.post(seeds, json={"image": png + "A"})
+        b = await guest.py.post(seeds + "/", json={"image": png + "B"})
+        assert a.status_code == b.status_code == 200, (a.text, b.text)
+        assert (a.json()["position"], b.json()["position"]) == (0, 1)
+        assert {k: v for k, v in a.json().items() if k not in ("id", "created_at", "position", "image")} == {}
+        for path in (seeds, seeds + "/"):
+            go, py = await guest.both("GET", path)
+            same(go, py, f"запас: {path}")
+        order = {"ids": [b.json()["id"], a.json()["id"]]}
+        go, py = await guest.both("PUT", f"{seeds}/reorder", json=order)
+        same(go, py, "порядок")
+        assert [x["image"][-1] for x in go.json()] == ["B", "A"]
+        for what, client, method, path, kwargs in [
+            ("мастер не игрок", twin, "GET", seeds, {}),
+            ("не картинка", guest, "POST", seeds, {"json": {"image": "data:image/jpeg;base64,x"}}),
+            ("большая", guest, "POST", seeds, {"json": {"image": png + "x" * 500_000}}),
+            ("без картинки", guest, "POST", seeds, {"json": {}}),
+            ("неполный порядок", guest, "PUT", f"{seeds}/reorder", {"json": {"ids": [a.json()["id"]]}}),
+            ("порядок null", guest, "PUT", f"{seeds}/reorder", {"json": {"ids": None}}),
+            ("чужой жест", guest, "DELETE", f"{seeds}/{uuid.uuid4()}", {}),
+            ("не id", guest, "DELETE", f"{seeds}/abc", {}),
+            ("не игра", guest, "GET", "/sessions/abc/prepared-seeds", {}),
+        ]:
+            go, py = await client.both(method, path, **kwargs)
+            same(go, py, f"запас: {what}")
+        go = await guest.person.http.delete(f"{seeds}/{a.json()['id']}")
+        py = await guest.py.delete(f"{seeds}/{b.json()['id']}")
+        assert go.json() == py.json() == {"ok": True}
+        go, py = await guest.both("GET", seeds)
+        same(go, py, "запас после удаления")
+        assert go.json() == []
+    finally:
+        await conn.close()
+        for t in (twin, stranger, guest):
+            await t.close()
+        await other.close()
+        await table.close()
