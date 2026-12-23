@@ -118,6 +118,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.deleteRoutes(mux)
 	s.flaticonRoutes(mux)
 	s.lineageRoutes(mux)
+	s.archiveRoutes(mux)
 	s.feedbackRoutes(mux)
 	s.scenarioRoutes(mux)
 	s.noteRoutes(mux)

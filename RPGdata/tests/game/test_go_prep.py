@@ -5106,3 +5106,216 @@ async def test_entity_lineage_answers_like_python(server):
             await t.close()
         for person in (gm, other):
             await person.close()
+
+
+ARCHIVE_TABLES = ("scenario", "location", "map_object_polygon", "npc", "game_item", "player_character", "item_ownership",
+                  "inventory", "inventory_item", "wallet", "story_beat", "scene_exposure", "obstacle", "note", "counter",
+                  "scenario_todo", "audio_track", "entity_pack", "entity_pack_member", "scenario_entity_pack_link",
+                  "scenario_template_entity_link", "scene_exposure_template_npc", "scene_exposure_template_item")
+UUID_RE = __import__("re").compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def unzipped(body: bytes) -> dict[str, bytes]:
+    import io
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(body)) as zf:
+        return {name: zf.read(name) for name in zf.namelist()}
+
+
+def canonical(value: Any) -> Any:
+    """Порядок строк в архиве — порядок связей ORM, его никто не обещает: сравниваем отсортированное."""
+    if isinstance(value, dict):
+        return {k: canonical(v) for k, v in value.items()}
+    if isinstance(value, list):
+        items = [canonical(v) for v in value]
+        return sorted(items, key=lambda v: json.dumps(v, sort_keys=True, ensure_ascii=False))
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
+
+
+def archive_view(body: bytes) -> dict[str, Any]:
+    files = unzipped(body)
+    out: dict[str, Any] = {}
+    for name, raw in files.items():
+        if name.endswith(".json"):
+            data = json.loads(raw)
+            if name == "manifest.json":
+                data.pop("exported_at")
+                files_order = data.pop("files")
+                out["files order"] = files_order
+            out[name] = canonical(data)
+        else:
+            out[name] = raw
+    return out
+
+
+def twin_archive(body: bytes, keep: set[str]) -> tuple[bytes, dict[str, str]]:
+    """Тот же архив с новыми id (кроме keep): Go и Python заводят каждый своего двойника."""
+    import io
+    import zipfile
+    mapping: dict[str, str] = {}
+
+    def swap(text: str) -> str:
+        def one(m) -> str:
+            old = m.group(0)
+            if old in keep:
+                return old
+            return mapping.setdefault(old, str(uuid.uuid4()))
+        return UUID_RE.sub(one, text)
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(body)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+        for name in src.namelist():
+            raw = src.read(name)
+            if name.endswith(".json"):
+                raw = swap(raw.decode()).encode()
+            dst.writestr(swap(name), raw)
+    return out.getvalue(), {new: old for old, new in mapping.items()}
+
+
+async def imported_rows(conn: asyncpg.Connection, back: dict[str, str], keep: set[str], scenario: str) -> dict[str, Any]:
+    """Строки, которые завёл импорт, с id исходного архива; новые id — «новый»."""
+    ids = [uuid.UUID(x) for x in back]
+    root = next(uuid.UUID(new) for new, old in back.items() if old == scenario)
+    out: dict[str, Any] = {}
+    queries = {t: (f"SELECT to_jsonb(t)::text FROM {t} t WHERE id = ANY($1)", ids) for t in ARCHIVE_TABLES}
+    queries |= {
+        "character_scenario": ("SELECT to_jsonb(t)::text FROM character_scenario t WHERE scenario_id = $1", root),
+        "story_beat_location": ("SELECT to_jsonb(t)::text FROM story_beat_location t WHERE story_beat_id = ANY($1)", ids),
+        "story_beat_npc": ("SELECT to_jsonb(t)::text FROM story_beat_npc t WHERE story_beat_id = ANY($1)", ids),
+        "scene_exposure_npc": ("SELECT to_jsonb(t)::text FROM scene_exposure_npc t WHERE scene_exposure_id = ANY($1)", ids),
+        "scene_exposure_item": ("SELECT to_jsonb(t)::text FROM scene_exposure_item t WHERE scene_exposure_id = ANY($1)", ids),
+        "scene_exposure_obstacle": ("SELECT to_jsonb(t)::text FROM scene_exposure_obstacle t WHERE scene_exposure_id = ANY($1)", ids),
+        "scene_exposure_audio": ("SELECT to_jsonb(t)::text FROM scene_exposure_audio t WHERE scene_exposure_id = ANY($1)", ids),
+        "new containers": ("""SELECT to_jsonb(t) - 'changed_at' - 'membership_token' FROM inventory t
+                              WHERE (npc_id = ANY($1) OR character_id = ANY($1)) AND NOT id = ANY($1)""", ids),
+        "new stacks": ("""SELECT to_jsonb(t)::text FROM inventory_item t WHERE inventory_id IN (SELECT id FROM inventory
+                          WHERE (npc_id = ANY($1) OR character_id = ANY($1)) AND NOT id = ANY($1))""", ids),
+    }
+    for name, (sql, arg) in queries.items():
+        rows = []
+        for (text,) in await conn.fetch(sql, arg):
+            text = UUID_RE.sub(lambda m: back.get(m.group(0), m.group(0) if m.group(0) in keep else "новый"), str(text))
+            row = json.loads(text)
+            for key in ("created", "edited_at") if name == "scenario" else ("created_at",) if name == "audio_track" else ():
+                row.pop(key, None)
+            if name not in ("inventory", "wallet"):
+                row.pop("changed_at", None)  # служебная колонка базы: время вставки
+            rows.append(row)
+        out[name] = canonical(rows)
+    return out
+
+
+async def test_scenario_archive_answers_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twin, stranger, guest = Twin(gm), Twin(other), Twin(player)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        prep = await world.build_scenario(gm)
+        await world.add_extras(gm, prep)
+        await enrich_for_clone(conn, prep)
+        await fill_primary_pack(conn, prep)
+        s = uuid.UUID(prep.id)
+        # Предмет, которым НПС владеет по-старому, без контейнера, и картинки: одна есть, другой нет.
+        stone = uuid.uuid4()
+        await conn.execute("INSERT INTO game_item (id, name, data, scenario_id) VALUES ($1, 'Камень', '{}', $2)", stone, s)
+        await conn.execute("INSERT INTO item_ownership (id, item_id, npc_id, qty, equipped) VALUES ($1, $2, $3, 4, true)",
+                           uuid.uuid4(), stone, uuid.UUID(prep.npcs["Волк"]))
+        (server.media / "icons").mkdir(parents=True, exist_ok=True)
+        (server.media / "icons" / f"goblin-{prep.id}.png").write_bytes(b"\x89PNG goblin")
+        await conn.execute("UPDATE npc SET icon_url = $2, img_url = '/media/gone/none.png' WHERE id = $1",
+                           uuid.UUID(prep.npcs["Гоблин"]), f"/media/icons/goblin-{prep.id}.png")
+        await conn.execute("""UPDATE location SET extra_images = '[{"url": "/media/gone/map.png", "title": "План"}]',
+                              icon_path = 'icons/none.png' WHERE id = $1""", uuid.UUID(prep.places["лес"]))
+
+        url = f"/scenarios/{prep.id}/export/archive"
+        go, py = await twin.both("GET", url)
+        assert go.status_code == py.status_code == 200, (go.text[:300], py.text[:300])
+        assert go.headers["content-type"] == py.headers["content-type"] == "application/zip"
+        assert go.headers["content-disposition"] == py.headers["content-disposition"]
+        a, b = archive_view(go.content), archive_view(py.content)
+        assert a.keys() == b.keys(), (sorted(a), sorted(b))
+        for key in a:
+            assert a[key] == b[key], f"архив: {key}\n{differ(a[key], b[key])}" if key.endswith(".json") or key == "files order" \
+                else f"архив: {key}"
+        assert any(k.startswith("media/icons/goblin") for k in a), sorted(a)
+        assert "missing media file: gone/none.png" in a["manifest.json"]["warnings"], a["manifest.json"]
+        for what, client, path in [("чужой", stranger, url), ("игрок", guest, url),
+                                   ("нет сценария", twin, f"/scenarios/{uuid.uuid4()}/export/archive"),
+                                   ("не id", twin, "/scenarios/abc/export/archive")]:
+            go, py = await client.both("GET", path)
+            same(go, py, f"выгрузка: {what}")
+
+        # Загрузка: каждому свой двойник архива, а сравниваем то, что легло в базу.
+        keep = {str(r["id"]) for r in await conn.fetch('SELECT id FROM "user"')}
+        source = py.content if False else (await twin.py.get(url)).content
+        mine, back_go = twin_archive(source, keep)
+        theirs, back_py = twin_archive(source, keep)
+        upload = lambda body, label="a.zip": {"files": {"file": (label, body, "application/zip")}}  # noqa: E731
+        go = await gm.http.post("/scenarios/import/archive", **upload(mine))
+        py = await twin.py.post("/scenarios/import/archive", **upload(theirs))
+        assert go.status_code == py.status_code == 200, (go.text, py.text)
+        report_go = json.loads(UUID_RE.sub(lambda m: back_go.get(m.group(0), m.group(0)), go.text))
+        report_py = json.loads(UUID_RE.sub(lambda m: back_py.get(m.group(0), m.group(0)), py.text))
+        assert report_go == report_py, differ(report_go, report_py)
+        assert report_go["imported"] and report_go["id"] == prep.id, report_go
+        rows_go, rows_py = await imported_rows(conn, back_go, keep, prep.id), await imported_rows(conn, back_py, keep, prep.id)
+        for table in rows_go:
+            assert rows_go[table] == rows_py[table], f"загрузка: {table}\n{differ(rows_go[table], rows_py[table])}"
+        assert rows_go["new containers"] and rows_go["npc"], rows_go["new containers"]
+        go = await gm.http.post("/scenarios/import/archive", **upload(mine))
+        py = await twin.py.post("/scenarios/import/archive", **upload(theirs))
+        assert go.status_code == py.status_code == 200 and go.json()["reason"] == py.json()["reason"] == "scenario_exists"
+        assert {**go.json(), "id": None} == {**py.json(), "id": None}
+
+        import io
+        import zipfile
+
+        def zipped(files: dict[str, Any]) -> bytes:
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w") as zf:
+                for name_, body in files.items():
+                    zf.writestr(name_, body if isinstance(body, (bytes, str)) else json.dumps(body))
+            return buf.getvalue()
+
+        fresh = str(uuid.uuid4())
+        good = {"format_version": 1, "root_scenario_id": fresh, "warnings": ["старое"]}
+        for what, client, kwargs in [
+            ("не zip по имени", twin, upload(mine, "a.rar")),
+            ("пустой", twin, upload(b"")),
+            ("не архив", twin, upload(b"not a zip")),
+            ("без manifest", twin, upload(zipped({"scenario.json": {}}))),
+            ("manifest не объект", twin, upload(zipped({"manifest.json": [1]}))),
+            ("другая версия", twin, upload(zipped({"manifest.json": good | {"format_version": 2}}))),
+            ("без scenario.json", twin, upload(zipped({"manifest.json": good}))),
+            ("нет файла", twin, {"data": {"x": "1"}}),
+            ("игрок", guest, upload(mine)),
+        ]:
+            go = await client.person.http.post("/scenarios/import/archive", **kwargs)
+            py = await client.py.post("/scenarios/import/archive", **kwargs)
+            same(go, py, f"загрузка: {what}")
+        go = await gm.http.post("/scenarios/import/archive", **upload(zipped({"manifest.json": {"format_version": "x"}})))
+        py = await twin.py.post("/scenarios/import/archive", **upload(zipped({"manifest.json": {"format_version": "x"}})))
+        assert go.status_code == py.status_code == 400, (go.text, py.text)
+        assert go.json()["detail"].startswith("Некорректный manifest.json") and py.json()["detail"].startswith("Некорректный manifest.json")
+        # Минимальный архив: правила неизвестны, у сценария только имя.
+        go = await gm.http.post("/scenarios/import/archive", **upload(zipped({
+            "manifest.json": good, "scenario.json": {"name": "Пустой", "rule_id_str": "chess"}})))
+        assert go.status_code == 200 and go.json()["imported"], go.text
+        assert go.json()["warnings"] == ["rules not found on target stand: chess", "старое"], go.json()
+        row = await conn.fetchrow("SELECT name, user_id, is_session_snapshot FROM scenario WHERE id = $1", uuid.UUID(fresh))
+        assert tuple(row) == ("Пустой", uuid.UUID(gm.id), False), row
+
+        # Чужой адрес картинки Python испортил бы в media://https:/…, Go оставляет как есть.
+        await conn.execute("UPDATE npc SET img_url = 'https://example.com/troll.png' WHERE id = $1", uuid.UUID(prep.npcs["Волк"]))
+        npcs = json.loads(unzipped((await gm.http.get(url)).content)["npcs.json"])
+        assert {n["name"]: n["img_url"] for n in npcs}["Волк"] == "https://example.com/troll.png"
+    finally:
+        await conn.close()
+        for t in (twin, stranger, guest):
+            await t.close()
+        for person in (gm, other, player):
+            await person.close()

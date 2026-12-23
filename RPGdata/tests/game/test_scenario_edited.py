@@ -33,7 +33,8 @@ async def test_prep_edit_is_marked_and_launched_copy_is_not(table):
     await world.add_npc(table.gm, prep, "Мельник")
     await world.add_npc(table.gm, launched, "Мельник")
 
-    listed = {s["id"]: s for s in await table.gm.get("/scenarios")}
+    # Страница берётся до проверки прав, а заготовок на стенде за сотню: просим все.
+    listed = {s["id"]: s for s in await table.gm.get("/scenarios?limit=100000")}
     assert listed[prep]["edited_at"] > "2021", "правка заготовки отмечена"
     assert listed[prep]["created"]
     assert str(await _sql("SELECT edited_at FROM scenario WHERE id = $1::uuid", launched)).startswith("2020"), \
