@@ -43,12 +43,14 @@ type wsAction struct {
 	// scenes — действие правит строки session_scene. Мир, у которого сцены ещё в документе
 	// Redis, ведёт Python: при чтении он сам перенесёт их в базу.
 	scenes bool
-	run    func(ctx context.Context, s *Server, w *liveWorld, u User) (bool, error)
+	// logs — действие дописывает журнал стола; пока он только в документе Redis, ведёт Python.
+	logs bool
+	run  func(ctx context.Context, s *Server, w *liveWorld, u User) (bool, error)
 }
 
 // wsParsers — разбор сообщений, которые Go выполняет сам.
 var wsParsers = []func(*Body) (wsAction, bool){parseWallet, parseSceneAction, parseCanvasAction, parseMapAction,
-	parseEntityAction, parseObstacleAction, parseContainerAction}
+	parseEntityAction, parseObstacleAction, parseContainerAction, parseItemAction}
 
 func parseAction(b *Body) (wsAction, bool) {
 	for _, parse := range wsParsers {
@@ -78,7 +80,7 @@ func (s *Server) sessionAction(ctx context.Context, p *sessionPipe, raw []byte) 
 		return false
 	}
 	master := w.master == p.user.ID
-	if !master && !w.isPlayer(p.user.ID) || act.scenes && !w.scenesStored {
+	if !master && !w.isPlayer(p.user.ID) || act.scenes && !w.scenesStored || act.logs && !w.logsStored {
 		return false
 	}
 	msgID := clientMsgID(b.Raw("client_msg_id"))
