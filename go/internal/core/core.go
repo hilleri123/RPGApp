@@ -113,6 +113,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.tableTicketRoutes(mux)
 	s.reportRoutes(mux)
 	s.approachPackRoutes(mux)
+	s.deleteRoutes(mux)
 	s.scenarioRoutes(mux)
 	s.noteRoutes(mux)
 	s.counterRoutes(mux)
