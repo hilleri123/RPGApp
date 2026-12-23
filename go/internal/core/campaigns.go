@@ -12,7 +12,7 @@ import (
 )
 
 // Кампании — app/routes/campaigns.py и app/services/campaign_service.py. Старт и продолжение
-// кампании собирают лобби и запускают игру — они пока у Python.
+// кампании — gamelobby.go.
 
 var campaignNotFound = failure{status: http.StatusNotFound, detail: "Campaign not found"}
 

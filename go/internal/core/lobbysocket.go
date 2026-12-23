@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
@@ -559,32 +558,3 @@ func parseLobbyAction(msg map[string]json.RawMessage) (lobbyAction, error) {
 // ── ядро на Python ────────────────────────────────────────────────────────────
 
 func pathEscape(s string) string { return url.PathEscape(s) }
-
-// callPython — POST к ядру на Python от имени человека. Вход — короткий токен, подписанный
-// прежним ключом ядра: куки сокета к этому времени могли устареть.
-func (s *Server) callPython(ctx context.Context, u User, path string, out any) error {
-	if s.SecretKey == "" {
-		return errors.New("нет SECRET_KEY: не могу войти в ядро на Python")
-	}
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"user_id": u.ID.String(), "token_type": "access", "exp": time.Now().Add(time.Minute).Unix(),
-	}).SignedString([]byte(s.SecretKey))
-	if err != nil {
-		return err
-	}
-	target := s.Python.JoinPath(path)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), nil)
-	if err != nil {
-		return err
-	}
-	req.AddCookie(&http.Cookie{Name: "access_token", Value: token})
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("ядро на Python ответило %d на %s", resp.StatusCode, path)
-	}
-	return json.NewDecoder(resp.Body).Decode(out)
-}
