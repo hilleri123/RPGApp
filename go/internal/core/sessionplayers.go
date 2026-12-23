@@ -13,7 +13,7 @@ import (
 
 // Игроки за столом (player_manager.py): мастер меняет цвет игрока и снимает с него персонажа.
 // Python пересобирает список игроков целиком, но тела остальных не меняет — Go правит одно поле.
-// Выгнать игрока (там ещё закрываются его сокеты) и выдать персонажа (снимок карточки) ведёт Python.
+// Выгнать игрока и выдать ему персонажа — sessionkick.go.
 
 func parsePlayerAction(b *Body) (wsAction, bool) {
 	role, kind, ok := actionBase(b)
@@ -42,6 +42,30 @@ func parsePlayerAction(b *Body) (wsAction, bool) {
 			extra: extra, ready: playersCanonical,
 			run: func(ctx context.Context, s *Server, w *liveWorld, _ User) (bool, error) {
 				return s.deselectCharacter(ctx, w, player, extra)
+			}}
+	case "kick_player":
+		var gone []uuid.UUID
+		session := ""
+		act = wsAction{role: "master", kind: kind, fields: []string{"players"}, ready: playersCanonical,
+			run: func(ctx context.Context, s *Server, w *liveWorld, _ User) (bool, error) {
+				session = w.session.String()
+				return s.kickSessionPlayer(ctx, w, player, &gone)
+			},
+			after: func(s *Server) {
+				for _, u := range gone {
+					s.sessions.drop(session, u, forbiddenMessage(session, "kicked"))
+				}
+			}}
+	case "master_assign_character":
+		character, okC := m.id("character_id")
+		if !okC {
+			return wsAction{}, false
+		}
+		extra := &[]string{}
+		act = wsAction{role: "master", kind: kind, fields: []string{"players", "characters", "scenes", "self_player"},
+			scenes: true, extra: extra, ready: playersCanonical,
+			run: func(ctx context.Context, s *Server, w *liveWorld, _ User) (bool, error) {
+				return s.assignSessionCharacter(ctx, w, player, character, extra)
 			}}
 	default:
 		return wsAction{}, false
