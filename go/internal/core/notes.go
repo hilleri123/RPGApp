@@ -113,6 +113,12 @@ func readNote(r *http.Request) (noteInput, error) {
 	if err != nil {
 		return noteInput{}, err
 	}
+	in := readNoteFields(b)
+	return in, b.Err()
+}
+
+// readNoteFields — поля NoteCreate; ошибки копятся в b.
+func readNoteFields(b *Body) noteInput {
 	b.Required("name")
 	var in noteInput
 	in.body = b
@@ -129,7 +135,7 @@ func readNote(r *http.Request) (noteInput, error) {
 	in.n.OwnerRole = b.Choice("owner_role", "master", "player")
 	in.n.ParentNoteID = b.UUID("parent_note_id")
 	in.n.SortOrder = b.Int("sort_order", 0)
-	return in, b.Err()
+	return in
 }
 
 // validParent — родитель есть в этом же сценарии и заметка не становится потомком самой себя.

@@ -27,6 +27,31 @@ func TouchEdited(ctx context.Context, tx pgx.Tx, scenarios ...uuid.UUID) error {
 // NewTags — теги нового объекта сценария: свои, плюс теги игры, выбранные в лобби, плюс рабочие
 // теги мастера из заголовка X-Work-Tags. Уже существующий объект их не получает.
 func NewTags(ctx context.Context, tx pgx.Tx, r *http.Request, scenario uuid.UUID, tags []string) ([]string, error) {
+	tags, err := GameTags(ctx, tx, scenario, tags)
+	if err != nil {
+		return nil, err
+	}
+	work := workTags(r.Header.Get("X-Work-Tags"), scenario)
+	if len(work) > 0 {
+		var known []string
+		if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(key), '{}') FROM scenario_tag
+			WHERE scenario_id = $1 AND key = ANY($2)`, scenario, work).Scan(&known); err != nil {
+			return nil, err
+		}
+		var keep []string
+		for _, k := range work {
+			if slices.Contains(known, k) {
+				keep = append(keep, k)
+			}
+		}
+		tags = withTags(tags, keep)
+	}
+	return tags, nil
+}
+
+// GameTags — теги игры, выбранные в лобби идущих игр этого сценария (session_tags.py). Их
+// получает всё новое, в том числе заведённое из сокета стола, где рабочих тегов нет.
+func GameTags(ctx context.Context, tx pgx.Tx, scenario uuid.UUID, tags []string) ([]string, error) {
 	rows, err := tx.Query(ctx, `SELECT default_tags FROM game_session
 		WHERE scenario_id = $1 AND is_active AND default_tags IS NOT NULL`, scenario)
 	if err != nil {
@@ -43,22 +68,6 @@ func NewTags(ctx context.Context, tx pgx.Tx, r *http.Request, scenario uuid.UUID
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-
-	work := workTags(r.Header.Get("X-Work-Tags"), scenario)
-	if len(work) > 0 {
-		var known []string
-		if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(key), '{}') FROM scenario_tag
-			WHERE scenario_id = $1 AND key = ANY($2)`, scenario, work).Scan(&known); err != nil {
-			return nil, err
-		}
-		var keep []string
-		for _, k := range work {
-			if slices.Contains(known, k) {
-				keep = append(keep, k)
-			}
-		}
-		tags = withTags(tags, keep)
 	}
 	return tags, nil
 }
