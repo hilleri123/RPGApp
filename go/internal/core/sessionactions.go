@@ -57,7 +57,7 @@ type wsAction struct {
 
 // wsParsers — разбор сообщений, которые Go выполняет сам.
 var wsParsers = []func(*Body) (wsAction, bool){parseWallet, parseSceneAction, parseCanvasAction, parseMapAction,
-	parseEntityAction, parseObstacleAction, parseContainerAction, parseItemAction, parseTimelineAction, parseNotificationAction, parseSettingsAction, parsePlayerAction, parseObserverAction, parseAudioAction, parseNoteAction, parsePresentAction, parseFactoryAction, parseExpositionAction}
+	parseEntityAction, parseObstacleAction, parseContainerAction, parseItemAction, parseTimelineAction, parseNotificationAction, parseSettingsAction, parsePlayerAction, parseObserverAction, parseAudioAction, parseNoteAction, parsePresentAction, parseFactoryAction, parseExpositionAction, parseCueAction}
 
 func parseAction(b *Body) (wsAction, bool) {
 	for _, parse := range wsParsers {
@@ -125,7 +125,10 @@ func (s *Server) sessionAction(ctx context.Context, p *sessionPipe, raw []byte) 
 		if act.extra != nil {
 			fields = append(slices.Clone(fields), *act.extra...)
 		}
-		s.sessionChanged(ctx, p.session, fields)
+		if len(fields) > 0 {
+			// Знак игрока стола не меняет: и Python тогда ничего не пересобирает.
+			s.sessionChanged(ctx, p.session, fields)
+		}
 		return true
 	}
 	if msgID != "" {

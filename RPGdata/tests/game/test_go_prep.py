@@ -8308,3 +8308,69 @@ async def test_player_assign_and_kick_socket_answer_like_python(server):
     assert [r["character_id"] for r in go["rows"]] == ["hero:Искра"], go["rows"]
     for seat in (py_m, py_a):
         await seat.close()
+
+
+async def test_scene_cue_socket_answer_like_python(server):
+    """Знак игрока рассылает Go: тост с именем, значком и цветом — мастеру и всем игрокам, как у Python."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    py_b = await stand.Seat(py_t.p2, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a, "b": go_t.b}), "py": (py_t, {"m": py_m, "a": py_a, "b": py_b})}
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        for t in (go_t, py_t):
+            await conn.execute("UPDATE player_character SET icon_url = NULL, img_url = 'http://img.example' WHERE id = $1",
+                               uuid.UUID(t.hero("Бран")))
+    finally:
+        await conn.close()
+    import redis.asyncio as aioredis
+    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+    try:
+        for t in (go_t, py_t):
+            await client.publish("core:session_changed", json.dumps({"session_id": t.session_id, "fields": ["characters"]}))
+    finally:
+        await client.aclose()
+    await asyncio.sleep(0.5)
+
+    async def player_id(t, person) -> str:
+        return next(p["id"] for p in sides["go" if t is go_t else "py"][1]["m"].init["players"]
+                    if str(p["user"]["id"]) == str(person.id))
+
+    def cues(seat) -> list:
+        return [m for m in seat.messages if m.get("msg_type") == "scene_cue"]
+
+    steps = [
+        ("m", "master_set_player_color", {"player_id": "first", "color": "#aa5500"}),
+        ("a", "scene_cue", {"kind": "hand"}),
+        ("b", "scene_cue", {"kind": "up"}),
+        ("m", "scene_cue", {"kind": "down", "user_role": "player"}),
+        ("a", "scene_cue", {"kind": "x"}),
+        ("m", "master_deselect_character", {"player_id": "second"}),
+        ("b", "scene_cue", {"kind": "down"}),
+        ("a", "scene_cue", {"kind": "down"}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            body = dict(raw)
+            if body.get("player_id") in ("first", "second"):
+                body["player_id"] = await player_id(t, t.p1 if body["player_id"] == "first" else t.p2)
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **body))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+    await asyncio.sleep(0.5)
+    go = {who: cues(seat) for who, seat in sides["go"][1].items()}
+    py = {who: cues(seat) for who, seat in sides["py"][1].items()}
+    assert go == py, differ(go, py)
+    assert [c["kind"] for c in go["m"]] == ["hand", "up", "down"], go["m"]
+    assert go["m"][0]["name"] == "Бран" and go["m"][0]["icon_url"] == "http://img.example/", go["m"][0]
+    assert go["m"][0]["color"] == "#aa5500", go["m"][0]
+    assert go["a"] == go["m"] == go["b"], go
+    for seat in (py_m, py_a, py_b):
+        await seat.close()
