@@ -68,12 +68,13 @@ func run(log *slog.Logger) error {
 
 	authURL := env("AUTH_URL", "http://auth:8091")
 	web := &http.Client{Timeout: 10 * time.Second}
+	identity := &auth.Identity{URL: authURL + "/oauth/token", ID: "core", Secret: env("AUTH_SECRET_CORE", "dev-auth-core")}
 	server := &core.Server{
-		DB:    db,
-		Redis: rdb,
-		Keys:  &auth.Verifier{URL: authURL + "/.well-known/jwks.json", HTTP: web},
-		Accounts: &core.Accounts{URL: authURL, HTTP: web, Identity: &auth.Identity{
-			URL: authURL + "/oauth/token", ID: "core", Secret: env("AUTH_SECRET_CORE", "dev-auth-core")}},
+		DB:             db,
+		Redis:          rdb,
+		Keys:           &auth.Verifier{URL: authURL + "/.well-known/jwks.json", HTTP: web},
+		Accounts:       &core.Accounts{URL: authURL, HTTP: web, Identity: identity},
+		Transcript:     &core.Transcript{URL: env("TRANSCRIPT_URL", "http://transcript:8094"), HTTP: web, Identity: identity},
 		SecretKey:      os.Getenv("SECRET_KEY"),
 		CookieSecure:   cookieSecure(),
 		TablePublicURL: strings.TrimRight(env("TABLE_PUBLIC_URL", "/table"), "/"),

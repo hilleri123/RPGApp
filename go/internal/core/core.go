@@ -34,6 +34,8 @@ type Server struct {
 	CookieSecure bool
 	// TablePublicURL — адрес сервиса стола для браузера мастера (TABLE_PUBLIC_URL).
 	TablePublicURL string
+	// Transcript — сервис записей стола и итогов игры.
+	Transcript *Transcript
 	// Python — адрес ядра на Python: всё, что ещё не переехало.
 	Python *url.URL
 	// Rules — сервис правил: проверка карточек.
@@ -109,6 +111,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.signInRoutes(mux)
 	s.userEditRoutes(mux)
 	s.tableTicketRoutes(mux)
+	s.reportRoutes(mux)
+	s.approachPackRoutes(mux)
 	s.scenarioRoutes(mux)
 	s.noteRoutes(mux)
 	s.counterRoutes(mux)

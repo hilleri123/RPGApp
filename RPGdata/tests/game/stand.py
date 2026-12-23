@@ -267,7 +267,7 @@ class Server:
                     "REDIS_URL": f"redis://redis:6379/{REDIS_DB}", "RABBIT_URL": self.rabbit_url,
                     # Тот же ключ, что у Python: им Go входит в Python, когда зовёт его от имени человека.
                     "SECRET_KEY": os.environ.get("SECRET_KEY") or DEFAULT_SECRET_KEY,
-                    "RULES_URL": self.rules.url, "MEDIA_ROOT": str(self.media),
+                    "RULES_URL": self.rules.url, "MEDIA_ROOT": str(self.media), "TRANSCRIPT_URL": TRANSCRIPT_URL,
                 })
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
