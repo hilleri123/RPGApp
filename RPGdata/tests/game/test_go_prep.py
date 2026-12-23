@@ -4895,3 +4895,214 @@ async def test_flaticon_answers_like_python(server):
     finally:
         await twin.close()
         await gm.close()
+
+
+LINEAGE_TABLES = {"npc": "npc", "game_item": "game_item", "character": "player_character", "note": "note",
+                  "counter": "counter", "obstacle": "obstacle", "location": "location", "story_beat": "story_beat",
+                  "scene_exposure": "scene_exposure"}
+
+
+async def lineage_copy(conn: asyncpg.Connection, kind: str, scenario: str, source: str) -> str:
+    """id копии объекта заготовки в запущенном сценарии."""
+    table = LINEAGE_TABLES[kind]
+    if kind == "character":
+        sql = """SELECT pc.id FROM player_character pc JOIN character_scenario cs ON cs.character_id = pc.id
+                 WHERE cs.scenario_id = $1 AND pc.source_entity_id = $2"""
+    else:
+        sql = f"SELECT id FROM {table} WHERE scenario_id = $1 AND source_entity_id = $2"
+    return str(await conn.fetchval(sql, uuid.UUID(scenario), uuid.UUID(source)))
+
+
+async def launched_only(conn: asyncpg.Connection, kind: str, scenario: str, title: str) -> str:
+    """Объект, заведённый уже в запущенном сценарии: пары в заготовке у него нет."""
+    new, s = uuid.uuid4(), uuid.UUID(scenario)
+    data, tags = '{"hp": 4, "note": "x"}', '["свежий"]'
+    if kind == "character":
+        await conn.execute("""INSERT INTO player_character (id, name, short_desc, story, data, tags)
+                              VALUES ($1, $2, 'беглец', NULL, $3, $4)""", new, title, data, tags)
+        await conn.execute("INSERT INTO character_scenario (character_id, scenario_id, origin) VALUES ($1, $2, 'native')", new, s)
+    elif kind == "counter":
+        await conn.execute("INSERT INTO counter (id, scenario_id, name, value, tags) VALUES ($1, $2, $3, 3, $4)",
+                           new, s, title, tags)
+    elif kind == "note":
+        await conn.execute("INSERT INTO note (id, scenario_id, name, text, tags) VALUES ($1, $2, $3, 'текст', 'null')",
+                           new, s, title)
+    else:
+        extra = ", icon_url" if kind != "obstacle" else ""
+        icon = ", 'https://example.com/x.png'" if kind != "obstacle" else ""
+        await conn.execute(f"""INSERT INTO {LINEAGE_TABLES[kind]} (id, scenario_id, name, description_for_master, data, tags{extra})
+                               VALUES ($1, $2, $3, 'тайна', $4, $5{icon})""", new, s, title, data, tags)
+    return str(new)
+
+
+def lineage_mask(body: Any, ids: dict[str, str]) -> Any:
+    """Свои id у двойников заменены общими метками."""
+    if isinstance(body, dict):
+        return {k: lineage_mask(v, ids) for k, v in body.items()}
+    if isinstance(body, list):
+        return [lineage_mask(v, ids) for v in body]
+    if isinstance(body, str):
+        return ids.get(body, body)
+    return body
+
+
+async def test_entity_lineage_answers_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    twin, stranger = Twin(gm), Twin(other)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        prep = await world.build_scenario(gm)
+        p = uuid.UUID(prep.id)
+        counter, obstacle, beat, exposure = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        await conn.execute("INSERT INTO counter (id, scenario_id, name, value, tags) VALUES ($1, $2, 'Тревога', 2, '[\"угроза\"]')",
+                           counter, p)
+        await conn.execute("""INSERT INTO obstacle (id, scenario_id, name, description_for_master, data, tags)
+                              VALUES ($1, $2, 'Завал', 'камни', '{"dc": 12}', '["путь"]')""", obstacle, p)
+        await conn.execute("""INSERT INTO story_beat (id, scenario_id, name, order_num, text_for_master, tags)
+                              VALUES ($1, $2, 'Засада', 2, 'из кустов', '[]')""", beat, p)
+        await conn.execute("""INSERT INTO scene_exposure (id, scenario_id, name, order_num, location_id, tags)
+                              VALUES ($1, $2, 'Опушка', 1, $3, '[]')""", exposure, p, uuid.UUID(prep.places["лес"]))
+        launched = (await gm.post("/launched-scenarios/launch",
+                                  {"prep_scenario_id": prep.id, "name": "Запуск"}))["launched_scenario"]["id"]
+        sources = {"npc": prep.npcs["Гоблин"], "game_item": prep.items["Меч"], "character": prep.heroes["Бран"],
+                   "note": prep.notes["Слух"], "counter": str(counter), "obstacle": str(obstacle)}
+        copies = {kind: await lineage_copy(conn, kind, launched, src) for kind, src in sources.items()}
+
+        def path(scenario: str, kind: str, entity: str) -> str:
+            return f"/scenarios/{scenario}/entity-lineage/{kind}/{entity}"
+
+        # Чтение: с обеих сторон, все виды, где Python отвечает.
+        for kind in sources:
+            go, py = await twin.both("GET", path(launched, kind, copies[kind]))
+            same(go, py, f"запуск: {kind}")
+            assert go.json()["has_prep_entity"] and go.json()["prep"]["id"] == sources[kind], go.json()
+            go, py = await twin.both("GET", path(prep.id, kind, sources[kind]))
+            same(go, py, f"заготовка: {kind}")
+            assert go.json()["launched_scenario_id"] == launched, go.json()
+        for what, client, url in [
+            ("чужой", stranger, path(launched, "npc", copies["npc"])),
+            ("нет сценария", twin, path(str(uuid.uuid4()), "npc", copies["npc"])),
+            ("нет объекта", twin, path(launched, "npc", str(uuid.uuid4()))),
+            ("объект другого сценария", twin, path(launched, "npc", sources["npc"])),
+            ("неизвестный вид", twin, path(launched, "dragon", copies["npc"])),
+            ("не id", twin, f"/scenarios/abc/entity-lineage/npc/xyz"),
+        ]:
+            go, py = await client.both("GET", url)
+            same(go, py, f"чтение: {what}")
+
+        # Правки: повтор той же правки ничего не меняет, поэтому Python, придя вторым, обязан
+        # ответить тем же, что Go.
+        base = f"/scenarios/{launched}/entity-lineage"
+        for kind in sources:
+            fields = {"name": f"{kind} в игре", "description_for_master": "новая тайна", "text": "новый текст",
+                      "short_desc": "иной", "data": {"hp": 2}, "tags": ["правка"], "nonsense": 1, "story": None}
+            body = {"entity_type": kind, "entity_id": copies[kind], "side": "current", "fields": fields}
+            go, py = await twin.both("POST", f"{base}/patch", json=body)
+            same(go, py, f"правка запуска: {kind}")
+            assert go.status_code == 200 and go.json()["current"]["name"] == f"{kind} в игре", go.text
+            go, py = await twin.both("POST", f"{base}/sync", json={"entity_type": kind, "entity_id": copies[kind],
+                                                                   "direction": "to_prep"})
+            same(go, py, f"в заготовку: {kind}")
+            assert go.json()["prep"]["name"] == f"{kind} в игре", go.json()
+            body = {"entity_type": kind, "entity_id": copies[kind], "side": "prep",
+                    "fields": {"name": f"{kind} в заготовке", "tags": None, "data": {"hp": 9}}}
+            go, py = await twin.both("POST", f"{base}/patch", json=body)
+            same(go, py, f"правка заготовки: {kind}")
+            go, py = await twin.both("POST", f"/scenarios/{prep.id}/entity-lineage/sync",
+                                     json={"entity_type": kind, "entity_id": sources[kind], "direction": "to_launched"})
+            same(go, py, f"в запуск: {kind}")
+            assert go.json()["current"]["name"] == f"{kind} в заготовке", go.json()
+
+        fresh = await launched_only(conn, "npc", launched, "Пришлый")
+        later = await world.add_npc(gm, prep.id, "Поздний")
+        for what, client, url, body in [
+            ("пустое тело", twin, f"{base}/sync", None),
+            ("не объект", twin, f"{base}/sync", [1]),
+            ("нет полей", twin, f"{base}/sync", {}),
+            ("не то направление", twin, f"{base}/sync", {"entity_type": "npc", "entity_id": copies["npc"], "direction": "up"}),
+            ("id null", twin, f"{base}/sync", {"entity_type": "npc", "entity_id": None, "direction": "to_prep"}),
+            ("fields null", twin, f"{base}/patch", {"entity_type": 1, "entity_id": "x", "side": "prep", "fields": None}),
+            ("чужой", stranger, f"{base}/sync", {"entity_type": "npc", "entity_id": copies["npc"], "direction": "to_prep"}),
+            ("неизвестный вид", twin, f"{base}/sync", {"entity_type": "dragon", "entity_id": copies["npc"], "direction": "to_prep"}),
+            ("нет пары", twin, f"{base}/sync", {"entity_type": "npc", "entity_id": fresh, "direction": "to_prep"}),
+            ("нет пары: в запуск", twin, f"{base}/sync", {"entity_type": "npc", "entity_id": fresh, "direction": "to_launched"}),
+            ("нет пары: правка", twin, f"{base}/patch", {"entity_type": "npc", "entity_id": fresh, "side": "prep"}),
+            ("нет копии", twin, f"/scenarios/{prep.id}/entity-lineage/sync",
+             {"entity_type": "npc", "entity_id": later, "direction": "to_launched"}),
+            ("пустая правка", twin, f"{base}/patch", {"entity_type": "npc", "entity_id": copies["npc"], "side": "current"}),
+        ]:
+            go, py = await client.both("POST", url, json=body)
+            same(go, py, f"запись: {what}")
+
+        # Пара в заготовке для объекта, заведённого в игре. Python заводит её только персонажу:
+        # остальным ORM пишет ссылку на пару раньше самой пары и падает на внешнем ключе.
+        theirs = await launched_only(conn, "character", launched, "Новый character")
+        hero = await twin.py.post(path(launched, "character", theirs) + "/ensure-prep")
+        assert hero.status_code == 200, hero.text
+        for kind in sources:
+            mine = await launched_only(conn, kind, launched, f"Новый {kind}")
+            go = await gm.http.post(path(launched, kind, mine) + "/ensure-prep")
+            assert go.status_code == 200, go.text
+            pair = go.json()["prep_entity_id"]
+            assert go.json()["has_prep_entity"] and go.json()["prep"]["name"] == f"Новый {kind}", go.json()
+            table = LINEAGE_TABLES[kind]
+            fields = "name, tags::text, data::text, description_for_master, icon_url"
+            fields = {"note": "name, tags::text, text, icon_url", "counter": "name, tags::text, value",
+                      "obstacle": "name, tags::text, data::text, description_for_master",
+                      "character": "name, tags::text, data::text, short_desc, story"}.get(kind, fields)
+            got = dict(await conn.fetchrow(f"SELECT {fields} FROM {table} WHERE id = $1", uuid.UUID(pair)))
+            want = dict(await conn.fetchrow(f"SELECT {fields} FROM {table} WHERE id = $1", uuid.UUID(mine)))
+            if kind == "note":
+                want["tags"] = None  # JSON null не переносится
+            if kind == "counter":
+                want["value"] = 0  # значение у пары своё, по умолчанию
+            assert json.loads(json.dumps(got)) == want, f"строка пары: {kind}\n{differ(got, want)}"
+            assert await conn.fetchval(f"SELECT source_entity_id FROM {table} WHERE id = $1", uuid.UUID(mine)) == uuid.UUID(pair)
+            if kind == "character":
+                a = lineage_mask(go.json(), {mine: "своё", pair: "пара"})
+                b = lineage_mask(hero.json(), {theirs: "своё", hero.json()["prep_entity_id"]: "пара"})
+                assert a == b, f"пара в заготовке: {kind}\n{differ(a, b)}"
+                links = [await conn.fetchval("SELECT origin FROM character_scenario WHERE character_id = $1 AND scenario_id = $2",
+                                             uuid.UUID(x), p) for x in (pair, hero.json()["prep_entity_id"])]
+                assert links == ["native", "native"], links
+            else:
+                assert await conn.fetchval(f"SELECT scenario_id FROM {table} WHERE id = $1", uuid.UUID(pair)) == p
+            go, py = await twin.both("POST", path(launched, kind, mine) + "/ensure-prep")
+            same(go, py, f"пара уже есть: {kind}")
+        for what, client, url in [
+            ("в заготовке", twin, path(prep.id, "npc", sources["npc"]) + "/ensure-prep"),
+            ("чужой", stranger, path(launched, "npc", fresh) + "/ensure-prep"),
+            ("нет объекта", twin, path(launched, "npc", str(uuid.uuid4())) + "/ensure-prep"),
+            ("не id", twin, f"/scenarios/{launched}/entity-lineage/npc/abc/ensure-prep"),
+        ]:
+            go, py = await client.both("POST", url)
+            same(go, py, f"пара: {what}")
+
+        # Локации, сцены и экспозиции Python не показывает (MissingGreenlet) — проверяем только Go.
+        for kind, src in [("location", prep.places["лес"]), ("story_beat", str(beat)), ("scene_exposure", str(exposure))]:
+            copy = await lineage_copy(conn, kind, launched, src)
+            done = await gm.http.get(path(launched, kind, copy))
+            assert done.status_code == 200, done.text
+            body = done.json()
+            assert body["has_prep_entity"] and body["prep"]["id"] == src and body["current"]["id"] == copy, body
+            done = await gm.http.post(f"{base}/patch", json={"entity_type": kind, "entity_id": copy, "side": "current",
+                                                              "fields": {"name": "Иное", "order_num": 7, "is_shown": True}})
+            assert done.status_code == 200 and done.json()["current"]["name"] == "Иное", done.text
+            done = await gm.http.post(f"{base}/sync", json={"entity_type": kind, "entity_id": copy, "direction": "to_prep"})
+            assert done.status_code == 200 and done.json()["prep"]["name"] == "Иное", done.text
+            row = await conn.fetchrow(f"SELECT * FROM {LINEAGE_TABLES[kind]} WHERE id = $1", uuid.UUID(src))
+            if kind == "location":
+                assert row["is_shown"] is True, dict(row)
+            else:
+                assert row["order_num"] == 7, dict(row)
+            mine = await launched_only(conn, "npc", launched, "x") if kind == "location" else None
+            if mine:
+                done = await gm.http.post(path(launched, "npc", mine) + "/ensure-prep")
+                assert done.status_code == 200, done.text
+    finally:
+        await conn.close()
+        for t in (twin, stranger):
+            await t.close()
+        for person in (gm, other):
+            await person.close()
