@@ -28,6 +28,8 @@ import httpx
 import redis as sync_redis
 import websockets
 
+from app.infrastructure.settings import DEFAULT_SECRET_KEY
+
 APP_ROOT = Path(__file__).resolve().parents[2]
 # Набор можно гнать частями одновременно (run-tests.sh): у каждой своя база, Redis и порт.
 # Схемы auth-test и transcript-test общие, чистит их часть 0, и тесты transcript живут только в ней.
@@ -262,7 +264,9 @@ class Server:
                     "PGHOST": PG_HOST, "PGUSER": PG_USER, "PGPASSWORD": PG_PASSWORD, "PGDATABASE": TEST_DB,
                     "PGSSLMODE": "disable",
                     "AUTH_URL": AUTH_URL, "AUTH_SECRET_CORE": "dev-auth-core", "COOKIE_SECURE": "0",
-                    "REDIS_URL": f"redis://redis:6379/{REDIS_DB}",
+                    "REDIS_URL": f"redis://redis:6379/{REDIS_DB}", "RABBIT_URL": self.rabbit_url,
+                    # Тот же ключ, что у Python: им Go входит в Python, когда зовёт его от имени человека.
+                    "SECRET_KEY": os.environ.get("SECRET_KEY") or DEFAULT_SECRET_KEY,
                     "RULES_URL": self.rules.url, "MEDIA_ROOT": str(self.media),
                 })
         deadline = time.monotonic() + 60
@@ -340,8 +344,9 @@ class Person:
         assert done.status_code < 300, f"POST {path}: {done.status_code} {done.text[:800]}"
         return done.json()
 
-    async def lobby(self, lobby_id: str, role: str) -> "LobbySocket":
-        return await LobbySocket(self, lobby_id, role).open()
+    async def lobby(self, lobby_id: str, role: str, *, python: bool = False) -> "LobbySocket":
+        """python — мимо двери на Go, сразу к Python: так сверочные тесты сравнивают ответы."""
+        return await LobbySocket(self, lobby_id, role, python=python).open()
 
     async def sit(self, session_id: str, role: str) -> "Seat":
         return await Seat(self, session_id, role).open()
@@ -373,20 +378,22 @@ async def eventually(check: Callable[[], Any], *, timeout: float = 5.0, what: st
 
 
 class LobbySocket:
-    def __init__(self, person: Person, lobby_id: str, role: str) -> None:
+    def __init__(self, person: Person, lobby_id: str, role: str, *, python: bool = False) -> None:
         self.person, self.lobby_id, self.role = person, lobby_id, role
+        self.base = f"ws://127.0.0.1:{person.server.python_port}" if python else person.server.ws
         self.state: dict = {}
+        self.closed: list[dict] = []
         self.session_id: str | None = None
         self.errors: list[dict] = []
 
     async def open(self) -> "LobbySocket":
         self.ws = await websockets.connect(
-            f"{self.person.server.ws}/lobby/ws/{self.lobby_id}",
+            f"{self.base}/lobby/ws/{self.lobby_id}",
             additional_headers={"Cookie": self.person.cookie()}, max_size=None,
         )
         self.person.sockets.append(self)
         self.reader = asyncio.create_task(self._read())
-        await eventually(lambda: self.state or self.errors, what="состояние лобби")
+        await eventually(lambda: self.state or self.errors or self.closed, what="состояние лобби")
         return self
 
     async def _read(self) -> None:
@@ -397,6 +404,8 @@ class LobbySocket:
                 self.session_id = message["session_id"]
             elif kind == "lobby_error":
                 self.errors.append(message)
+            elif kind == "lobby_closed":
+                self.closed.append(message)
             elif kind is None:
                 self.state = message
 

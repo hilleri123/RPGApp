@@ -76,6 +76,8 @@ async def lobby_payload(lobby_m, connection_manager) -> Optional[Dict[str, Any]]
         return await redis_client.json().get(lobby_m._lobby_key())
 
 
+LOBBY_CHANGED = "core:lobby_changed"
+
 _broadcasting: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
@@ -88,6 +90,53 @@ async def broadcast_lobby(lobby_m, connection_manager) -> None:
             return
         for member in await lobby_m.get_recipients():
             await connection_manager.send_json(member.id, payload)
+    # Сокеты лобби держит Go-ядро: правку, сделанную здесь, оно разошлёт своим.
+    try:
+        await redis_client.publish(LOBBY_CHANGED, str(lobby_m.lobby_id))
+    except Exception:
+        logger.exception("lobby change not published")
+
+
+async def start_from_lobby(lobby_m, current_user: models.User) -> Dict[str, Any]:
+    """Старт игры из лобби. Отдаёт то, что разослать всем ({"message"}), или ошибку мастеру ({"error"}).
+
+    Сокет лобби держит Go-ядро: оно зовёт это через POST /lobby/{id}/start.
+    """
+    try:
+        lobby_before = await lobby_m.get_lobby()
+        data = await lobby_m.start_session()
+        if data:
+            schedule_session_started(
+                session_id=data.session_id,
+                user_ids=[
+                    p.user.id
+                    for p in (lobby_before.players or [])
+                    if p.user and p.user.id != current_user.id
+                ],
+                lobby_name=lobby_before.name,
+                scenario_name=getattr(lobby_before.scenario, "name", None),
+                topic_id=getattr(lobby_before, "telegram_topic_id", None),
+            )
+            return {"message": data.model_dump(mode="json")}
+        err = scheme.LobbyError(
+            code="start_session_failed",
+            message=(
+                "Не удалось запустить сессию. "
+                "Проверьте готовность игроков и выбор сценария."
+            ),
+        )
+    except ValueError as exc:
+        msg = str(exc)
+        code = "start_session_failed"
+        if "already has active approach" in msg:
+            code = "concurrent_approach"
+            session_part = msg.rsplit(" ", 1)[-1]
+            msg = (
+                "У этого запущенного сценария уже есть активный подход. "
+                f"Завершите сессию {session_part} или выберите другой сценарий."
+            )
+        err = scheme.LobbyError(code=code, message=msg)
+    return {"error": err.model_dump(mode="json")}
 
 
 async def _send_error(connection_manager, user_id, code: str, message: str) -> None:
@@ -237,49 +286,11 @@ async def websocket_endpoint(
                             err.model_dump(mode="json"),
                         )
                 elif isinstance(action, lobby_scheme.MasterStartSession):
-                    try:
-                        lobby_before = await lobby_m.get_lobby()
-                        data = await lobby_m.start_session()
-                        if data:
-                            await send_all(data.model_dump(mode="json"))
-                            schedule_session_started(
-                                session_id=data.session_id,
-                                user_ids=[
-                                    p.user.id
-                                    for p in (lobby_before.players or [])
-                                    if p.user and p.user.id != current_user.id
-                                ],
-                                lobby_name=lobby_before.name,
-                                scenario_name=getattr(lobby_before.scenario, "name", None),
-                                topic_id=getattr(lobby_before, "telegram_topic_id", None),
-                            )
-                        else:
-                            err = scheme.LobbyError(
-                                code="start_session_failed",
-                                message=(
-                                    "Не удалось запустить сессию. "
-                                    "Проверьте готовность игроков и выбор сценария."
-                                ),
-                            )
-                            await connection_manager.send_json(
-                                current_user.id,
-                                err.model_dump(mode="json"),
-                            )
-                    except ValueError as exc:
-                        msg = str(exc)
-                        code = "start_session_failed"
-                        if "already has active approach" in msg:
-                            code = "concurrent_approach"
-                            session_part = msg.rsplit(" ", 1)[-1]
-                            msg = (
-                                "У этого запущенного сценария уже есть активный подход. "
-                                f"Завершите сессию {session_part} или выберите другой сценарий."
-                            )
-                        err = scheme.LobbyError(code=code, message=msg)
-                        await connection_manager.send_json(
-                            current_user.id,
-                            err.model_dump(mode="json"),
-                        )
+                    started = await start_from_lobby(lobby_m, current_user)
+                    if "message" in started:
+                        await send_all(started["message"])
+                    else:
+                        await connection_manager.send_json(current_user.id, started["error"])
                 elif isinstance(action, lobby_scheme.MasterCloseLobby):
                     if await lobby_m.is_master(current_user):
                         await _notify_lobby_closed_and_delete(lobby_m, connection_manager)
@@ -437,6 +448,20 @@ async def open_character_application(
         target_user_id=payload.user_id,
         reviewer_id=payload.reviewer_id,
     )
+
+
+@router.post("/{lobby_id}/start")
+async def start_lobby_session(
+    lobby_id: str,
+    current_user: models.User = Depends(get_current_user),
+):
+    """Старт игры мастером лобби: так его просит Go-ядро, у которого сокет лобби."""
+    lobby_m = lobby_manager[lobby_id]
+    if not await lobby_m.lobby_exists():
+        raise HTTPException(status_code=404, detail="lobby not found")
+    if not await lobby_m.is_master(current_user):
+        raise HTTPException(status_code=403, detail="only lobby master can start")
+    return await start_from_lobby(lobby_m, current_user)
 
 
 @router.delete("/{lobby_id}")
