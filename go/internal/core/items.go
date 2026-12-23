@@ -240,18 +240,16 @@ type containerItemOut struct {
 	Equipped bool `json:"equipped"`
 }
 
+// MarshalJSON — ContainerItemOut: поля предмета по порядку модели, потом qty и equipped.
 func (c containerItemOut) MarshalJSON() ([]byte, error) {
 	raw, err := json.Marshal(c.itemOut)
 	if err != nil {
 		return nil, err
 	}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, err
-	}
-	m["qty"], _ = json.Marshal(c.Qty)
-	m["equipped"], _ = json.Marshal(c.Equipped)
-	return json.Marshal(m)
+	text := string(raw)
+	qty, _ := json.Marshal(c.Qty)
+	equipped, _ := json.Marshal(c.Equipped)
+	return parseOrdered(&text).with("qty", qty).with("equipped", equipped).MarshalJSON()
 }
 
 type containerOut struct {
