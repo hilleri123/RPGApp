@@ -6585,3 +6585,172 @@ async def test_obstacle_actions_socket_answer_like_python(server):
         assert await alike(), differ(await views(sides["go"][1][who], go_t), await views(sides["py"][1][who], py_t))
     await py_m.close()
     await py_a.close()
+
+
+async def test_container_actions_socket_answer_like_python(server):
+    """Контейнеры из сокета ведёт Go: завести, изменить, удалить, переложить предмет мастером и игроком."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    stray = str(uuid.uuid4())
+    boxes_sql = (
+        "SELECT i.id, i.name, coalesce(pc.name, n.name, '-') AS owner, i.open_to_players, i.is_default,"
+        " i.data::text AS data, i.version FROM inventory i"
+        " LEFT JOIN player_character pc ON pc.id = i.character_id LEFT JOIN npc n ON n.id = i.npc_id"
+        " WHERE i.scenario_id = $1 OR i.character_id IN (SELECT character_id FROM character_scenario"
+        " WHERE scenario_id = $1) OR i.npc_id IN (SELECT id FROM npc WHERE scenario_id = $1)")
+
+    async def lookup(t, kind: str, name: str) -> str | None:
+        launched = uuid.UUID(t.launched_id)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            if kind == "item":
+                return await conn.fetchval("SELECT id::text FROM game_item WHERE scenario_id = $1 AND name = $2"
+                                           " ORDER BY ctid LIMIT 1", launched, name)
+            if kind == "hero":
+                return await conn.fetchval("SELECT pc.id::text FROM player_character pc JOIN character_scenario cs"
+                                           " ON cs.character_id = pc.id WHERE cs.scenario_id = $1 AND pc.name = $2",
+                                           launched, name)
+            if kind == "npc":
+                return await conn.fetchval("SELECT id::text FROM npc WHERE scenario_id = $1 AND name = $2",
+                                           launched, name)
+            owner, box = name.split("/", 1)
+            found = [str(r["id"]) for r in await conn.fetch(boxes_sql, launched)
+                     if r["owner"] == owner and r["name"] == box]
+            assert len(found) <= 1, (name, found)
+            return found[0] if found else None
+        finally:
+            await conn.close()
+
+    async def resolve(t, raw: Any) -> Any:
+        if isinstance(raw, dict):
+            return {k: await resolve(t, v) for k, v in raw.items()}
+        if not isinstance(raw, str) or ":" not in raw:
+            return raw
+        kind, name = raw.split(":", 1)
+        if kind == "place":
+            return t.place(name) or stray
+        if kind == "scene":
+            return next((k for k, v in (await canvas_names(t)).items() if v == raw), None) or stray
+        if kind in ("item", "hero", "npc", "box"):
+            return await lookup(t, kind, name) or stray
+        return raw
+
+    s1 = "scene:Сцена 1"
+    steps = [
+        ("m", "add_scene", {"location_id": "place:Деревня"}),
+        ("m", "move_to_scene", {"scene_id": s1, "item_id": "item:Факел"}),
+        ("m", "move_to_scene", {"scene_id": s1, "item_id": "item:Сундук"}),
+        ("m", "make_element_public", {"scene_id": s1, "item_id": "item:Сундук", "public": True}),
+        ("m", "create_container", {"name": "  Общий ларь ", "open_to_players": True}),
+        ("m", "create_container", {"name": "", "npc_id": "npc:Гоблин", "open_to_players": True}),
+        ("m", "create_container", {"name": "Рюкзак", "character_id": "hero:Бран"}),
+        ("m", "create_container", {"name": "двое", "character_id": "hero:Бран", "npc_id": "npc:Волк"}),
+        ("m", "create_container", {"name": None}),
+        ("m", "create_container", {"name": "Закрытый", "open_to_players": None}),
+        ("m", "create_container", {"name": "Закрытый"}),
+        ("m", "update_container", {"container_id": "box:-/Закрытый", "name": "  ", "data": {"b": 1, "a": [2]}}),
+        ("m", "update_container", {"container_id": "box:Бран/Рюкзак", "open_to_players": True}),
+        ("m", "update_container", {"container_id": stray, "name": "нет"}),
+        ("m", "update_container", {"container_id": "box:-/Общий ларь", "open_to_players": False, "name": "Ларь"}),
+        ("m", "update_container", {"container_id": "box:-/Ларь", "data": "x"}),
+        ("m", "update_container", {"container_id": "box:-/Ларь", "open_to_players": "yes"}),
+        ("m", "move_to_container", {"item_id": "item:Меч", "to_container_id": "box:Бран/Рюкзак"}),
+        ("a", "move_to_container", {"item_id": "item:Меч", "to_container_id": "box:-/Ларь"}),
+        ("m", "update_container", {"container_id": "box:-/Ларь", "open_to_players": True}),
+        ("a", "move_to_container", {"item_id": "item:Меч", "to_container_id": "box:-/Ларь"}),
+        ("a", "move_to_container", {"item_id": "item:Лук", "to_container_id": "box:Бран/Рюкзак"}),
+        ("a", "move_to_container", {"item_id": "item:Факел", "to_container_id": "box:Бран/Рюкзак"}),
+        ("a", "move_to_container", {"item_id": "item:Меч", "to_container_id": "box:Гоблин/Контейнер"}),
+        ("m", "move_to_container", {"item_id": "item:Факел", "to_container_id": "box:Гоблин/Контейнер"}),
+        ("m", "move_to_container", {"item_id": "item:Сундук", "to_container_id": "box:Бран/Рюкзак", "qty": 1}),
+        ("m", "move_to_container", {"item_id": "item:Лук", "to_container_id": "box:-/Ларь", "qty": 0}),
+        ("m", "move_to_container", {"item_id": "item:Лук", "to_container_id": stray}),
+        ("m", "move_to_container", {"item_id": stray, "to_container_id": "box:-/Ларь"}),
+        ("a", "move_to_container", {"item_id": "item:Меч", "to_container_id": "box:Бран/Снаряжение", "qty": "1"}),
+        ("m", "delete_container", {"container_id": "box:-/Ларь"}),
+        ("m", "delete_container", {"container_id": "box:Бран/Снаряжение"}),
+        ("m", "delete_container", {"container_id": stray}),
+        ("m", "delete_container", {"container_id": "box:Бран/Рюкзак"}),
+        ("a", "create_container", {"name": "игрок"}),
+        ("a", "delete_container", {"container_id": "box:-/Закрытый"}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    async def names_of(t) -> dict[str, str]:
+        names = await table_names(t)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            for r in await conn.fetch(boxes_sql, uuid.UUID(t.launched_id)):
+                names[str(r["id"])] = f"box:{r['owner']}/{r['name']}"
+        finally:
+            await conn.close()
+        return names
+
+    async def rows(t) -> dict:
+        names = await names_of(t)
+        launched = uuid.UUID(t.launched_id)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            found = await conn.fetch(boxes_sql, launched)
+            boxes = sorted([r["owner"], r["name"], r["open_to_players"], r["is_default"], json_pairs(r["data"]),
+                            r["version"]] for r in found)
+            links = sorted([names[str(r["inventory_id"])], r["name"], r["qty"], r["equipped"]] for r in await conn.fetch(
+                "SELECT ii.inventory_id, g.name, ii.qty, ii.equipped FROM inventory_item ii JOIN game_item g"
+                " ON g.id = ii.item_id WHERE ii.inventory_id = ANY($1::uuid[])", [r["id"] for r in found]))
+            items = [list(r) for r in await conn.fetch(
+                "SELECT name, count(*) FROM game_item WHERE scenario_id = $1 GROUP BY name ORDER BY name", launched)]
+            scenes = [[json_pairs(r["body"]), r["version"]] for r in await conn.fetch(
+                "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1",
+                uuid.UUID(t.session_id))]
+        finally:
+            await conn.close()
+        for body, _ in scenes:
+            for pair in list(body):
+                if pair[0] in ("datetime", "id"):
+                    body.remove(pair)
+        return by_names({"boxes": boxes, "links": links, "items": items, "scenes": scenes}, names)
+
+    go, py = await rows(go_t), await rows(py_t)
+    assert go == py, differ(go, py)
+    text = json.dumps(go, ensure_ascii=False)
+    assert "Общий ларь" not in text and "box:Гоблин/Контейнер" in text and "Закрытый" in text, go
+    assert ["box:Гоблин/Контейнер", "Факел", 1, False] in go["links"], go["links"]
+
+    def loose(body: Any) -> Any:
+        # Предметы в контейнере идут порядком строк inventory_item, а он после перекладываний
+        # зависит от того, куда Postgres положил строку: так и у Python. Порядок в сценах строгий.
+        if isinstance(body, dict):
+            return {k: sorted((loose(x) for x in v), key=lambda x: json.dumps(x, sort_keys=True, ensure_ascii=False))
+                    if k in ("items", "owned_items") and isinstance(v, list) else loose(v) for k, v in body.items()}
+        if isinstance(body, list):
+            return [loose(x) for x in body]
+        return body
+
+    async def views(seat, t) -> list:
+        names = await names_of(t)
+        return sorted(json.dumps(loose(by_names({k: v for k, v in body.items() if k not in ("datetime", "changed_at")},
+                                                names)), sort_keys=True, ensure_ascii=False)
+                      for kind in ("inventory", "scene", "player_character", "npc") for body in seat.all(kind))
+
+    for who in ("m", "a"):
+        # Под нагрузкой всего набора журнал догоняет места не сразу: сравнивается один и тот же снимок.
+        for _ in range(300):
+            seen_go, seen_py = await views(sides["go"][1][who], go_t), await views(sides["py"][1][who], py_t)
+            if seen_go == seen_py:
+                break
+            await asyncio.sleep(0.1)
+        assert seen_go == seen_py, differ(seen_go, seen_py)
+    await py_m.close()
+    await py_a.close()
