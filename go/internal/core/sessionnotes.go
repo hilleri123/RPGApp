@@ -13,7 +13,7 @@ import (
 )
 
 // Заметки за столом (note_manager.py): ответы на сообщения, отзыв и прочтение рассылки,
-// статус заметки. Рассылки, ответы и уведомления лежат в документе Redis. Python пересобирает
+// статус заметки; показать, завести и править заметку — в sessionnotes_publish.go. Рассылки, ответы и уведомления лежат в документе Redis. Python пересобирает
 // изменённую рассылку моделью целиком; Go правит в ней те же поля на месте, поэтому берётся
 // только за тела, записанные моделью: ключи по порядку, uuid в каноническом виде. Остальное
 // ведёт Python.
@@ -467,6 +467,101 @@ func parseNoteAction(b *Body) (wsAction, bool) {
 		fields = []string{"notes", "dispatches"}
 		run = func(ctx context.Context, s *Server, w *liveWorld, u User, master bool, doc *notesDoc) (bool, error) {
 			return s.changeNoteStatus(ctx, w, u, master, doc, note, status)
+		}
+	case "note_shown":
+		note, ok1 := reqUUID(b, "note_id")
+		chars, ok2 := listUUIDs(b, "characters_ids")
+		include, ok3 := role == "player", true
+		if role == "player" && b.Has("include_master") {
+			v := b.LaxBool("include_master")
+			include, ok3 = v != nil && *v, v != nil
+		}
+		if !ok1 || !ok2 || !ok3 {
+			return wsAction{}, false
+		}
+		fields = []string{"dispatches", "notifications"}
+		run = func(ctx context.Context, s *Server, w *liveWorld, u User, master bool, doc *notesDoc) (bool, error) {
+			if !w.has("note", note) {
+				return false, nil
+			}
+			n, err := s.note(ctx, s.DB, w.scenario, note)
+			if errors.Is(err, noteNotFound) {
+				return false, nil
+			}
+			if err != nil {
+				return false, err
+			}
+			return publishNote(w, u, master, doc, n, chars, include, time.Now())
+		}
+	case "note_create":
+		in, ok1 := readNoteCreate(b.Raw("note"))
+		if !ok1 {
+			return wsAction{}, false
+		}
+		fields = []string{"notes"}
+		run = func(ctx context.Context, s *Server, w *liveWorld, u User, master bool, doc *notesDoc) (bool, error) {
+			role := "master"
+			if !master {
+				// player_create_note: у послания игрока обязателен свой тег.
+				tags := []string{}
+				for _, t := range in.Tags {
+					if pyStrip(t) != "" && !slices.Contains(tags, t) {
+						tags = append(tags, t)
+					}
+				}
+				if len(tags) == 0 {
+					return false, nil
+				}
+				if !slices.Contains(tags, kindDispatch) {
+					tags = append(tags, kindDispatch)
+				}
+				in.Tags, role = tags, "player"
+			}
+			_, err := inTx(ctx, s, func(tx pgx.Tx) (uuid.UUID, error) {
+				return s.insertSessionNote(ctx, tx, w, in, u.ID, role)
+			})
+			return err == nil, err
+		}
+	case "edit_note", "edit_dispatch":
+		key := "note_id"
+		if kind == "edit_dispatch" {
+			key = "dispatch_id"
+		}
+		id, ok1 := reqUUID(b, key)
+		in, ok2 := readNoteCreate(b.Raw("note"))
+		if !ok1 || !ok2 {
+			return wsAction{}, false
+		}
+		fields = []string{"notes"}
+		byDispatch := kind == "edit_dispatch"
+		run = func(ctx context.Context, s *Server, w *liveWorld, u User, master bool, doc *notesDoc) (bool, error) {
+			note := id
+			if byDispatch {
+				i := findDispatch(doc, id)
+				if i < 0 || doc.dispatches[i].revoked {
+					return false, nil
+				}
+				note = doc.dispatches[i].noid
+			}
+			return s.editNote(ctx, w, u, doc, note, in, time.Now())
+		}
+	case "dispatch_note":
+		if role != "player" {
+			return wsAction{}, false
+		}
+		in, ok1 := readNoteCreate(b.Raw("note"))
+		chars, ok2 := listUUIDs(b, "character_ids")
+		include, ok3 := true, true
+		if b.Has("include_master") {
+			v := b.LaxBool("include_master")
+			include, ok3 = v != nil && *v, v != nil
+		}
+		if !ok1 || !ok2 || !ok3 {
+			return wsAction{}, false
+		}
+		fields = []string{"notes", "dispatches", "notifications"}
+		run = func(ctx context.Context, s *Server, w *liveWorld, u User, master bool, doc *notesDoc) (bool, error) {
+			return s.playerDispatchNote(ctx, w, u, doc, in, chars, include, time.Now())
 		}
 	default:
 		return wsAction{}, false

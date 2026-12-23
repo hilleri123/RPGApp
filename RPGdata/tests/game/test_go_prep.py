@@ -7484,3 +7484,142 @@ async def test_note_actions_socket_answer_like_python(server):
     assert "pending" in go["tags"]["note:Тайна"] and "completed" not in go["tags"]["note:Тайна"], go["tags"]
     for seat in (py_m, py_a, py_b):
         await seat.close()
+
+
+async def test_note_publish_socket_answer_like_python(server):
+    """Показать, завести и править заметку, послание игрока ведёт Go: документ стола и строки заметок — как у Python."""
+    import redis.asyncio as aioredis
+
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    py_b = await stand.Seat(py_t.p2, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a, "b": go_t.b}), "py": (py_t, {"m": py_m, "a": py_a, "b": py_b})}
+    stray = str(uuid.uuid4())
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        # Тег игры из лобби: его получает всё, что заведено за столом.
+        for t in (go_t, py_t):
+            await conn.execute("UPDATE game_session SET default_tags = $2 WHERE id = $1",
+                               uuid.UUID(t.session_id), json.dumps(["вечер"]))
+    finally:
+        await conn.close()
+
+    async def doc(t) -> dict:
+        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+        try:
+            raw = await client.execute_command("JSON.GET", f"launched:{t.launched_id}",
+                                               ".dispatches", ".message_replies", ".notifications")
+        finally:
+            await client.aclose()
+        got = {k.lstrip("."): v for k, v in json.loads(raw).items()}
+        return {k: got[k] for k in ("dispatches", "message_replies", "notifications")}
+
+    async def note_names(t) -> dict[str, str]:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            return {str(r["id"]): f"note:{r['name']}" for r in await conn.fetch(
+                "SELECT id, name FROM note WHERE scenario_id = $1", uuid.UUID(t.launched_id))}
+        finally:
+            await conn.close()
+
+    async def resolve(t, raw: Any) -> Any:
+        if isinstance(raw, dict):
+            return {k: await resolve(t, v) for k, v in raw.items()}
+        if isinstance(raw, list):
+            return [await resolve(t, v) for v in raw]
+        if not isinstance(raw, str) or ":" not in raw or raw.startswith("http"):
+            return raw
+        kind, name = raw.split(":", 1)
+        if kind == "note":
+            return next((k for k, v in (await note_names(t)).items() if v == raw), stray)
+        if kind == "hero":
+            return next((k for k, v in (await table_names(t)).items() if v == raw), stray)
+        if kind == "dispatch":
+            listed = (await doc(t))["dispatches"]
+            return listed[int(name)]["id"] if int(name) < len(listed) else stray
+        return raw
+
+    steps = [
+        ("m", "note_shown", {"note_id": "note:Слух", "characters_ids": ["hero:Бран", "hero:Искра"]}),
+        ("m", "note_shown", {"note_id": "note:Слух", "characters_ids": []}),
+        ("m", "note_shown", {"note_id": "note:Слух"}),
+        ("m", "note_shown", {"note_id": "note:Слух", "characters_ids": None}),
+        ("m", "note_shown", {"note_id": "note:Слух", "characters_ids": ["hero:Бран", "hero:Бран", stray]}),
+        ("m", "note_shown", {"note_id": stray, "characters_ids": ["hero:Бран"]}),
+        ("m", "note_create", {"note": {"name": "Тайна", "text": "Ключ под камнем", "tags": ["task"],
+                                       "icon_url": "http://example.com", "sort_order": 3, "is_checked": True}}),
+        ("m", "note_create", {"note": {"name": "Пустая"}}),
+        ("m", "note_create", {"note": {"name": 5}}),
+        ("m", "note_create", {"note": {"text": "без имени"}}),
+        ("m", "note_create", {}),
+        ("m", "note_shown", {"note_id": "note:Тайна", "characters_ids": ["hero:Бран"]}),
+        ("a", "note_create", {"note": {"name": "Догадка", "text": "Это мельник", "tags": ["улика", " ", "улика"]}}),
+        ("a", "note_create", {"note": {"name": "Своя", "tags": ["улика"]}}),
+        ("a", "note_create", {"note": {"name": "Без тега", "tags": []}}),
+        ("a", "note_create", {"note": {"name": "Пробел", "tags": ["  "]}}),
+        ("a", "note_shown", {"note_id": "note:Догадка"}),
+        ("a", "note_shown", {"note_id": "note:Догадка", "characters_ids": ["hero:Искра"], "include_master": False}),
+        ("a", "note_shown", {"note_id": "note:Догадка", "characters_ids": [], "include_master": False}),
+        ("a", "note_shown", {"note_id": "note:Догадка", "include_master": "yes"}),
+        ("a", "note_shown", {"note_id": "note:Догадка", "include_master": None}),
+        ("a", "note_shown", {"note_id": "note:Слух"}),
+        ("a", "dispatch_note", {"note": {"name": "Весть", "text": "Иду к мельнице", "tags": ["срочно"],
+                                         "allowed_character_shown_json": ["hero:Искра"]}, "include_master": False}),
+        ("a", "dispatch_note", {"note": {"name": "Мастеру", "tags": ["вопрос"]}}),
+        ("a", "dispatch_note", {"note": {"name": "Пусто", "tags": []}}),
+        ("m", "dispatch_note", {"note": {"name": "Мастер", "tags": ["x"]}}),
+        ("b", "mark_dispatch_opened", {"dispatch_id": "dispatch:0"}),
+        ("m", "edit_note", {"note_id": "note:Слух", "note": {"name": "Слух", "text": "В лесу волки", "tags": ["лес"]}}),
+        ("m", "edit_note", {"note_id": "note:Слух", "note": {"name": "Слух", "text": "В лесу волки", "tags": ["лес"]}}),
+        ("a", "edit_note", {"note_id": "note:Слух", "note": {"name": "Не моё"}}),
+        ("a", "edit_note", {"note_id": "note:Догадка", "note": {"name": "Догадка", "text": "Это мельник и его сын",
+                                                               "tags": ["улика"]}}),
+        ("a", "edit_dispatch", {"dispatch_id": "dispatch:6", "note": {"name": "Весть", "text": "Иду к реке",
+                                                                     "tags": ["срочно"]}}),
+        ("m", "edit_dispatch", {"dispatch_id": stray, "note": {"name": "Нет"}}),
+        ("m", "edit_dispatch", {"dispatch_id": "dispatch:2", "note": {"name": "Тайна", "tags": ["task", "ключ"]}}),
+        ("m", "revoke_dispatch", {"dispatch_id": "dispatch:2"}),
+        ("m", "edit_note", {"note_id": "note:Тайна", "note": {"name": "Тайна", "text": "После отзыва"}}),
+        ("m", "edit_dispatch", {"dispatch_id": "dispatch:2", "note": {"name": "Тайна"}}),
+        ("m", "edit_note", {"note_id": "note:Пустая", "note": {"name": "Пустая", "parent_note_id": "note:Тайна"}}),
+        ("m", "edit_note", {"note_id": stray, "note": {"name": "Нет"}}),
+        ("a", "add_message_reply", {"note_id": "note:Весть", "text": "Жду"}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    async def state(t) -> Any:
+        names = {**await table_names(t), **await note_names(t)}
+        body = await doc(t)
+        ids = [d["id"] for d in body["dispatches"]] + [r["id"] for r in body["message_replies"]]
+        names.update({x: f"obj:{k}" for k, x in enumerate(ids)})
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            rows = [list(r) for r in await conn.fetch(
+                "SELECT name, text, allowed_character_shown_json::text, icon_url, img_url, tags::text,"
+                " owner_user_id::text, owner_role, parent_note_id::text, sort_order, source_entity_id::text"
+                " FROM note WHERE scenario_id = $1 ORDER BY name", uuid.UUID(t.launched_id))]
+        finally:
+            await conn.close()
+        for row in rows:
+            # JSON сравнивается по смыслу: SQL NULL и JSON null Python читает одинаково.
+            row[2], row[5] = [json.loads(v) if v else None for v in (row[2], row[5])]
+        return {"doc": by_names(note_pairs(body), names), "notes": by_names(rows, names)}
+
+    go, py = await state(go_t), await state(py_t)
+    assert go == py, differ(go, py)
+    dispatches = dict(go["doc"])["dispatches"]
+    assert len(dispatches) >= 5, dispatches
+    assert ["улика", "kind:dispatch", "вечер"] in [n[5] for n in go["notes"]], go["notes"]
+    for seat in (py_m, py_a, py_b):
+        await seat.close()
