@@ -7932,3 +7932,199 @@ async def test_factory_socket_answer_like_python(server):
     assert scene["character_ids"][-1:] == ["hero:Наёмник"], scene
     for seat in (py_m, py_a):
         await seat.close()
+
+
+async def test_exposition_socket_answer_like_python(server):
+    """Экспозицию применяет Go: НПС, свободные предметы, копии шаблонов, препятствия и музыка — как у Python."""
+    import redis.asyncio as aioredis
+
+    go_t = await world.Table(server).gather(extras=True)
+    await go_t.start()
+    py_t = await world.Table(server).gather(extras=True)
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    stray = str(uuid.uuid4())
+    extra: dict[str, dict[str, str]] = {}
+
+    # Ещё заготовки в запущенном сценарии: у подлокации, у сюжетной точки и пустая — у деревни.
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        for t in (go_t, py_t):
+            s = uuid.UUID(t.launched_id)
+            ids = {k: uuid.uuid4() for k in ("beat", "Эхо", "Гонец", "Тишина")}
+            await conn.execute("INSERT INTO story_beat (id, scenario_id, name, order_num, tags) VALUES ($1, $2, 'Встреча', 0, '[]')",
+                               ids["beat"], s)
+            await conn.execute("""INSERT INTO scene_exposure (id, scenario_id, name, order_num, tags, location_id, story_beat_id)
+                VALUES ($1, $4, 'Эхо', 1, '[]', $5, NULL), ($2, $4, 'Гонец', 0, '["вечер"]', NULL, $6),
+                       ($3, $4, 'Тишина', 0, NULL, $7, NULL)""",
+                               ids["Эхо"], ids["Гонец"], ids["Тишина"], s, uuid.UUID(t.place("Пещера")), ids["beat"],
+                               uuid.UUID(t.place("Деревня")))
+            await conn.execute("INSERT INTO scene_exposure_npc (scene_exposure_id, npc_id) VALUES ($1, $2), ($3, $4)",
+                               ids["Эхо"], uuid.UUID(t.npc("Гоблин")), ids["Гонец"], uuid.UUID(t.npc("Волк")))
+            sword = await conn.fetchval("SELECT id FROM game_item WHERE scenario_id = $1 AND name = 'Меч'", s)
+            await conn.execute("INSERT INTO scene_exposure_item (scene_exposure_id, item_id) VALUES ($1, $2), ($3, $4)",
+                               ids["Эхо"], sword, ids["Гонец"], uuid.UUID(t.item("Факел")))
+            await conn.execute("""INSERT INTO scene_exposure_template_npc (id, scene_exposure_id, template_npc_id, qty)
+                VALUES ($1, $2, $3, 1)""", uuid.uuid4(), ids["Эхо"], uuid.UUID(t.prep.templates["npc"]))
+            await conn.execute("""INSERT INTO scene_exposure_template_item (id, scene_exposure_id, template_item_id, qty)
+                VALUES ($1, $2, $3, 2)""", uuid.uuid4(), ids["Гонец"], uuid.UUID(t.prep.templates["item"]))
+            # Шаблон НПС с предметом: такую заготовку Go отдаёт Python (тот отвечает ошибкой).
+            pack = await conn.fetchval("SELECT pack_id FROM scenario_entity_pack_link WHERE scenario_id = $1 LIMIT 1", s)
+            ogre, club, lair = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+            await conn.execute("INSERT INTO npc (id, name, data, tags) VALUES ($1, 'Огр', '{}', '[]')", ogre)
+            await conn.execute("INSERT INTO game_item (id, name, data, tags) VALUES ($1, 'Дубина', '{}', '[]')", club)
+            await conn.execute("INSERT INTO entity_pack_member (id, pack_id, entity_kind, entity_id) VALUES ($1, $2, 'npc', $3)",
+                               uuid.uuid4(), pack, ogre)
+            await conn.execute("""INSERT INTO item_ownership (id, item_id, npc_id, character_id, qty, equipped)
+                VALUES ($1, $2, $3, NULL, 1, false)""", uuid.uuid4(), club, ogre)
+            await conn.execute("""INSERT INTO scene_exposure (id, scenario_id, name, order_num, tags, location_id)
+                VALUES ($1, $2, 'Логово', 2, '[]', $3)""", lair, s, uuid.UUID(t.place("Деревня")))
+            await conn.execute("""INSERT INTO scene_exposure_template_npc (id, scene_exposure_id, template_npc_id, qty)
+                VALUES ($1, $2, $3, 1)""", uuid.uuid4(), lair, ogre)
+            ids["Логово"] = lair
+            extra[t.session_id] = {k: str(v) for k, v in ids.items()}
+    finally:
+        await conn.close()
+    for t in (go_t, py_t):
+        preset = (await t.gm.http.post("/audio/presets", json={
+            "audio_track_id": t.prep.track, "name": "Гул", "start_sec": 1.5, "end_sec": 4, "loop": False, "volume": 0.25})).json()
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            await conn.execute("""INSERT INTO scene_exposure_audio (scene_exposure_id, audio_track_id, volume, loop, fade_in,
+                fade_out, order_num, preset_id) VALUES ($1, $2, 0.7, true, 1, 1, 0, $3)""",
+                               uuid.UUID(extra[t.session_id]["Гонец"]), uuid.UUID(t.prep.track), uuid.UUID(preset["id"]))
+        finally:
+            await conn.close()
+        extra[t.session_id]["preset"] = preset["id"]
+    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+    try:
+        for t in (go_t, py_t):
+            await client.publish("core:session_changed", json.dumps({"session_id": t.session_id, "fields": ["npcs"]}))
+    finally:
+        await client.aclose()
+    await asyncio.sleep(0.5)
+
+    async def scene_id(t, name: str) -> str | None:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            return await conn.fetchval("SELECT id::text FROM session_scene WHERE session_id = $1 AND body->>'name' = $2",
+                                       uuid.UUID(t.session_id), name)
+        finally:
+            await conn.close()
+
+    async def ambush(t) -> str:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            return await conn.fetchval("SELECT id::text FROM scene_exposure WHERE scenario_id = $1 AND name = 'Засада'",
+                                       uuid.UUID(t.launched_id))
+        finally:
+            await conn.close()
+
+    async def resolve(t, raw: dict) -> dict:
+        out = {}
+        for k, v in raw.items():
+            if isinstance(v, str) and ":" in v and v.split(":", 1)[0] in ("place", "scene", "ex", "beat"):
+                kind, name = v.split(":", 1)
+                if kind == "scene":
+                    v = await scene_id(t, name)
+                elif kind == "place":
+                    v = t.place(name)
+                elif kind == "beat":
+                    v = extra[t.session_id]["beat"]
+                else:
+                    v = await ambush(t) if name == "Засада" else extra[t.session_id][name]
+                v = v or stray
+            out[k] = v
+        return out
+
+    s1, s2 = "scene:Сцена 1", "scene:Сцена 2"
+    steps = [
+        ("m", "add_scene", {"location_id": "place:Лес"}),
+        ("m", "add_scene", {"location_id": "place:Деревня"}),
+        ("m", "move_character_to_scene", {"scene_id": s1, "character_id": None}),
+        ("m", "apply_exposition", {"scene_id": s1, "from_location_id": "place:Лес", "exposition_id": "ex:Засада"}),
+        ("m", "apply_exposition", {"scene_id": s1, "from_location_id": "place:Лес", "exposition_id": "ex:Засада"}),
+        ("m", "apply_exposition", {"scene_id": s1, "from_location_id": "place:Пещера", "exposition_id": "ex:Эхо"}),
+        ("m", "apply_exposition", {"scene_id": s2, "from_location_id": "place:Пещера", "exposition_id": "ex:Эхо"}),
+        ("m", "apply_exposition", {"scene_id": s2, "from_story_beat": "beat:Встреча", "exposition_id": "ex:Гонец"}),
+        ("m", "apply_exposition", {"scene_id": s1, "from_location_id": "place:Деревня", "from_story_beat": "beat:Встреча",
+                                   "exposition_id": "ex:Гонец"}),
+        ("m", "apply_exposition", {"scene_id": s1, "from_location_id": stray, "from_story_beat": "beat:Встреча",
+                                   "exposition_id": "ex:Гонец"}),
+        ("m", "apply_exposition", {"scene_id": s1, "from_location_id": "place:Лес", "exposition_id": "ex:Гонец"}),
+        ("m", "apply_exposition", {"scene_id": s1, "from_location_id": "place:Лес", "exposition_id": stray}),
+        ("m", "apply_exposition", {"scene_id": stray, "from_location_id": "place:Лес", "exposition_id": "ex:Засада"}),
+        ("m", "apply_exposition", {"scene_id": s1, "exposition_id": "ex:Засада"}),
+        ("m", "apply_exposition", {"scene_id": s1, "from_location_id": "place:Лес", "exposition_id": "xyz"}),
+        ("a", "apply_exposition", {"scene_id": s1, "from_location_id": "place:Лес", "exposition_id": "ex:Засада"}),
+        ("m", "apply_exposition", {"scene_id": s2, "from_location_id": "place:Деревня", "exposition_id": "ex:Тишина"}),
+        ("m", "apply_exposition", {"scene_id": s2, "from_location_id": "place:Деревня", "exposition_id": "ex:Логово"}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            body = await resolve(t, raw)
+            if kind == "move_character_to_scene":
+                body["character_id"] = t.hero("Бран")
+            ack = await seat.ack(await seat.send(kind, **body))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    async def state(t) -> Any:
+        names = await table_names(t)
+        names.update({t.prep.templates["npc"]: "tpl:Тролль", t.prep.templates["item"]: "tpl:Верёвка",
+                      t.prep.track: "track", extra[t.session_id]["preset"]: "preset"})
+        names.update({v: f"ex:{k}" for k, v in extra[t.session_id].items() if k not in ("preset",)})
+        names[await ambush(t)] = "ex:Засада"
+        launched = uuid.UUID(t.launched_id)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            def rows(rs) -> list:
+                out = []
+                for r in rs:
+                    r = dict(r)
+                    for k in ("data", "tags"):
+                        r[k] = json.loads(r[k]) if r[k] is not None else None
+                    out.append(r)
+                return out
+            clones = rows(await conn.fetch(
+                "SELECT 'npc' AS kind, name, copied_from::text, data::text, tags::text FROM npc"
+                " WHERE scenario_id = $1 AND copied_from = ANY($2::uuid[]) UNION ALL"
+                " SELECT 'item', name, copied_from::text, data::text, tags::text FROM game_item"
+                " WHERE scenario_id = $1 AND copied_from = ANY($2::uuid[])", launched,
+                [uuid.UUID(t.prep.templates["npc"]), uuid.UUID(t.prep.templates["item"])]))
+            scenes = [json.loads(r["body"]) for r in await conn.fetch(
+                "SELECT body::text AS body FROM session_scene WHERE session_id = $1", uuid.UUID(t.session_id))]
+            queue = [[r["position"], json.loads(r["body"])] for r in await conn.fetch(
+                "SELECT position, body::text AS body FROM session_audio_queue WHERE session_id = $1 ORDER BY position",
+                uuid.UUID(t.session_id))]
+        finally:
+            await conn.close()
+        for body in scenes:
+            body.pop("datetime", None)
+        own = (await t.gm.http.get(f"/audio/{t.prep.track}")).json()["url"]
+        for _, body in queue:
+            body["added_at"] = bool(body.get("added_at"))
+            # У каждого стола свой файл: адрес сверяется с треком своего стола.
+            body["track_url"] = "свой трек" if body["track_url"] == own else body["track_url"]
+        out = by_names({"clones": clones, "scenes": scenes, "queue": queue}, names)
+        out["clones"].sort(key=lambda r: json.dumps(r, ensure_ascii=False, sort_keys=True))
+        out["scenes"].sort(key=lambda b: b.get("_position", 0))
+        return out
+
+    go, py = await state(go_t), await state(py_t)
+    assert go == py, differ(go, py)
+    first = next(s for s in go["scenes"] if s["name"] == "Сцена 1")
+    second = next(s for s in go["scenes"] if s["name"] == "Сцена 2")
+    assert first["private"]["npc_ids"][:3] == ["npc:Староста", "npc:Тролль", "npc:Тролль"], first["private"]
+    cave = next(b for b in first["containers"] if b["location_id"] == "location:Пещера")
+    assert cave["private"]["npc_ids"] == ["npc:Гоблин", "npc:Тролль"] and cave["private"]["item_ids"] == [], cave
+    assert second["private"]["item_ids"][-2:] == ["game_item:Верёвка", "game_item:Верёвка"], second["private"]
+    assert [q[1]["reason"]["source_type"] for q in go["queue"]][-2:] == ["story_beat", "location"], go["queue"]
+    assert go["queue"][-1][1]["start_sec"] == 1.5 and go["queue"][-1][1]["volume"] == 0.25, go["queue"][-1]
+    for seat in (py_m, py_a):
+        await seat.close()
