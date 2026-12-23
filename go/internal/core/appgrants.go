@@ -89,13 +89,7 @@ func (s *Server) applicationScenarios(ctx context.Context, application uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT DISTINCT cs.scenario_id FROM character_scenario cs
-		JOIN player_character pc ON pc.id = cs.character_id
-		WHERE pc.id = $1 OR pc.source_entity_id = $1 OR pc.copied_from = $1`, *character)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	return s.characterScenarios(ctx, *character)
 }
 
 // queuedApplication — мастер, id заявки из пути и очередь идущих игр с её персонажем (application_queue
@@ -397,27 +391,7 @@ func (s *Server) masterEditApplication(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
-	b.Required("name")
-	set := map[string]any{}
-	for _, f := range []string{"name", "short_desc", "story", "rule_id_str", "player_comment", "items_wish"} {
-		if v := b.Str(f, f != "name"); v != nil {
-			set[f] = *v
-		}
-	}
-	icon, img := b.URL("icon_url"), b.URL("img_url")
-	if tags := b.Strs("tags"); tags != nil {
-		set["tags"] = jsonText(tags)
-	}
-	if raw, ok := b.fields["data"]; ok && !isNull(raw) {
-		var obj map[string]json.RawMessage
-		if json.Unmarshal(raw, &obj) != nil || obj == nil {
-			b.bad("data", "dict_type", "Input should be a valid dictionary")
-		} else {
-			set["data"] = string(raw)
-		}
-	} else if ok {
-		b.bad("data", "dict_type", "Input should be a valid dictionary")
-	}
+	set, icon, img := applicationEdits(b)
 	if err := b.Err(); err != nil {
 		s.answer(w, r, nil, err)
 		return
@@ -437,21 +411,7 @@ func (s *Server) masterEditApplication(w http.ResponseWriter, r *http.Request) {
 		set["img_url"] = *img
 	}
 	_, err = inTx(ctx, s, func(tx pgx.Tx) (struct{}, error) {
-		sql, args := `UPDATE character_application SET updated_at = now()`, []any{id}
-		for _, col := range []string{"name", "short_desc", "story", "rule_id_str", "player_comment", "items_wish", "tags",
-			"data", "icon_url", "img_url"} {
-			v, ok := set[col]
-			if !ok {
-				continue
-			}
-			args = append(args, v)
-			cast := ""
-			if col == "tags" || col == "data" {
-				cast = "::json"
-			}
-			sql += fmt.Sprintf(", %s = $%d%s", col, len(args), cast)
-		}
-		if _, err := tx.Exec(ctx, sql+` WHERE id = $1`, args...); err != nil {
+		if err := writeApplication(ctx, tx, id, set); err != nil {
 			return struct{}{}, err
 		}
 		_, err := syncApplicationCharacter(ctx, tx, id)

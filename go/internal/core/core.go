@@ -135,6 +135,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.containerRoutes(mux)
 	s.walletRoutes(mux)
 	s.lobbyRoutes(mux)
+	s.botRoutes(mux)
+	s.applicationEditRoutes(mux)
 }
 
 // failure — ответ с ошибкой в том виде, в каком его ждёт клиент: {"detail": "..."}.

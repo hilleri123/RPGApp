@@ -3456,3 +3456,216 @@ async def test_lobby_tells_the_bot(server):
         await conn.close()
         await gm.close()
         await player.close()
+
+
+def pictures(value: Any) -> Any:
+    """Файл картинки у каждой стороны назван по своему владельцу и времени."""
+    import re
+
+    if isinstance(value, dict):
+        return {k: pictures(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(pictures(v) for v in value)
+    if isinstance(value, str):
+        return re.sub(r"/application/(icon|img)/[^\"]+", r"/application/\1/FILE", value)
+    return value
+
+
+async def test_player_application_edit_answers_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    other = await stand.Person(server, name("другой")).sign_up()
+    me, them = Twin(player), Twin(other)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    files = {"icon_file": ("i.png", png, "image/png"), "img_file": ("big.webp", png, "image/webp")}
+    cols = """SELECT pc.name, pc.short_desc, pc.tags::text, pc.data::jsonb, pc.icon_url, pc.img_url FROM player_character pc
+              JOIN character_application a ON a.player_character_id = pc.id WHERE a.id = $1"""
+
+    async def rows_alike(ours: str, theirs: str, what: str) -> None:
+        rows = [pictures(dict(await conn.fetchrow(cols, uuid.UUID(x)))) for x in (ours, theirs)]
+        rows = [r | {"tags": json.loads(r["tags"])} for r in rows]
+        assert rows[0] == rows[1], f"{what}: персонаж\n{differ(rows[0], rows[1])}"
+
+    def alike_twins(go: httpx.Response, py: httpx.Response, what: str) -> None:
+        a, b = pictures(twin_mask(shape(go))), pictures(twin_mask(shape(py)))
+        assert a == b, f"{what}:\n{differ(a, b)}"
+
+    try:
+        body = {"rule_id_str": "dungeon_world", "name": "Лучник", "tags": ["эльф"], "data": {"hp": 7}, "reviewer_id": gm.id}
+        ours = (await player.post("/applications", body))["id"]
+        theirs = (await player.post("/applications", body))["id"]
+
+        # Правка черновика: поля, адреса, файлы.
+        for what, (form, sent) in {
+            "поля": ({"name": "Лучница", "short_desc": "меткая", "tags": ["эльф", "лук"], "data": {"z": 1, "a": 2},
+                      "player_comment": None, "items_wish": "стрелы"}, None),
+            "адрес картинки": ({"name": "Лучница", "icon_url": "http://example.com/i.png", "img_url": "https://example.com"}, None),
+            "файлы": ({"name": "Лучница"}, files),
+            "только имя": ({"name": "Лучница 2"}, None),
+        }.items():
+            data = {"data": json.dumps(form)}
+            go = await player.http.put(f"/applications/{ours}", data=data, files=sent)
+            py = await me.py.put(f"/applications/{theirs}", data=data, files=sent)
+            alike_twins(go, py, what)
+            await rows_alike(ours, theirs, what)
+        for what, (client, path, data) in {
+            "без data": (me, f"/applications/{ours}", {}),
+            "чужая": (them, f"/applications/{ours}", {"data": json.dumps({"name": "x"})}),
+            "нет заявки": (me, f"/applications/{uuid.uuid4()}", {"data": json.dumps({"name": "x"})}),
+            "не id": (me, "/applications/abc", {"data": "{}"}),
+        }.items():
+            go, py = await client.both("PUT", path, data=data)
+            same(go, py, what)
+
+        # Фото заявки: адрес, сброс, файл; статус не мешает.
+        for what, (form, sent) in {
+            "адрес": ({"icon_url": "https://example.com/new.png"}, None),
+            "сброс портрета": ({"clear_img": True}, None),
+            "файл важнее адреса": ({"icon_url": "https://example.com/x.png"}, {"icon_file": files["icon_file"]}),
+            "без data": (None, None),
+        }.items():
+            data = {"data": json.dumps(form)} if form is not None else {}
+            go = await player.http.put(f"/applications/{ours}/photos", data=data, files=sent)
+            py = await me.py.put(f"/applications/{theirs}/photos", data=data, files=sent)
+            alike_twins(go, py, f"фото: {what}")
+            await rows_alike(ours, theirs, f"фото: {what}")
+        go, py = await them.both("PUT", f"/applications/{ours}/photos", data={"data": "{}"})
+        same(go, py, "фото чужой заявки")
+
+        # Отправленную заявку игрок не правит.
+        for app in (ours, theirs):
+            await player.post(f"/applications/{app}/submit")
+        go = await player.http.put(f"/applications/{ours}", data={"data": json.dumps({"name": "x"})})
+        py = await me.py.put(f"/applications/{theirs}", data={"data": json.dumps({"name": "x"})})
+        same(go, py, "отправленная")
+
+        # Фото по персонажу: свой через заявку, чужой, неизвестный.
+        heroes = [str(await conn.fetchval("SELECT player_character_id FROM character_application WHERE id = $1", uuid.UUID(x)))
+                  for x in (ours, theirs)]
+        for what, form in {"адрес": {"img_url": "https://example.com/p.png"}, "сброс": {"clear_icon": True}}.items():
+            data = {"data": json.dumps(form)}
+            go = await player.http.put(f"/applications/by-character/{heroes[0]}/photos", data=data)
+            py = await me.py.put(f"/applications/by-character/{heroes[1]}/photos", data=data)
+            alike_twins(go, py, f"по персонажу: {what}")
+            await rows_alike(ours, theirs, f"по персонажу: {what}")
+        for what, (client, hero) in {"чужой": (them, heroes[0]), "нет": (me, str(uuid.uuid4())), "не id": (me, "abc")}.items():
+            go, py = await client.both("PUT", f"/applications/by-character/{hero}/photos", data={"data": "{}"})
+            same(go, py, f"по персонажу: {what}")
+    finally:
+        await conn.close()
+        for client in (me, them):
+            await client.close()
+        for p in (gm, player, other):
+            await p.close()
+
+
+async def test_new_photo_reaches_the_open_lobby(server):
+    """Фото персонажа из заявки сразу видно в открытом лобби, без перезахода."""
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    try:
+        prep = await world.build_scenario(gm)
+        app = (await player.post("/applications", {"rule_id_str": "dungeon_world", "name": "Лучник",
+                                                   "data": {}, "reviewer_id": gm.id}))["id"]
+        await gm.post(f"/master/applications/{app}/approve-and-create")
+        lobby = await gm.post("/lobby", {"name": "Фото", "max_players": 3})
+        master = await gm.lobby(lobby["id"], "master")
+        await master.send("set_lobby_open", is_open=True)
+        await master.send("select_scenario", scenario_id=prep.id)
+        await stand.eventually(lambda: master.state.get("scenario"), what="сценарий")
+        seat = await player.lobby(lobby["id"], "user")
+        await seat.send("user_become_player", player={"name": player.name})
+        await stand.eventually(lambda: master.state.get("players"), what="игрок")
+        seat.role = "player"
+        await seat.send("select_application_character", application_id=app)
+        await stand.eventually(lambda: master.state.get("imported_characters"), what="персонаж из заявки")
+        done = await player.http.put(f"/applications/{app}/photos",
+                                     data={"data": json.dumps({"icon_url": "https://example.com/face.png"})})
+        assert done.status_code == 200, done.text
+        await stand.eventually(lambda: master.state["imported_characters"][0]["icon_url"] == "https://example.com/face.png",
+                               what="новое фото в лобби")
+        await seat.close()
+        await master.close()
+    finally:
+        await gm.close()
+        await player.close()
+
+
+async def test_bot_lobbies_answer_like_python(server):
+    from test_auth import service_token
+
+    tail = uuid.uuid4().int % 10**9
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    novice = await stand.Person(server, name("новичок")).sign_up()
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    bot = await service_token(server, "telegram-bot", "dev-auth-bot")
+    bridge = await service_token(server, "table-bridge", "dev-table-bridge")
+    go_http = httpx.AsyncClient(base_url=server.http, timeout=30)
+    py_http = httpx.AsyncClient(base_url=f"http://127.0.0.1:{server.python_port}", timeout=30)
+
+    async def both(method: str, path: str, headers: dict | None = None, **kwargs: Any):
+        return (await go_http.request(method, path, headers=headers, **kwargs),
+                await py_http.request(method, path, headers=headers, **kwargs))
+
+    def lobby_free(body: Any) -> Any:
+        if isinstance(body, dict) and isinstance(body.get("lobby"), dict):
+            return body | {"lobby": {k: v for k, v in body["lobby"].items() if k != "id"}}
+        return body
+
+    try:
+        for who, (tg, nick) in {gm.id: (tail, f"Gm{tail}"), player.id: (tail + 1, f"pl{tail}"),
+                                novice.id: (None, f"nov{tail}")}.items():
+            await conn.execute('UPDATE "user" SET telegram_id = $2, tg = $3 WHERE id = $1', uuid.UUID(who), tg, nick)
+        as_person = {"Authorization": f"Bearer {gm.http.cookies['access_token']}"}
+        for what, headers in {"без токена": None, "кривой": {"Authorization": "Bearer abc"},
+                              "не bearer": {"Authorization": "Basic abc"}, "человек": as_person, "чужой сервис": bridge}.items():
+            go, py = await both("POST", "/bot/lobbies", headers, json={"master_telegram_id": tail})
+            same(go, py, f"вход: {what}")
+            go, py = await both("PUT", f"/bot/lobbies/{uuid.uuid4()}/topic", headers, json={"topic_id": 1})
+            same(go, py, f"тема, вход: {what}")
+
+        made: list[tuple[str, str]] = []
+        for what, body in {
+            "с игроками": {"master_telegram_id": tail, "lobby_name": " Вечер ", "chat_id": -100123, "thread_id": 0,
+                           "tg_usernames": [f"@PL{tail}", "nobody_here", f"gm{tail}", f"pl{tail}", " ", f"Nov{tail}"]},
+            "без имени": {"master_telegram_id": str(tail), "master_username": "кто-то"},
+            "по нику": {"master_telegram_id": 1, "master_username": f"@nov{tail}"},
+            "по чужому нику": {"master_telegram_id": 1, "master_username": f"pl{tail}"},
+            "незнакомец": {"master_telegram_id": 2},
+            "без мастера": {},
+            "кривые": {"master_telegram_id": "x", "lobby_name": "x" * 301, "tg_usernames": "a", "chat_id": 1.5},
+            "много ников": {"master_telegram_id": tail, "tg_usernames": [str(i) for i in range(51)]},
+            "не объект": ["x"],
+        }.items():
+            go, py = await both("POST", "/bot/lobbies", bot, json=body)
+            a, b = shape(go), shape(py)
+            assert (a[0], lobby_free(a[1])) == (b[0], lobby_free(b[1])), f"{what}:\n{differ(a, b)}"
+            if go.status_code == 200 and go.json().get("lobby"):
+                made.append((go.json()["lobby"]["id"], py.json()["lobby"]["id"]))
+        assert made, "лобби не создалось"
+
+        # В Redis одно и то же лобби, кроме id и времени.
+        import redis.asyncio as aredis
+        rdb = aredis.from_url(f"redis://redis:6379/{stand.REDIS_DB}")
+        for ours, theirs in made:
+            docs = [await rdb.json().get(f"lobby:{x}") for x in (ours, theirs)]
+            docs = [{k: v for k, v in d.items() if k not in ("id", "created_at")} for d in docs]
+            assert docs[0] == docs[1], differ(docs[0], docs[1])
+        await rdb.aclose()
+
+        ours, theirs = made[0]
+        for what, (lobby_ids, body) in {"тема": ((ours, theirs), {"topic_id": "7"}),
+                                        "нет лобби": ((str(uuid.uuid4()),) * 2, {"topic_id": 7}),
+                                        "кривая": ((ours, theirs), {"topic_id": None}),
+                                        "без тела": ((ours, theirs), None)}.items():
+            go = await go_http.put(f"/bot/lobbies/{lobby_ids[0]}/topic", headers=bot, json=body)
+            py = await py_http.put(f"/bot/lobbies/{lobby_ids[1]}/topic", headers=bot, json=body)
+            same(go, py, f"тема: {what}")
+    finally:
+        await go_http.aclose()
+        await py_http.aclose()
+        await conn.close()
+        for p in (gm, player, novice):
+            await p.close()
