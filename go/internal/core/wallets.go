@@ -618,105 +618,10 @@ func (s *Server) walletOp(kind string) http.HandlerFunc {
 			if err != nil {
 				return walletOut{}, err
 			}
-			op := uuid.New()
-			switch kind {
-			case "adjust":
-				wt, err := ensureWallet(ctx, tx, character)
-				if err != nil {
-					return walletOut{}, err
-				}
-				if _, err := knownCurrency(currencies, cur); err != nil {
-					return walletOut{}, err
-				}
-				if amount == 0 {
-					return walletOut{}, walletFailure("Сумма не может быть нулевой")
-				}
-				have := balancesOf(wt.data)
-				left := have.get(cur) + amount
-				if left < 0 {
-					return walletOut{}, walletFailure(fmt.Sprintf("Не хватает: есть %d", have.get(cur)))
-				}
-				if err := walletEntry(ctx, tx, wt, cur, amount, "adjust", reason, op, user, nil); err != nil {
-					return walletOut{}, err
-				}
-				if err := storeWallet(ctx, tx, &wt, have.set(cur, left)); err != nil {
-					return walletOut{}, err
-				}
-			case "transfer":
-				src, err := ensureWallet(ctx, tx, character)
-				if err != nil {
-					return walletOut{}, err
-				}
-				dst, err := ensureWallet(ctx, tx, *target)
-				if err != nil {
-					return walletOut{}, err
-				}
-				if _, err := knownCurrency(currencies, cur); err != nil {
-					return walletOut{}, err
-				}
-				if amount <= 0 {
-					return walletOut{}, walletFailure("Переводится положительная сумма")
-				}
-				if src.id == dst.id {
-					return walletOut{}, walletFailure("Перевод самому себе")
-				}
-				from, into := balancesOf(src.data), balancesOf(dst.data)
-				if from.get(cur) < amount {
-					return walletOut{}, walletFailure(fmt.Sprintf("Не хватает: есть %d", from.get(cur)))
-				}
-				from = from.set(cur, from.get(cur)-amount)
-				into = into.set(cur, into.get(cur)+amount)
-				if err := walletEntry(ctx, tx, src, cur, -amount, "transfer", reason, op, user, &dst.id); err != nil {
-					return walletOut{}, err
-				}
-				if err := walletEntry(ctx, tx, dst, cur, amount, "transfer", reason, op, user, &src.id); err != nil {
-					return walletOut{}, err
-				}
-				if err := storeWallet(ctx, tx, &src, from); err != nil {
-					return walletOut{}, err
-				}
-				if err := storeWallet(ctx, tx, &dst, into); err != nil {
-					return walletOut{}, err
-				}
-			case "convert":
-				wt, err := ensureWallet(ctx, tx, character)
-				if err != nil {
-					return walletOut{}, err
-				}
-				src, err := knownCurrency(currencies, from)
-				if err != nil {
-					return walletOut{}, err
-				}
-				dst, err := knownCurrency(currencies, to)
-				if err != nil {
-					return walletOut{}, err
-				}
-				if from == to {
-					return walletOut{}, walletFailure("Обмен валюты на саму себя")
-				}
-				if amount <= 0 {
-					return walletOut{}, walletFailure("Обменивается положительная сумма")
-				}
-				base := amount * src.Rate
-				if base%dst.Rate != 0 {
-					return walletOut{}, walletFailure(fmt.Sprintf("%d не обменивается нацело: курс %d:%d", amount, src.Rate, dst.Rate))
-				}
-				got := base / dst.Rate
-				have := balancesOf(wt.data)
-				if have.get(from) < amount {
-					return walletOut{}, walletFailure(fmt.Sprintf("Не хватает: есть %d", have.get(from)))
-				}
-				have = have.set(from, have.get(from)-amount)
-				have = have.set(to, have.get(to)+got)
-				if err := walletEntry(ctx, tx, wt, from, -amount, "convert", "обмен", op, user, nil); err != nil {
-					return walletOut{}, err
-				}
-				if err := walletEntry(ctx, tx, wt, to, got, "convert", "обмен", op, user, nil); err != nil {
-					return walletOut{}, err
-				}
-				if err := storeWallet(ctx, tx, &wt, have); err != nil {
-					return walletOut{}, err
-				}
+			mv := walletMove{kind: kind, character: character, target: target, cur: cur, from: from, to: to,
+				amount: amount, reason: reason, user: user}
+			if err := applyWallet(ctx, tx, mv, currencies); err != nil {
+				return walletOut{}, err
 			}
 			return s.walletBody(ctx, tx, e.Scenario.ID, character)
 		})
@@ -726,4 +631,120 @@ func (s *Server) walletOp(kind string) http.HandlerFunc {
 		}
 		s.answer(w, r, out, err)
 	}
+}
+
+// walletMove — одно движение денег: начислить, перевести или обменять.
+type walletMove struct {
+	kind          string
+	character     uuid.UUID
+	target        *uuid.UUID
+	cur, from, to string
+	amount        int
+	reason        string
+	user          uuid.UUID
+}
+
+// applyWallet проводит движение в открытой транзакции. Отказ по правилам — walletFailure.
+func applyWallet(ctx context.Context, tx pgx.Tx, mv walletMove, currencies []currency) error {
+	op := uuid.New()
+	switch mv.kind {
+	case "adjust":
+		wt, err := ensureWallet(ctx, tx, mv.character)
+		if err != nil {
+			return err
+		}
+		if _, err := knownCurrency(currencies, mv.cur); err != nil {
+			return err
+		}
+		if mv.amount == 0 {
+			return walletFailure("Сумма не может быть нулевой")
+		}
+		have := balancesOf(wt.data)
+		left := have.get(mv.cur) + mv.amount
+		if left < 0 {
+			return walletFailure(fmt.Sprintf("Не хватает: есть %d", have.get(mv.cur)))
+		}
+		if err := walletEntry(ctx, tx, wt, mv.cur, mv.amount, "adjust", mv.reason, op, mv.user, nil); err != nil {
+			return err
+		}
+		if err := storeWallet(ctx, tx, &wt, have.set(mv.cur, left)); err != nil {
+			return err
+		}
+	case "transfer":
+		src, err := ensureWallet(ctx, tx, mv.character)
+		if err != nil {
+			return err
+		}
+		dst, err := ensureWallet(ctx, tx, *mv.target)
+		if err != nil {
+			return err
+		}
+		if _, err := knownCurrency(currencies, mv.cur); err != nil {
+			return err
+		}
+		if mv.amount <= 0 {
+			return walletFailure("Переводится положительная сумма")
+		}
+		if src.id == dst.id {
+			return walletFailure("Перевод самому себе")
+		}
+		from, into := balancesOf(src.data), balancesOf(dst.data)
+		if from.get(mv.cur) < mv.amount {
+			return walletFailure(fmt.Sprintf("Не хватает: есть %d", from.get(mv.cur)))
+		}
+		from = from.set(mv.cur, from.get(mv.cur)-mv.amount)
+		into = into.set(mv.cur, into.get(mv.cur)+mv.amount)
+		if err := walletEntry(ctx, tx, src, mv.cur, -mv.amount, "transfer", mv.reason, op, mv.user, &dst.id); err != nil {
+			return err
+		}
+		if err := walletEntry(ctx, tx, dst, mv.cur, mv.amount, "transfer", mv.reason, op, mv.user, &src.id); err != nil {
+			return err
+		}
+		if err := storeWallet(ctx, tx, &src, from); err != nil {
+			return err
+		}
+		if err := storeWallet(ctx, tx, &dst, into); err != nil {
+			return err
+		}
+	case "convert":
+		wt, err := ensureWallet(ctx, tx, mv.character)
+		if err != nil {
+			return err
+		}
+		src, err := knownCurrency(currencies, mv.from)
+		if err != nil {
+			return err
+		}
+		dst, err := knownCurrency(currencies, mv.to)
+		if err != nil {
+			return err
+		}
+		if mv.from == mv.to {
+			return walletFailure("Обмен валюты на саму себя")
+		}
+		if mv.amount <= 0 {
+			return walletFailure("Обменивается положительная сумма")
+		}
+		base := mv.amount * src.Rate
+		if base%dst.Rate != 0 {
+			return walletFailure(fmt.Sprintf("%d не обменивается нацело: курс %d:%d", mv.amount, src.Rate, dst.Rate))
+		}
+		got := base / dst.Rate
+		have := balancesOf(wt.data)
+		if have.get(mv.from) < mv.amount {
+			return walletFailure(fmt.Sprintf("Не хватает: есть %d", have.get(mv.from)))
+		}
+		have = have.set(mv.from, have.get(mv.from)-mv.amount)
+		have = have.set(mv.to, have.get(mv.to)+got)
+		if err := walletEntry(ctx, tx, wt, mv.from, -mv.amount, "convert", "обмен", op, mv.user, nil); err != nil {
+			return err
+		}
+		if err := walletEntry(ctx, tx, wt, mv.to, got, "convert", "обмен", op, mv.user, nil); err != nil {
+			return err
+		}
+		if err := storeWallet(ctx, tx, &wt, have); err != nil {
+			return err
+		}
+	}
+	return nil
 }

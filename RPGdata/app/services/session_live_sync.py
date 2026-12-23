@@ -121,6 +121,37 @@ async def notify_session_snapshot_entity_change(
 
 # Ядро на Go правит запущенные сценарии само и сообщает сюда: столы держит пока Python.
 CORE_CHANGES = "core:scenario_changed"
+# Часть действий стола ядро на Go выполняет само, а сокеты держит пока Python.
+CORE_SESSION_CHANGES = "core:session_changed"
+
+
+async def notify_session_action(session_id: str, fields: list[str]) -> None:
+    """Действие стола выполнило ядро на Go: то же, что сокет делает после своего действия.
+
+    Зоны пересобирает шедулер, списки без журнала и наблюдатели получают свой пакет.
+    """
+    from app.managers import ChannelKey, observer_channels
+    from app.managers.connection_manager import session_sockets
+    from app.managers.session import JOURNAL_FIELDS
+    from app.managers.session_manager import session_manager
+    from app.services.change_scheduler import scheduler
+
+    scheduler.mark_dirty(session_id)
+    sm = session_manager.managers.get(session_id)
+    if sm is None or not await sm.session_exists():
+        return
+    rest = [name for name in dict.fromkeys(fields) if name not in JOURNAL_FIELDS]
+    if rest:
+        await sm.push_entity_updates(session_sockets(session_id), rest)
+    seen = sm._filter_fields_for_observer(fields)
+    if not seen:
+        return
+    for observer in await sm.get_observer_recipients():
+        code = getattr(observer, "code", None)
+        if not code:
+            continue
+        msg = await sm.build_observer_update(str(code), seen)
+        await observer_channels.broadcast_json(ChannelKey(code=str(code)), msg.model_dump(mode="json"))
 
 
 async def listen_core_changes() -> None:
@@ -133,11 +164,20 @@ async def listen_core_changes() -> None:
     while True:
         pubsub = redis_client.pubsub()
         try:
-            await pubsub.subscribe(CORE_CHANGES)
+            await pubsub.subscribe(CORE_CHANGES, CORE_SESSION_CHANGES)
             async for message in pubsub.listen():
                 if message.get("type") != "message":
                     continue
                 body = json.loads(message["data"])
+                channel = message.get("channel")
+                if isinstance(channel, bytes):
+                    channel = channel.decode()
+                if channel == CORE_SESSION_CHANGES:
+                    try:
+                        await notify_session_action(str(body["session_id"]), list(body.get("fields") or []))
+                    except Exception:
+                        logger.exception("действие стола от ядра на Go не разнесено")
+                    continue
                 deleted = body.get("deleted_id")
                 async with AsyncSessionLocal() as db:
                     await notify_session_snapshot_entity_change(

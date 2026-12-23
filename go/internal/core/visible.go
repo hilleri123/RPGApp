@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gorilla/websocket"
 	"net/http"
 	"sort"
 	"strings"
@@ -17,8 +18,22 @@ import (
 // services/object_bodies.py). Сокет присылает только версии, тела клиент дочитывает здесь.
 
 func (s *Server) visibleRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /session/{session_id}/visible", s.getVisible)
-	mux.HandleFunc("GET /session/{session_id}/objects", s.getObjects)
+	// /session/ws/{id} пересекается с /session/{id}/visible на /session/ws/visible: у Python
+	// сокет и обычный запрос — разные маршруты, поэтому и здесь их различает рукопожатие.
+	mux.HandleFunc("GET /session/{session_id}/{what}", func(w http.ResponseWriter, r *http.Request) {
+		what := r.PathValue("what")
+		switch {
+		case r.PathValue("session_id") == "ws" && websocket.IsWebSocketUpgrade(r):
+			r.SetPathValue("session_id", what)
+			s.sessionSocket(w, r)
+		case what == "visible":
+			s.getVisible(w, r)
+		case what == "objects":
+			s.getObjects(w, r)
+		default:
+			s.toPython(w, r)
+		}
+	})
 }
 
 type objectOut struct {
