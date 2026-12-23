@@ -88,36 +88,12 @@ func (s *Server) createLobby(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
-	id := uuid.New()
-	empty := json.RawMessage("[]")
-	doc := ordered{}.
-		set("name", *name).
-		set("created_at", pyTime(time.Now().UTC())).
-		set("max_players", maxPlayers).
-		with("players", empty).with("users", empty).
-		set("scenario", nil).set("launched_scenario_id", nil).set("party_id", nil).
-		with("session_tags", empty).set("campaign_id", nil).
-		with("characters", empty).with("imported_characters", empty).with("banned_user_ids", empty).
-		set("is_open", false).
-		with("invited_users", empty).with("online_user_ids", empty).
-		set("jitsi_room_url", "").set("jitsi_password", "").
-		set("telegram_topic_id", nil).set("telegram_chat_id", nil).set("telegram_thread_id", nil).
-		set("id", id).
-		with("master", userDump(u))
+	doc, err := s.newLobby(r.Context(), *name, maxPlayers, u, nil, nil)
+	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
 	body, _ := json.Marshal(doc)
-	ctx := r.Context()
-	if err := s.Redis.Do(ctx, "JSON.SET", lobbyKey(id.String()), ".", string(body)).Err(); err != nil {
-		s.answer(w, r, nil, err)
-		return
-	}
-	if err := s.touchLobby(ctx, id.String()); err != nil {
-		s.answer(w, r, nil, err)
-		return
-	}
-	if s.Bot != nil {
-		s.Bot.Send(map[string]any{"event": "lobby_created", "lobby_id": id.String(), "lobby_name": *name,
-			"telegram_id": u.TelegramID})
-	}
 	write(w, http.StatusOK, json.RawMessage(body))
 }
 

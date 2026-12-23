@@ -35,7 +35,19 @@ func (s *Server) applicationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /applications/{application_id}", s.deleteApplication)
 	mux.HandleFunc("POST /applications/{application_id}/reviews", s.playerReview)
 	mux.HandleFunc("POST /applications/{application_id}/item-requests", s.createItemRequest)
-	mux.HandleFunc("PUT /applications/{application_id}/item-requests/{request_id}", s.updateItemRequest)
+	// /applications/{id}/item-requests/{id} и /applications/by-character/{id}/photos пересекаются:
+	// разбираем сами, первым — фото, как у Python.
+	mux.HandleFunc("PUT /applications/{application_id}/{what}/{request_id}", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.PathValue("application_id") == "by-character" && r.PathValue("request_id") == "photos":
+			r.SetPathValue("character_id", r.PathValue("what"))
+			s.characterPhotos(w, r)
+		case r.PathValue("what") == "item-requests":
+			s.updateItemRequest(w, r)
+		default:
+			s.toPython(w, r)
+		}
+	})
 	mux.HandleFunc("DELETE /applications/{application_id}/item-requests/{request_id}", s.deleteItemRequest)
 }
 
