@@ -1,10 +1,12 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,6 +66,9 @@ func (s *Server) sessionSocket(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				client.closeWith(closeOf(err))
 				return
+			}
+			if kind == websocket.TextMessage && isSessionInit(raw) {
+				go s.shadowSessionInit(ctx, pipe.session, user.ID, slices.Clone(raw))
 			}
 			if client.writeKind(kind, raw) != nil {
 				_ = up.Close()
@@ -189,4 +194,10 @@ func (c *lobbyConn) closeWith(code int, text string) {
 	_ = c.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, text),
 		time.Now().Add(time.Second))
 	_ = c.ws.Close()
+}
+
+// isSessionInit — оболочка стола от Python: её msg_type идёт первым ключом.
+func isSessionInit(raw []byte) bool {
+	head := raw[:min(len(raw), 64)]
+	return bytes.Contains(head, []byte(`"msg_type":"session_init"`)) || bytes.Contains(head, []byte(`"msg_type": "session_init"`))
 }
