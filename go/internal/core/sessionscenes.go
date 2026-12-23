@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -25,8 +26,8 @@ type sceneWork struct {
 
 	seen     []uuid.UUID // новые «видел» для игроков (_save_seen)
 	extra    []string    // поля сверх обычных: map_overlays
-	overlays func(list []map[string]any) ([]map[string]any, bool)
-	actions  func(list []map[string]any) ([]map[string]any, bool)
+	overlays func(list []ordered) ([]ordered, bool)
+	actions  func(list []ordered) ([]ordered, bool)
 	npcJoin  *[2]uuid.UUID // сцена и НПС для строки хроники «в сцене»
 }
 
@@ -94,6 +95,9 @@ func (s *Server) runScenes(ctx context.Context, w *liveWorld, run func(ctx conte
 				return false, err
 			}
 			if after, changed := sw.overlays(list); changed {
+				for i, o := range after {
+					after[i] = overlayRecord(o)
+				}
 				if err := saveList(ctx, tx, "session_map_overlay", "map_overlay", w.session, after); err != nil {
 					return false, err
 				}
@@ -122,7 +126,8 @@ func (s *Server) runScenes(ctx context.Context, w *liveWorld, run func(ctx conte
 }
 
 // loadRows — тела строк стола по порядку (SessionObjectStore.load), без _position.
-func loadRows(ctx context.Context, tx pgx.Tx, table string, session uuid.UUID) ([]map[string]any, error) {
+// Порядок ключей сохраняется: Python пишет их порядком модели, вложенное — как прислали.
+func loadRows(ctx context.Context, tx pgx.Tx, table string, session uuid.UUID) ([]ordered, error) {
 	if !sessionTables[table] {
 		return nil, fmt.Errorf("не таблица стола: %s", table)
 	}
@@ -135,39 +140,86 @@ func loadRows(ctx context.Context, tx pgx.Tx, table string, session uuid.UUID) (
 	if err != nil {
 		return nil, err
 	}
-	out := make([]map[string]any, 0, len(texts))
+	out := make([]ordered, 0, len(texts))
 	for _, t := range texts {
-		var body map[string]any
-		if err := decodeNumbers([]byte(t), &body); err != nil {
-			return nil, err
+		body := parseOrdered(&t)
+		if body == nil {
+			return nil, fmt.Errorf("строка %s не объект JSON", table)
 		}
-		delete(body, "_position")
-		out = append(out, body)
+		out = append(out, body.without("_position"))
 	}
 	return out, nil
 }
 
 // saveList — set_field для ходов и рисунков: список целиком, позиции заново.
-func saveList(ctx context.Context, tx pgx.Tx, table, objectType string, session uuid.UUID, list []map[string]any) error {
+func saveList(ctx context.Context, tx pgx.Tx, table, objectType string, session uuid.UUID, list []ordered) error {
+	bodies := make([]ordered, len(list))
 	for i, body := range list {
-		body["_position"] = i
+		bodies[i] = body.set("_position", i)
 	}
-	return saveRows(ctx, tx, table, objectType, session, list)
+	return saveRows(ctx, tx, table, objectType, session, bodies)
 }
 
 // saveActions — set_field("actions"): edit меняет список ходов.
 func (s *Server) saveActions(ctx context.Context, tx pgx.Tx, session uuid.UUID,
-	edit func([]map[string]any) ([]map[string]any, bool)) error {
+	edit func([]ordered) ([]ordered, bool)) error {
 	list, err := loadRows(ctx, tx, "session_action", session)
 	if err != nil {
 		return err
 	}
 	// Python пишет ходы дампом ActionRecord: тела без умолчаний он бы переписал.
 	for i, a := range list {
-		list[i] = normalizeAction(a)
+		list[i] = actionRecord(a)
 	}
 	after, _ := edit(list)
 	return saveList(ctx, tx, "session_action", "action", session, after)
+}
+
+// actionRecord — ActionRecord.model_dump: поля по порядку модели, пропущенные — умолчаниями.
+func actionRecord(o ordered) ordered {
+	val := func(key, def string) json.RawMessage {
+		if v := o.get(key); v != nil {
+			return v
+		}
+		return json.RawMessage(def)
+	}
+	shaped := func(key string, open byte, def string) json.RawMessage {
+		v := bytes.TrimSpace(o.get(key))
+		if len(v) == 0 || v[0] != open {
+			return json.RawMessage(def)
+		}
+		return v
+	}
+	return ordered{
+		{"id", val("id", "null")}, {"actionKey", val("actionKey", "null")}, {"can_close", val("can_close", "false")},
+		{"status", val("status", `"active"`)}, {"tags", val("tags", "null")}, {"scene_id", val("scene_id", "null")},
+		{"participants", shaped("participants", '{',
+			`{"gmUserId":null,"initiatorUserId":null,"participants":[],"placeholders":{}}`)},
+		{"participantIds", shaped("participantIds", '[', "[]")}, {"workflow", shaped("workflow", '{', "{}")},
+		{"issues", shaped("issues", '[', "[]")}, {"lastError", val("lastError", "null")},
+		{"sessionPatch", val("sessionPatch", "null")},
+	}
+}
+
+// overlayRecord — MapOverlay.model_dump: id, location_id, canvas_id, name, scene.
+func overlayRecord(o ordered) ordered {
+	val := func(key, def string) json.RawMessage {
+		if v := o.get(key); v != nil {
+			return v
+		}
+		return json.RawMessage(def)
+	}
+	return ordered{{"id", val("id", "null")}, {"location_id", val("location_id", "null")},
+		{"canvas_id", val("canvas_id", "null")}, {"name", val("name", `""`)}, {"scene", val("scene", "{}")}}
+}
+
+// rowID — uuid поля строки стола, как UUID(str(value)).
+func (o ordered) rowID(key string) (uuid.UUID, bool) {
+	var v any
+	if decodeNumbers(o.get(key), &v) != nil {
+		return uuid.Nil, false
+	}
+	return pyUUID(v)
 }
 
 // addSeen — persist_seen_delta для запущенного сценария: каждый игрок стола «видел» эти объекты.
@@ -756,10 +808,10 @@ func parseDelScene(m sceneMsg) (wsAction, bool) {
 			}
 		}
 		sw.scenes = kept
-		sw.actions = func(list []map[string]any) ([]map[string]any, bool) {
-			out := []map[string]any{}
+		sw.actions = func(list []ordered) ([]ordered, bool) {
+			out := []ordered{}
 			for _, a := range list {
-				if id, ok := pyUUID(a["scene_id"]); ok && gone[id] {
+				if id, ok := a.rowID("scene_id"); ok && gone[id] {
 					continue
 				}
 				out = append(out, a)
@@ -961,10 +1013,10 @@ func parseCollapseScene(m sceneMsg) (wsAction, bool) {
 			}
 		}
 		// Незаконченные ходы схлопнутых сцен продолжаются в родителе.
-		sw.actions = func(list []map[string]any) ([]map[string]any, bool) {
-			for _, a := range list {
-				if id, ok := pyUUID(a["scene_id"]); ok && gone[id] {
-					a["scene_id"] = scene.String()
+		sw.actions = func(list []ordered) ([]ordered, bool) {
+			for i, a := range list {
+				if id, ok := a.rowID("scene_id"); ok && gone[id] {
+					list[i] = a.set("scene_id", scene.String())
 				}
 			}
 			return list, true

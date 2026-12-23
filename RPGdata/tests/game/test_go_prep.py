@@ -6187,3 +6187,284 @@ async def test_canvas_actions_socket_answer_like_python(server):
         assert await alike(), differ(await views(sides["go"][1][who], go_t), await views(sides["py"][1][who], py_t))
     await py_m.close()
     await py_a.close()
+
+
+def json_pairs(text: str | None) -> Any:
+    """JSON с порядком ключей: Go обязан писать словари в том же порядке, что и Python."""
+    return None if text is None else json.loads(text, object_pairs_hook=lambda pairs: [list(p) for p in pairs])
+
+
+async def map_state(t, names: dict[str, str]) -> dict:
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        launched, sid = uuid.UUID(t.launched_id), uuid.UUID(t.session_id)
+        places = [[r["name"], json_pairs(r["data"]), json_pairs(r["map"]), r["version"]] for r in await conn.fetch(
+            "SELECT name, data::text AS data, excalidraw_map_json::text AS map, version FROM location"
+            " WHERE scenario_id = $1 ORDER BY name", launched)]
+        polygons = [[r["place"], r["internal_id"], r["name"], r["name_is_manual"], r["color"],
+                     json.loads(r["poly"]) if r["poly"] else None, r["target"], r["is_shown"], r["is_line"],
+                     r["is_filled"], r["alpha"]] for r in await conn.fetch(
+            "SELECT l.name AS place, p.internal_id, p.name, p.name_is_manual, p.color, p.polygon_list::text AS poly,"
+            " p.target_location_id::text AS target, p.is_shown, p.is_line, p.is_filled, p.alpha"
+            " FROM map_object_polygon p JOIN location l ON l.id = p.source_location_id WHERE l.scenario_id = $1",
+            launched)]
+        scenes = [[json_pairs(r["body"]), r["version"]] for r in await conn.fetch(
+            "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1", sid)]
+        overlays = [[json_pairs(r["body"]), r["version"]] for r in await conn.fetch(
+            "SELECT body::text AS body, version FROM session_map_overlay WHERE session_id = $1", sid)]
+    finally:
+        await conn.close()
+    for body, _ in scenes:
+        for pair in list(body):
+            if pair[0] in ("datetime", "id"):
+                body.remove(pair)
+    for poly in polygons:
+        # Автоимя берёт начало id элемента, а у влитого это начало случайного id рисунка.
+        if poly[1] and UUID_ANYWHERE.match(poly[1]) and __import__("re").fullmatch(r"\w+ [0-9a-f]{4}", poly[2]):
+            poly[2] = poly[2].split()[0] + " <id4>"
+    out = by_names({"places": places, "polygons": polygons, "scenes": scenes, "overlays": overlays}, names)
+    out["polygons"].sort(key=lambda p: json.dumps(p, ensure_ascii=False))
+    return out
+
+
+AUTO_POLYGON_NAME = __import__("re").compile(r'"name": "(rectangle|ellipse|diamond|freedraw|line|arrow) [0-9a-f]{4}"')
+
+
+def polygons_view(body: dict, names: dict[str, str]) -> str:
+    """Тело без id, с именами вместо id. Автоимя влитого полигона берёт начало случайного id рисунка,
+    а полигоны с одинаковым именем идут по случайному id строки — их сравниваем без порядка."""
+    out = by_names({k: v for k, v in body.items() if k != "id"}, names)
+    text = lambda v: AUTO_POLYGON_NAME.sub(r'"name": "\1 <id4>"', json.dumps(  # noqa: E731
+        v, sort_keys=True, ensure_ascii=False))
+    if isinstance(out.get("map_objects"), list):
+        out["map_objects"] = sorted(({k: v for k, v in p.items() if k != "id"} for p in out["map_objects"]), key=text)
+    return text(out)
+
+
+async def test_map_actions_socket_answer_like_python(server):
+    """Сетку карты и вливание рисунка в карту ведёт Go: карта, полигоны и холсты как у Python."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    known: dict[str, dict[str, str]] = {"go": {}, "py": {}}
+    stray = str(uuid.uuid4())
+
+    async def resolve(t, raw: Any) -> Any:
+        if isinstance(raw, dict):
+            return {k: await resolve(t, v) for k, v in raw.items()}
+        if isinstance(raw, list):
+            return [await resolve(t, v) for v in raw]
+        if not isinstance(raw, str) or ":" not in raw:
+            return raw
+        kind, name = raw.split(":", 1)
+        if kind == "place":
+            return t.place(name) or stray
+        if kind in ("scene", "canvas", "overlay"):
+            want = f"{kind}:{name}"
+            return next((k for k, v in (await canvas_names(t)).items() if v == want), None) or stray
+        return raw
+
+    s1, c0 = "scene:Сцена 1", "canvas:Сцена 1:0"
+    picture = {
+        "elements": [
+            {"id": "house", "type": "rectangle", "x": 10, "y": 10, "width": 100, "height": 50,
+             "backgroundColor": "transparent", "strokeColor": "#123456"},
+            {"id": "label1", "type": "text", "text": " Дом ", "containerId": "house",
+             "x": 20, "y": 20, "width": 10, "height": 10},
+            {"id": "pond", "type": "ellipse", "x": 200, "y": 100, "width": 60.5, "height": -40,
+             "backgroundColor": "#00ff00"},
+            {"id": "t2", "type": "text", "text": "Пруд", "x": 225, "y": 75, "width": 10, "height": 5},
+            {"id": "road", "type": "line", "x": 0.25, "y": 0, "points": [[0, 0], [50, 25.5], [100, "3"]]},
+            {"id": "gone", "type": "diamond", "isDeleted": True, "x": 0, "y": 0, "width": 5, "height": 5},
+            {"id": "gem", "type": "diamond", "x": 300, "y": 300, "width": 20, "height": 20.1},
+            {"type": "rectangle", "x": 1, "y": 1, "width": 2, "height": 2},
+            {"id": "dot", "type": "freedraw", "x": 5, "y": 5, "points": [[0, 0]]},
+            {"id": "pic", "type": "image", "x": 0, "y": 0, "fileId": "f1"},
+            "junk",
+        ],
+        "files": {"f1": {"mimeType": "image/png", "id": "f1"}},
+        "appState": {"viewBackgroundColor": "#fff", "zoom": 1},
+    }
+    second = {"elements": [
+        {"id": "house", "type": "rectangle", "x": 500, "y": 500, "width": 10, "height": 10},
+        {"id": "n", "type": "text", "text": 42, "x": 502, "y": 502, "width": 1, "height": 1},
+        {"id": "arrow", "type": "arrow", "x": 1, "y": 2, "points": [[0, 0], [3, 4]], "strokeColor": "#abc"},
+    ], "files": {"f1": {"id": "f1", "mimeType": "image/jpeg"}, "f2": {"id": "f2"}}}
+    steps = [
+        ("m", "add_scene", {"location_id": "place:Деревня"}),
+        ("m", "create_scene_canvases", {"scene_id": s1, "all_maps": True}),
+        ("m", "set_location_map_grid", {"location_id": "place:Деревня",
+                                        "map_grid": {"size": 32, "shown": True, "origin": {"y": 2, "x": 0.5}}}),
+        ("m", "set_location_map_grid", {"location_id": "place:Деревня", "map_grid": {"size": 48}}),
+        ("m", "set_location_map_grid", {"location_id": "place:Лес", "map_grid": {}}),
+        ("m", "set_location_map_grid", {"location_id": stray, "map_grid": {"size": 1}}),
+        ("m", "set_location_map_grid", {"location_id": "place:Деревня", "map_grid": "x"}),
+        ("a", "set_location_map_grid", {"location_id": "place:Деревня", "map_grid": {"size": 2}}),
+        ("m", "save_map_overlay", {"overlay": {"location_id": "place:Деревня", "canvas_id": c0, "name": "дом",
+                                               "scene": picture}}),
+        ("m", "save_map_overlay", {"overlay": {"location_id": "place:Деревня", "name": "второй", "scene": second}}),
+        ("m", "save_map_overlay", {"overlay": {"location_id": "place:Лес", "name": "лесной",
+                                               "scene": {"elements": [{"id": "r", "type": "rectangle", "x": 1,
+                                                                       "y": 1, "width": 3, "height": 3}]}}}),
+        ("m", "save_map_overlay", {"overlay": {"location_id": "place:Пещера", "name": "пустой", "scene": {}}}),
+        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0,
+                                      "mask_ids": ["overlay:дом", "overlay:второй"]}),
+        ("m", "merge_map_overlay", {"overlay_id": "overlay:дом"}),
+        ("m", "merge_map_overlay", {"overlay_id": "overlay:дом"}),
+        ("m", "merge_map_overlay", {"overlay_id": "overlay:второй"}),
+        ("m", "merge_map_overlay", {"overlay_id": "overlay:лесной"}),
+        ("m", "merge_map_overlay", {"overlay_id": "overlay:пустой"}),
+        ("m", "merge_map_overlay", {"overlay_id": stray}),
+        ("m", "merge_map_overlay", {"overlay_id": "nope"}),
+        ("a", "merge_map_overlay", {"overlay_id": stray}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            known[side].update(await canvas_names(t))
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    go, py = await map_state(go_t, known["go"]), await map_state(py_t, known["py"])
+    assert go == py, differ(go, py)
+    assert len(go["polygons"]) > 5 and not go["overlays"], go
+
+    async def views(seat, side: str) -> list:
+        return sorted(polygons_view(body, known[side]) for body in seat.all("location"))
+
+    for who in ("m", "a"):
+        async def alike(who: str = who) -> bool:
+            return await views(sides["go"][1][who], "go") == await views(sides["py"][1][who], "py")
+
+        for _ in range(100):
+            if await alike():
+                break
+            await asyncio.sleep(0.1)
+        assert await alike(), differ(await views(sides["go"][1][who], "go"), await views(sides["py"][1][who], "py"))
+    await py_m.close()
+    await py_a.close()
+
+
+async def test_entity_actions_socket_answer_like_python(server):
+    """Полигон карты, скрытая локация и мёртвый НПС из сокета: Go пишет строки сценария как Python."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    stray = str(uuid.uuid4())
+
+    async def polygon(t, suffix: str) -> str:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            got = await conn.fetchval(
+                "SELECT p.id::text FROM map_object_polygon p JOIN location l ON l.id = p.source_location_id"
+                " WHERE l.scenario_id = $1 AND p.internal_id LIKE $2", uuid.UUID(t.launched_id), f"%:{suffix}")
+        finally:
+            await conn.close()
+        return got or stray
+
+    async def resolve(t, raw: Any) -> Any:
+        if isinstance(raw, dict):
+            return {k: await resolve(t, v) for k, v in raw.items()}
+        if not isinstance(raw, str) or ":" not in raw:
+            return raw
+        kind, name = raw.split(":", 1)
+        if kind in ("place", "npc"):
+            return {"place": t.place, "npc": t.npc}[kind](name) or stray
+        if kind == "poly":
+            return await polygon(t, name)
+        if kind == "overlay":
+            return next((k for k, v in (await canvas_names(t)).items() if v == raw), None) or stray
+        return raw
+
+    picture = {"elements": [
+        {"id": "house", "type": "rectangle", "x": 10, "y": 10, "width": 100, "height": 50},
+        {"id": "well", "type": "ellipse", "x": 200, "y": 100, "width": 20, "height": 20},
+    ]}
+    steps = [
+        ("m", "save_map_overlay", {"overlay": {"location_id": "place:Деревня", "name": "дом", "scene": picture}}),
+        ("m", "merge_map_overlay", {"overlay_id": "overlay:дом"}),
+        ("m", "set_location_check", {"location_id": "place:Деревня", "polygon_id": "poly:house", "is_visible": False}),
+        ("m", "set_location_check", {"location_id": "place:Деревня", "polygon_id": "poly:house", "is_visible": False}),
+        ("m", "set_location_check", {"location_id": stray, "polygon_id": "poly:well", "is_visible": "no"}),
+        ("m", "set_location_check", {"location_id": "place:Деревня", "polygon_id": "poly:well", "is_visible": True}),
+        ("m", "set_location_check", {"location_id": "place:Деревня", "polygon_id": stray, "is_visible": True}),
+        ("m", "set_location_check", {"location_id": "place:Деревня", "polygon_id": "poly:house", "is_visible": None}),
+        ("a", "set_location_check", {"location_id": "place:Деревня", "polygon_id": "poly:house", "is_visible": True}),
+        ("m", "toggle_location_hidden", {"location_id": "place:Лес", "hidden": True}),
+        ("m", "toggle_location_hidden", {"location_id": "place:Лес", "hidden": True}),
+        ("m", "toggle_location_hidden", {"location_id": "place:Деревня", "hidden": "yes"}),
+        ("m", "toggle_location_hidden", {"location_id": "place:Деревня", "hidden": False}),
+        ("m", "toggle_location_hidden", {"location_id": "place:Деревня", "hidden": False}),
+        ("m", "toggle_location_hidden", {"location_id": "place:Пещера", "hidden": 1}),
+        ("m", "toggle_location_hidden", {"location_id": stray, "hidden": True}),
+        ("m", "toggle_location_hidden", {"location_id": "place:Лес"}),
+        ("a", "toggle_location_hidden", {"location_id": "place:Лес", "hidden": False}),
+        ("m", "make_npc_dead", {"npc_id": "npc:Гоблин", "is_dead": True}),
+        ("m", "make_npc_dead", {"npc_id": "npc:Гоблин", "is_dead": True}),
+        ("m", "make_npc_dead", {"npc_id": "npc:Волк", "is_dead": True}),
+        ("m", "make_npc_dead", {"npc_id": "npc:Волк", "is_dead": False}),
+        ("m", "make_npc_dead", {"npc_id": "npc:Староста", "is_dead": False}),
+        ("m", "make_npc_dead", {"npc_id": stray, "is_dead": True}),
+        ("m", "make_npc_dead", {"npc_id": "npc:Гоблин", "is_dead": "maybe"}),
+        ("a", "make_npc_dead", {"npc_id": "npc:Гоблин", "is_dead": False}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    async def rows(t) -> dict:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            launched = uuid.UUID(t.launched_id)
+            places = [list(r) for r in await conn.fetch(
+                "SELECT name, tags::text, version FROM location WHERE scenario_id = $1 ORDER BY name", launched)]
+            npcs = [list(r) for r in await conn.fetch(
+                "SELECT name, tags::text, data::text, version FROM npc WHERE scenario_id = $1 ORDER BY name", launched)]
+            polys = [list(r) for r in await conn.fetch(
+                "SELECT p.internal_id, p.is_shown FROM map_object_polygon p JOIN location l"
+                " ON l.id = p.source_location_id WHERE l.scenario_id = $1 ORDER BY 1", launched)]
+        finally:
+            await conn.close()
+        for row in places + npcs:
+            row[1] = json.loads(row[1]) if row[1] else row[1]
+        for row in npcs:
+            row[2] = json.loads(row[2]) if row[2] else row[2]
+        for row in polys:
+            row[0] = row[0].split(":", 1)[-1]
+        return {"places": places, "npcs": npcs, "polys": polys}
+
+    go, py = await rows(go_t), await rows(py_t)
+    assert go == py, differ(go, py)
+    assert ["dead"] in [n[1] for n in go["npcs"]] and [False] != [p[1] for p in go["polys"]], go
+
+    async def views(seat, t) -> list:
+        names = await table_names(t)
+        return sorted(polygons_view(body, names) for kind in ("location", "npc") for body in seat.all(kind))
+
+    for who in ("m", "a"):
+        async def alike(who: str = who) -> bool:
+            return await views(sides["go"][1][who], go_t) == await views(sides["py"][1][who], py_t)
+
+        for _ in range(100):
+            if await alike():
+                break
+            await asyncio.sleep(0.1)
+        assert await alike(), differ(await views(sides["go"][1][who], go_t), await views(sides["py"][1][who], py_t))
+    await py_m.close()
+    await py_a.close()
