@@ -12,8 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Сценарии — /scenarios (app/routes/scenarios/routes.py). Удаление, копия и иконка отдельной
-// ручкой пока у Python: удаление идёт каскадами SQLAlchemy, копию собирает scenario_cloner.
+// Сценарии — /scenarios (app/routes/scenarios/routes.py). Удаление и иконка отдельной ручкой
+// пока у Python: удаление идёт каскадами SQLAlchemy. Копия мастеру — launch.go.
 
 type scenarioOut struct {
 	Name              string         `json:"name"`

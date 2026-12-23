@@ -3669,3 +3669,261 @@ async def test_bot_lobbies_answer_like_python(server):
         await conn.close()
         for p in (gm, player, novice):
             await p.close()
+
+
+def ordered_json(text: str) -> Any:
+    """JSON с порядком ключей: объект — кортеж пар."""
+    return json.loads(text, object_pairs_hook=tuple)
+
+
+async def copy_dump(conn: asyncpg.Connection, sid: str, source: str) -> dict[str, list]:
+    """Всё содержимое копии сценария. Новые id заменены на «копию такого-то», случайные убраны."""
+    s, src = uuid.UUID(sid), uuid.UUID(source)
+
+    async def q(sql: str, *args: Any) -> list[dict]:
+        return [dict(ordered_json(r[0])) for r in await conn.fetch(f"SELECT row_to_json(t)::text FROM ({sql}) t", *args)]
+
+    out: dict[str, list] = {"scenario": await q("SELECT * FROM scenario WHERE id = $1", s)}
+    for t in ("obstacle", "location", "npc", "game_item", "note", "counter", "story_beat", "scene_exposure",
+              "scenario_todo", "scenario_tag", "front", "inventory", "scenario_entity_pack_link", "scenario_name_pack_link"):
+        out[t] = await q(f"SELECT * FROM {t} WHERE scenario_id = $1", s)
+    out["player_character"] = await q("""SELECT pc.* FROM player_character pc
+        JOIN character_scenario cs ON cs.character_id = pc.id WHERE cs.scenario_id = $1""", s)
+    out["character_scenario"] = await q("SELECT * FROM character_scenario WHERE scenario_id = $1", s)
+
+    def ids(t: str) -> list[uuid.UUID]:
+        return [uuid.UUID(r["id"]) for r in out[t]]
+
+    out["map_object_polygon"] = await q("SELECT * FROM map_object_polygon WHERE source_location_id = ANY($1::uuid[])",
+                                        ids("location"))
+    out["wallet"] = await q("SELECT * FROM wallet WHERE character_id = ANY($1::uuid[])", ids("player_character"))
+    out["inventory_item"] = await q("SELECT * FROM inventory_item WHERE inventory_id = ANY($1::uuid[])", ids("inventory"))
+    out["item_ownership"] = await q("""SELECT * FROM item_ownership WHERE owner_item_id = ANY($1::uuid[])
+        OR npc_id = ANY($2::uuid[]) OR character_id = ANY($3::uuid[])""", ids("game_item"), ids("npc"), ids("player_character"))
+    for t in ("story_beat_location", "story_beat_npc"):
+        out[t] = await q(f"SELECT * FROM {t} WHERE story_beat_id = ANY($1::uuid[])", ids("story_beat"))
+    for t in ("scene_exposure_npc", "scene_exposure_item", "scene_exposure_obstacle", "scene_exposure_template_npc",
+              "scene_exposure_template_item", "scene_exposure_audio"):
+        out[t] = await q(f"SELECT * FROM {t} WHERE scene_exposure_id = ANY($1::uuid[])", ids("scene_exposure"))
+    for t in ("front_member", "front_wiki_note"):
+        out[t] = await q(f"SELECT * FROM {t} WHERE front_id = ANY($1::uuid[])", ids("front"))
+
+    # Свой набор шаблонов копии мастеру: его нет у источника.
+    packs = [uuid.UUID(r["pack_id"]) for r in out["scenario_entity_pack_link"]]
+    old = {r["pack_id"] for r in await conn.fetch("SELECT pack_id FROM scenario_entity_pack_link WHERE scenario_id = $1", src)}
+    fresh = [p for p in packs if p not in old]
+    out["entity_pack"] = await q("SELECT * FROM entity_pack WHERE id = ANY($1::uuid[])", fresh)
+    out["entity_pack_member"] = await q("SELECT * FROM entity_pack_member WHERE pack_id = ANY($1::uuid[])", fresh)
+    members = [uuid.UUID(r["entity_id"]) for r in out["entity_pack_member"]]
+    for t in ("npc", "game_item", "player_character"):
+        out[f"tpl_{t}"] = await q(f"SELECT * FROM {t} WHERE id = ANY($1::uuid[])", members)
+    out["tpl_item_ownership"] = await q("""SELECT * FROM item_ownership WHERE owner_item_id = ANY($1::uuid[])
+        OR npc_id = ANY($1::uuid[]) OR character_id = ANY($1::uuid[])""", members)
+
+    names: dict[str, str] = {sid: "SCENARIO"}
+    names.update({str(p): "NEWPACK" for p in fresh})
+    for rows in out.values():
+        for r in rows:
+            if r.get("source_entity_id") and r.get("id"):
+                names[r["id"]] = f"copy:{r['source_entity_id']}"
+    for r in out["scenario_tag"]:
+        names[r["id"]] = f"tag:{r['key']}"
+    for r in out["front"]:
+        names[r["id"]] = f"front:{r['name']}"
+    for t in ("tpl_npc", "tpl_game_item", "tpl_player_character"):
+        for r in out[t]:
+            names[r["id"]] = f"{t}:{r['name']}"
+    for r in out["inventory"]:
+        owner = names.get(r["character_id"] or r["npc_id"] or "", "общий")
+        names[r["id"]] = f"inv:{owner}:{r['name']}:{r['sort_order']}"
+
+    def sub(v: Any) -> Any:
+        if isinstance(v, str):
+            return names.get(v, v)
+        if isinstance(v, tuple):
+            return tuple((k, sub(x)) for k, x in v)
+        if isinstance(v, list):
+            return [sub(x) for x in v]
+        return v
+
+    random = {"created", "edited_at", "changed_at", "membership_token"}
+    result: dict[str, list] = {}
+    for t, rows in out.items():
+        clean = []
+        for r in rows:
+            row = {k: sub(v) for k, v in r.items() if k not in random}
+            if "id" in row and row["id"] == r.get("id") and r["id"] not in names:
+                del row["id"]  # строка связи: id у каждой стороны свой
+            clean.append(row)
+        result[t] = sorted(clean, key=lambda x: json.dumps(x, ensure_ascii=False, sort_keys=True, default=str))
+    return result
+
+
+def same_dump(go: dict, py: dict, what: str) -> None:
+    for t in py:
+        assert go[t] == py[t], f"{what}: {t}:\n{differ(go[t], py[t])}"
+
+
+async def enrich_for_clone(conn: asyncpg.Connection, prep: world.Scenario) -> None:
+    """Всё, что умеет копировать клонер, и чего нет в обычной заготовке."""
+    s = uuid.UUID(prep.id)
+    u = lambda x: uuid.UUID(x)  # noqa: E731
+    bran, goblin, wolf, elder = u(prep.heroes["Бран"]), u(prep.npcs["Гоблин"]), u(prep.npcs["Волк"]), u(prep.npcs["Староста"])
+    village, forest, rumor = u(prep.places["деревня"]), u(prep.places["лес"]), u(prep.notes["Слух"])
+    torch, chest = u(prep.items["Факел"]), u(prep.items["Сундук"])
+    # Пустое время начала Python заменил бы временем старта своего процесса: задаём своё.
+    await conn.execute("""UPDATE scenario SET tags = '[]', data = '{"b": 1, "a": [1, 2]}',
+        scenario_starts_at = '2020-01-01T10:00:00Z' WHERE id = $1""", s)
+    await conn.execute("""UPDATE npc SET data = '{"z": 1, "rule_id_str": "old", "a": {"y": 2, "x": 3}}' WHERE id = $1""", wolf)
+    await conn.execute("UPDATE npc SET data = '{}', tags = '[\"лес\"]' WHERE id = $1", goblin)
+    await conn.execute("UPDATE npc SET data = NULL WHERE id = $1", elder)
+    await conn.execute("UPDATE player_character SET location_id = $2 WHERE id = $1", bran, village)
+    await conn.execute("""INSERT INTO counter (id, name, description, tags, value, min_value, max_value, scenario_id, character_id)
+        VALUES ($1, 'Тревога', 'растёт', '[]', 2, 0, 6, $2, $3), ($4, 'Время', NULL, NULL, 0, NULL, NULL, $2, NULL)""",
+                       uuid.uuid4(), s, bran, uuid.uuid4())
+    child = uuid.uuid4()
+    await conn.execute("""INSERT INTO note (id, parent_note_id, sort_order, name, text, tags, scenario_id)
+        VALUES ($1, $2, 1, 'Подробности', 'тише', '[]', $3)""", child, rumor, s)
+    root, beat = uuid.uuid4(), uuid.uuid4()
+    await conn.execute("""INSERT INTO story_beat (id, scenario_id, name, order_num, text_for_master, tags, parent_story_beat_id)
+        VALUES ($1, $3, 'Завязка', 0, 'начало', '[]', NULL), ($2, $3, 'Засада', 1, 'в лесу', '["лес"]', $1)""", root, beat, s)
+    await conn.execute("INSERT INTO story_beat_location VALUES ($1, $2)", beat, forest)
+    await conn.execute("INSERT INTO story_beat_npc VALUES ($1, $2)", beat, goblin)
+    se = uuid.uuid4()
+    await conn.execute("""INSERT INTO scene_exposure (id, scenario_id, name, order_num, tags, story_beat_id)
+        VALUES ($1, $2, 'Нападение', 3, '[]', $3)""", se, s, beat)
+    await conn.execute("INSERT INTO scene_exposure_npc VALUES ($1, $2)", se, wolf)
+    await conn.execute("""INSERT INTO scenario_todo (id, scenario_id, element_type, element_id, element_name, text, priority,
+            is_done, created_at, updated_at)
+        VALUES ($1, $2, 'npc', $3, 'Волк', 'дописать', 'high', false, now() - interval '1 day', now()),
+               ($4, $2, 'other', $5, NULL, 'чужое', 'low', true, now(), now())""",
+                       uuid.uuid4(), s, wolf, uuid.uuid4(), uuid.uuid4())
+    tag, front, manual = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    await conn.execute("""INSERT INTO scenario_tag (id, scenario_id, key, label, kind) VALUES
+        ($1, $3, 'культ', 'Культ', 'front'), ($2, $3, 'лес', 'Лес', 'manual')""", tag, manual, s)
+    await conn.execute("""INSERT INTO front (id, scenario_id, name, description_for_master, color, tag_id)
+        VALUES ($1, $2, 'Культ', 'тайна', '#112233', $3)""", front, s, tag)
+    await conn.execute("UPDATE scenario_tag SET front_id = $1 WHERE id = $2", front, tag)
+    await conn.execute("INSERT INTO front_member (id, front_id, entity_type, entity_id) VALUES ($1, $2, 'npc', $3)",
+                       uuid.uuid4(), front, goblin)
+    await conn.execute("INSERT INTO front_wiki_note (id, front_id, note_id, sort_order) VALUES ($1, $2, $3, 2)",
+                       uuid.uuid4(), front, rumor)
+    shared = uuid.uuid4()
+    await conn.execute("""INSERT INTO inventory (id, scenario_id, name, data, open_to_players, is_default, sort_order,
+            membership_token, version, changed_at)
+        VALUES ($1, $2, 'Склад', '{"note": "общий"}', true, false, 1, $3, 4, now())""", shared, s, uuid.uuid4())
+    await conn.execute("""INSERT INTO inventory_item (id, inventory_id, item_id, qty, equipped, stack_key)
+        VALUES ($1, $2, $3, 3, false, $4)""", uuid.uuid4(), shared, torch, uuid.uuid4())
+    await conn.execute("INSERT INTO item_ownership (id, item_id, owner_item_id, qty, equipped) VALUES ($1, $2, $3, 2, false)",
+                       uuid.uuid4(), torch, chest)
+    await conn.execute("""INSERT INTO wallet (id, character_id, data, version, changed_at)
+        VALUES ($1, $2, '{"coin": 5, "bar": 1}', 7, now())""", uuid.uuid4(), bran)
+
+
+async def fill_primary_pack(conn: asyncpg.Connection, prep: world.Scenario) -> None:
+    """Шаблоны в основном наборе: копия мастеру получает их копии, а заготовка сцены — ссылку на копию."""
+    s = uuid.UUID(prep.id)
+    se = await conn.fetchval("SELECT id FROM scene_exposure WHERE scenario_id = $1 AND name = 'Нападение'", s)
+    pack = await conn.fetchval("SELECT pack_id FROM scenario_entity_pack_link WHERE scenario_id = $1 ORDER BY order_num LIMIT 1", s)
+    ogre, rope, merc = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    await conn.execute("""INSERT INTO npc (id, name, data, tags) VALUES ($1, 'Огр', '{"hp": 12}', '["злой"]')""", ogre)
+    await conn.execute("""INSERT INTO game_item (id, name, data, tags) VALUES ($1, 'Канат', NULL, '["template"]')""", rope)
+    await conn.execute("""INSERT INTO player_character (id, name, data, tags, bound_user_id)
+        VALUES ($1, 'Наёмник', '{"rule_id_str": "x", "hp": 3}', NULL, NULL)""", merc)
+    await conn.execute("""INSERT INTO entity_pack_member (id, pack_id, entity_kind, entity_id) VALUES
+        ($1, $4, 'npc', $5), ($2, $4, 'game_item', $6), ($3, $4, 'player_character', $7)""",
+                       uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), pack, ogre, rope, merc)
+    knife = uuid.uuid4()
+    await conn.execute("""INSERT INTO game_item (id, name, data, tags) VALUES ($1, 'Нож', '{}', '[]')""", knife)
+    await conn.execute("INSERT INTO entity_pack_member (id, pack_id, entity_kind, entity_id) VALUES ($1, $2, 'game_item', $3)",
+                       uuid.uuid4(), pack, knife)
+    await conn.execute("""INSERT INTO item_ownership (id, item_id, npc_id, character_id, qty, equipped)
+        VALUES ($1, $2, $3, NULL, 2, true), ($4, $5, NULL, $6, 1, false)""", uuid.uuid4(), rope, ogre, uuid.uuid4(), knife, merc)
+    await conn.execute("""INSERT INTO scene_exposure_template_npc (id, scene_exposure_id, template_npc_id, qty)
+        VALUES ($1, $2, $3, 4)""", uuid.uuid4(), se, ogre)
+
+
+async def test_clone_answers_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twin, stranger, guest = Twin(gm), Twin(other), Twin(player)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        prep = await world.build_scenario(gm)
+        await world.add_extras(gm, prep)
+        await enrich_for_clone(conn, prep)
+
+        # Первый запуск: ответ и всё содержимое копии.
+        go, py = await twin.both("POST", "/launched-scenarios/launch", json={"prep_scenario_id": prep.id, "name": "Копия"})
+        assert go.status_code == py.status_code == 200, (go.text, py.text)
+
+        def launched(body: dict) -> dict:
+            return {"launched_scenario": {k: v for k, v in body["launched_scenario"].items() if k not in ("id", "created")},
+                    "default_party": {k: v for k, v in body["default_party"].items() if k not in ("id", "launched_scenario_id")}}
+
+        assert launched(go.json()) == launched(py.json())
+        a, b = go.json()["launched_scenario"]["id"], py.json()["launched_scenario"]["id"]
+        same_dump(await copy_dump(conn, a, prep.id), await copy_dump(conn, b, prep.id), "запуск")
+        dump = await copy_dump(conn, a, prep.id)
+        assert len(dump["npc"]) == 3 and len(dump["scene_exposure"]) == 2 and len(dump["front_member"]) == 1, dump
+        assert dump["wallet"] and dump["inventory_item"] and dump["story_beat_location"], dump
+
+        for what, body in {"без имени": {"prep_scenario_id": prep.id}, "пустое имя": {"prep_scenario_id": prep.id, "name": ""},
+                           "режим": {"prep_scenario_id": prep.id, "launch_mode": "single"}}.items():
+            go, py = await twin.both("POST", "/launched-scenarios/launch", json=body)
+            assert go.status_code == py.status_code == 200, what
+            assert launched(go.json()) == launched(py.json()), what
+        for what, (client, body) in {
+            "чужой": (stranger, {"prep_scenario_id": prep.id}), "игрок": (guest, {"prep_scenario_id": prep.id}),
+            "нет": (twin, {"prep_scenario_id": str(uuid.uuid4())}), "копия": (twin, {"prep_scenario_id": a}),
+            "без id": (twin, {"name": "x"}), "кривой id": (twin, {"prep_scenario_id": "x"}),
+            "не строка": (twin, {"prep_scenario_id": prep.id, "name": 1, "launch_mode": None}),
+            "не объект": (twin, [1]), "пусто": (twin, None),
+        }.items():
+            go, py = await client.both("POST", "/launched-scenarios/launch", json=body)
+            same(go, py, f"запуск: {what}")
+
+        # Копия мастеру: со своим набором шаблонов.
+        for what, kwargs in {"с именем": {"json": {"name": "Дубль"}}, "пустое тело": {"json": {}}, "без тела": {},
+                             "null": {"json": None}}.items():
+            go, py = await twin.both("POST", f"/scenarios/{prep.id}/duplicate", **kwargs)
+            assert go.status_code == py.status_code == 201, (what, go.text, py.text)
+            strip = lambda body: {k: v for k, v in body.items() if k not in ("id", "created")}  # noqa: E731
+            assert strip(go.json()) == strip(py.json()), f"копия: {what}:\n{differ(strip(go.json()), strip(py.json()))}"
+            same_dump(await copy_dump(conn, go.json()["id"], prep.id), await copy_dump(conn, py.json()["id"], prep.id),
+                      f"копия: {what}")
+
+        # Шаблоны основного набора: Python тут падает (tags передаётся дважды), Go копирует.
+        await fill_primary_pack(conn, prep)
+        go = await gm.http.post(f"/scenarios/{prep.id}/duplicate", json={"name": "С шаблонами"})
+        assert go.status_code == 201, go.text
+        dump = await copy_dump(conn, go.json()["id"], prep.id)
+        assert [p["tags"] for p in dump["entity_pack"]] == [["default"]], dump["entity_pack"]
+        tpl = {r["name"]: r for t in ("tpl_npc", "tpl_game_item", "tpl_player_character") for r in dump[t]}
+        assert set(tpl) == {"Огр", "Канат", "Нож", "Наёмник"}, tpl
+        assert tpl["Огр"]["tags"] == ["злой", "template"] and tpl["Наёмник"]["tags"] == ["template"]
+        assert tpl["Канат"]["tags"] == ["template"] and tpl["Канат"]["data"] is None
+        assert tpl["Огр"]["data"] == (("hp", 12), ("rule_id_str", "dungeon_world"))
+        assert tpl["Наёмник"]["data"] == (("rule_id_str", "dungeon_world"), ("hp", 3))
+        assert all(r["scenario_id"] is None and r["source_entity_id"] is None for r in tpl.values() if "scenario_id" in r)
+        assert sorted((r["entity_kind"], r["entity_id"]) for r in dump["entity_pack_member"]) == sorted([
+            ("npc", "tpl_npc:Огр"), ("game_item", "tpl_game_item:Канат"), ("game_item", "tpl_game_item:Нож"),
+            ("player_character", "tpl_player_character:Наёмник")])
+        assert sorted((r["item_id"], r["npc_id"], r["character_id"], r["qty"]) for r in dump["tpl_item_ownership"]) == sorted([
+            ("tpl_game_item:Канат", "tpl_npc:Огр", None, 2), ("tpl_game_item:Нож", None, "tpl_player_character:Наёмник", 1)])
+        assert ("tpl_npc:Огр", 4) in [(r["template_npc_id"], r["qty"]) for r in dump["scene_exposure_template_npc"]]
+
+        for what, (client, path, kwargs) in {
+            "чужой": (stranger, prep.id, {}), "игрок": (guest, prep.id, {}), "нет": (twin, str(uuid.uuid4()), {}),
+            "снимок": (twin, a, {}), "кривой id": (twin, "abc", {"json": {"name": 1}}),
+            "имя не строка": (twin, prep.id, {"json": {"name": 1}}), "не объект": (twin, prep.id, {"json": [1]}),
+        }.items():
+            go, py = await client.both("POST", f"/scenarios/{path}/duplicate", **kwargs)
+            same(go, py, f"копия: {what}")
+    finally:
+        await conn.close()
+        for t in (twin, stranger, guest):
+            await t.close()
+        for p in (gm, other, player):
+            await p.close()
