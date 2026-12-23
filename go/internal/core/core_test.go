@@ -113,7 +113,7 @@ func TestPythonDownIsBadGateway(t *testing.T) {
 	dead, _ := url.Parse("http://127.0.0.1:1")
 	s := &Server{Python: dead, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/session", nil))
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/scenarios/00000000-0000-0000-0000-000000000000/export/pdf", nil))
 	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "detail") {
 		t.Fatalf("ждали 502 с detail: %d %s", rec.Code, rec.Body)
 	}
