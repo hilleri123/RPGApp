@@ -99,33 +99,13 @@ func transferItem(ctx context.Context, tx pgx.Tx, item uuid.UUID, character, npc
 
 // addItemLog — add_log(LogItemMove): строка журнала стола в конец списка.
 func (s *Server) addItemLog(ctx context.Context, w *liveWorld, user, item uuid.UUID) error {
-	_, err := inTx(ctx, s, func(tx pgx.Tx) (bool, error) {
-		var count int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM session_log_line WHERE session_id = $1`, w.session).Scan(&count); err != nil {
-			return false, err
-		}
-		id := uuid.New()
-		raw := func(v any) json.RawMessage { out, _ := json.Marshal(v); return out }
-		null := json.RawMessage("null")
-		body := ordered{}.with("id", raw(id)).with("dt", raw(pyTime(time.Now()))).with("user_id", raw(user)).
-			with("log_type", raw("item_move")).with("item_id", raw(item)).
-			with("from_character_id", null).with("from_npc_id", null).with("from_location_id", null).
-			with("to_character_id", null).with("to_npc_id", null).with("to_location_id", null).
-			with("_position", raw(count))
-		text, err := body.MarshalJSON()
-		if err != nil {
-			return false, err
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO session_log_line (id, session_id, body) VALUES ($1, $2, $3::text::json)`,
-			id, w.session, string(text))
-		return err == nil, err
-	})
-	if err != nil {
-		return err
-	}
-	// set_field("logs"): журнал документа Redis пуст, им владеет база.
-	_ = s.Redis.Do(ctx, "JSON.SET", sessionKey(w.session, w.launched), ".logs", "[]").Err()
-	return nil
+	raw := func(v any) json.RawMessage { out, _ := json.Marshal(v); return out }
+	null := json.RawMessage("null")
+	body := ordered{}.with("id", raw(uuid.New())).with("dt", raw(pyTime(time.Now()))).with("user_id", raw(user)).
+		with("log_type", raw("item_move")).with("item_id", raw(item)).
+		with("from_character_id", null).with("from_npc_id", null).with("from_location_id", null).
+		with("to_character_id", null).with("to_npc_id", null).with("to_location_id", null)
+	return s.insertLogLines(ctx, w, []ordered{body})
 }
 
 // dropFromScenes — _remove_item_from_any_scene: без пересчёта ходов, сцены пишутся, только если предмет там был.

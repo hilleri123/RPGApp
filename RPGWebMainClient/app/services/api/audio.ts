@@ -1,4 +1,4 @@
-import { AudioTrack, AudioTrackCreateResult, AudioTrackUpdatePayload, ExposureAudioLink, ExposureAudioLinkPayload } from '../types/audio';
+import { AudioPreset, AudioPresetPayload, AudioTrack, AudioTrackCreateResult, AudioTrackUpdatePayload, ExposureAudioLink, ExposureAudioLinkPayload } from '../types/audio';
 import { BaseApiClient } from './base';
 
 
@@ -52,6 +52,20 @@ export class AudioApiService extends BaseApiClient {
 
   async deleteTrack(id: string): Promise<void> {
     await this.delete<void>(this.p(`/${id}`));
+  }
+
+  // -------- Presets --------
+
+  async createPreset(trackId: string, payload: AudioPresetPayload & { name: string }): Promise<AudioPreset> {
+    return this.post<AudioPreset>(this.p('/presets'), { ...payload, audio_track_id: trackId });
+  }
+
+  async updatePreset(presetId: string, payload: AudioPresetPayload): Promise<AudioPreset> {
+    return this.patch<AudioPreset>(this.p(`/presets/${presetId}`), payload);
+  }
+
+  async deletePreset(presetId: string): Promise<void> {
+    await this.delete<void>(this.p(`/presets/${presetId}`));
   }
 
   // -------- Exposure links --------

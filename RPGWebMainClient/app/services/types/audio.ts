@@ -10,6 +10,31 @@ export type AudioTrack = {
   tags?: string[] | null;
   created_by?: string | null;
   created_at?: string | null;
+  /** Заготовки трека: есть в списке и карточке трека, в связях экспозиций их нет. */
+  presets?: AudioPreset[];
+};
+
+/** Заготовка трека: кусок файла от start_sec до end_sec, по кругу или один раз. */
+export type AudioPreset = {
+  id: string;
+  audio_track_id: string;
+  name: string;
+  start_sec: number;
+  end_sec: number | null;
+  loop: boolean;
+  volume: number;
+  fade_in: number;
+  fade_out: number;
+  order_num: number;
+};
+
+export type AudioPresetPayload = {
+  name?: string;
+  start_sec?: number;
+  end_sec?: number | null;
+  loop?: boolean;
+  volume?: number;
+  order_num?: number;
 };
 
 export type AudioTrackCreateResult = AudioTrack;
@@ -26,6 +51,9 @@ export type ExposureAudioLink = {
   fade_in: number;
   fade_out: number;
   order_num: number;
+  /** Заготовка трека; без неё трек играет целиком. */
+  preset_id?: string | null;
+  preset?: AudioPreset | null;
   audio_track: AudioTrack;
 };
 
@@ -36,6 +64,7 @@ export type ExposureAudioLinkPayload = {
   fade_in?: number;
   fade_out?: number;
   order_num?: number;
+  preset_id?: string | null;
 };
 
 
@@ -61,7 +90,11 @@ export type AudioQueueEntry = {
   fade_in: number;
   fade_out: number;
   added_at: string;        // ISO datetime
-  played: boolean;
+  /** Заготовка: играет кусок файла от start_sec до end_sec. Что играло, пишется в журнал стола. */
+  preset_id?: string | null;
+  preset_name?: string | null;
+  start_sec?: number;
+  end_sec?: number | null;
   reason: AudioQueueReason;
 };
 

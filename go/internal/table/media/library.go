@@ -1,16 +1,20 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -92,4 +96,37 @@ func (l *Library) trim(keep string) {
 			total -= info.Size()
 		}
 	}
+}
+
+// cutFile вырезает кусок трека в свой файл рядом с ним и отдаёт уже готовый.
+// Режет фильтром по раскодированному звуку, а не перемоткой: так кусок начинается ровно
+// там, где надо, и по кругу замыкается без паузы. FLAC — без потерь, перекодируется потом в Opus.
+func cutFile(ctx context.Context, full string, start float64, end *float64) (string, error) {
+	trim := "atrim=start=" + strconv.FormatFloat(start, 'f', 3, 64)
+	name := strconv.FormatFloat(start, 'f', 3, 64) + "-"
+	if end != nil {
+		trim += ":end=" + strconv.FormatFloat(*end, 'f', 3, 64)
+		name += strconv.FormatFloat(*end, 'f', 3, 64)
+	}
+	target := full + ".cut-" + name + ".flac"
+	if _, err := os.Stat(target); err == nil {
+		at := time.Now()
+		_ = os.Chtimes(target, at, at)
+		return target, nil
+	}
+	part := target + fmt.Sprintf(".%d.part", time.Now().UnixNano())
+	defer os.Remove(part)
+	began := time.Now()
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-y",
+		"-i", full, "-map", "0:a:0", "-af", trim+",asetpts=PTS-STARTPTS", "-c:a", "flac", "-f", "flac", part)
+	var complaint bytes.Buffer
+	cmd.Stderr = &complaint
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("кусок %s: %w %.300s", target, err, complaint.String())
+	}
+	if err := os.Rename(part, target); err != nil {
+		return "", err
+	}
+	log.Printf("музыка: кусок %s вырезан за %s", filepath.Base(target), time.Since(began).Round(time.Millisecond))
+	return target, nil
 }

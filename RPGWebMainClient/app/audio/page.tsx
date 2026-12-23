@@ -4,12 +4,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Header from '@/app/components/layout/Header';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Loader2, Upload, Search, Trash2, Link2, Unlink2, Music2, FileAudio, Pencil, Check, X } from 'lucide-react';
+import { Loader2, Upload, Search, Trash2, Link2, Unlink2, Music2, FileAudio, Pencil, Check, X, Scissors } from 'lucide-react';
 import { audioApiService } from '../services/api/audio';
 import { AudioTrack, ExposureAudioLink } from '../services/types/audio';
 import { AudioTagFilter } from '@/app/components/audio/AudioTagFilter';
 import { AudioTrackTagBadges } from '@/app/components/audio/AudioTrackTagBadges';
 import { filterAudioTracks } from '@/app/components/audio/audioTags';
+import { TrackPresets } from '@/app/components/audio/TrackPresets';
 
 type Props = {
   exposureId?: string | null;
@@ -39,6 +40,7 @@ export default function AudioLibraryPage({ exposureId = null }: Props) {
   const [editingTags, setEditingTags] = useState<string[]>([]);
   const [savingTags, setSavingTags] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [presetsOpen, setPresetsOpen] = useState<string | null>(null);
 
   const displayedItems = useMemo(
     () => filterAudioTracks(items, '', activeTags),
@@ -310,7 +312,8 @@ export default function AudioLibraryPage({ exposureId = null }: Props) {
                     const isAttached = linkedIds.has(item.id);
 
                     return (
-                      <tr key={item.id} className="border-b border-gray-700/60 align-top">
+                      <React.Fragment key={item.id}>
+                      <tr className="border-b border-gray-700/60 align-top">
                         <td className="px-3 py-3">
                           <div className="flex items-center gap-2">
                             <FileAudio className="w-4 h-4 text-blue-400" />
@@ -367,7 +370,17 @@ export default function AudioLibraryPage({ exposureId = null }: Props) {
                         <td className="px-3 py-3 text-gray-300">{fmtBytes(item.file_size)}</td>
                         <td className="px-3 py-3 text-gray-300">{item.mime_type || '—'}</td>
                         <td className="px-3 py-3">
-                          <audio controls preload="none" src={item.url} className="max-w-[260px]" />
+                          <div className="space-y-2">
+                            <audio controls preload="none" src={item.url} className="max-w-[260px]" />
+                            <button
+                              type="button"
+                              onClick={() => setPresetsOpen(presetsOpen === item.id ? null : item.id)}
+                              className="flex items-center gap-1 text-xs text-gray-400 hover:text-indigo-300"
+                            >
+                              <Scissors className="w-3.5 h-3.5" />
+                              Заготовки{item.presets?.length ? ` (${item.presets.length})` : ''}
+                            </button>
+                          </div>
                         </td>
                         <td className="px-3 py-3">
                           <div className="flex flex-wrap gap-2">
@@ -407,6 +420,19 @@ export default function AudioLibraryPage({ exposureId = null }: Props) {
                           </div>
                         </td>
                       </tr>
+                      {presetsOpen === item.id && (
+                        <tr className="border-b border-gray-700/60">
+                          <td colSpan={7} className="px-3 pb-3">
+                            <TrackPresets
+                              track={item}
+                              onChange={(presets) =>
+                                setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, presets } : x)))
+                              }
+                            />
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>

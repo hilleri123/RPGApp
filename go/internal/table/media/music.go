@@ -46,21 +46,25 @@ const fillRate = "8"
 // reel is a track being encoded from some place on. Packets are numbered by the shared
 // clock; a looped track just goes on, its numbers do not start over.
 type reel struct {
-	key, path string
-	next      int // number of the packet that comes out next
+	key, path string // path — Audio.Source: файл и кусок в нём
+	next      int    // number of the packet that comes out next
 	packets   chan []byte
 	stop      context.CancelFunc
 }
 
 func load(ctx context.Context, open OpenFunc, state *api.Audio, from int) *reel {
 	ctx, cancel := context.WithCancel(ctx)
-	r := &reel{key: trackKey(state), path: state.Path, next: from, packets: make(chan []byte, ahead), stop: cancel}
+	r := &reel{key: trackKey(state), path: state.Source(), next: from, packets: make(chan []byte, ahead), stop: cancel}
 	go func() {
 		defer cancel()
 		defer close(r.packets)
 		file, err := open(ctx, state.Path)
+		if err == nil && state.Cut() {
+			// Кусок заготовки вырезан в свой файл: так он и по кругу идёт без шва.
+			file, err = cutFile(ctx, file, state.StartSec, state.EndSec)
+		}
 		if err == nil {
-			log.Printf("музыка: %s с %s", state.Path, time.Duration(from)*frame)
+			log.Printf("музыка: %s с %s", state.Source(), time.Duration(from)*frame)
 			spare := min(warmUp, from)
 			err = encode(ctx, file, state.Volume, time.Duration(from-spare)*frame, state.Loop, func(packet []byte) {
 				if spare > 0 {
@@ -136,13 +140,14 @@ func play(ctx context.Context, track sampleWriter, audio *atomic.Pointer[api.Aud
 			pending = ""
 		} else if state.Playing {
 			key := trackKey(state)
-			want := int(heardPosition(state) / frame)
+			// Пакеты считаются от начала того, что играет: файла или куска заготовки.
+			want := int(max(heardPosition(state)-time.Duration(state.StartSec*float64(time.Second)), 0) / frame)
 			if key != pending {
 				pending = key
 				pendingSince = time.Now()
 			}
 			switch {
-			case current == nil || current.path != state.Path || far(current.next, want) && !starting:
+			case current == nil || current.path != state.Source() || far(current.next, want) && !starting:
 				// A new track or a seek: start from here at once.
 				drop(&coming)
 				drop(&current)
@@ -189,7 +194,7 @@ func far(next, want int) bool {
 }
 
 func trackKey(state *api.Audio) string {
-	return state.Path + "|" + formatVolume(state.Volume) + "|" + strconv.FormatBool(state.Loop)
+	return state.Source() + "|" + formatVolume(state.Volume) + "|" + strconv.FormatBool(state.Loop)
 }
 
 // encode turns a track into Opus from the given place on and hands over packets as they come.

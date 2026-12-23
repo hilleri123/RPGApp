@@ -64,9 +64,9 @@ export function SessionFeedsTabs({
             <TabsTrigger value="audio" className="flex items-center gap-1.5 text-xs">
               <Music2 className="w-3.5 h-3.5" />
               Аудио
-              {audio_queue.filter((e: any) => !e.played).length > 0 && (
+              {audio_queue.length > 0 && (
                 <span className="ml-1 text-[10px] bg-indigo-600 rounded-full px-1 py-0 leading-none">
-                  {audio_queue.filter((e: any) => !e.played).length}
+                  {audio_queue.length}
                 </span>
               )}
             </TabsTrigger>

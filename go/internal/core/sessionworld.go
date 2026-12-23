@@ -703,8 +703,11 @@ func (w *liveWorld) wanted(master bool, user uuid.UUID, chars map[uuid.UUID]bool
 			add("action", uidOf(a["id"]))
 		}
 	}
-	for _, id := range w.ids["log"] {
-		out[objKey{"log", id}] = true
+	for _, body := range w.logs {
+		// Что играло, видит мастер: игроку название трека бывает скрыто.
+		if id := uidOf(body["id"]); id != nil && body["log_type"] != "audio" {
+			out[objKey{"log", *id}] = true
+		}
 	}
 	return out
 }

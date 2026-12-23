@@ -788,6 +788,8 @@ export interface AudioCommandEnqueueTrack extends MasterSessionActionBase {
   msg_type: 'audio_command_enqueue_track';
   audio_track_id: string;
   play?: boolean;
+  /** Заготовка трека: играет её кусок. */
+  preset_id?: string | null;
 }
 
 export interface PresentEntity extends MasterSessionActionBase {

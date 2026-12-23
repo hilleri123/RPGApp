@@ -117,7 +117,10 @@ class AudioManager(FactoryManager):
                 fade_in=link.fade_in,
                 fade_out=link.fade_out,
                 added_at=datetime.now(timezone.utc),
-                played=False,
+                preset_id=link.preset_id,
+                preset_name=link.preset_name,
+                start_sec=link.start_sec,
+                end_sec=link.end_sec,
                 reason=reason,
             )
             new_entries.append(entry)
@@ -139,22 +142,22 @@ class AudioManager(FactoryManager):
         queue = list(inner.audio_queue or [])
         p = inner.audio_player  # короткий алиас
 
+        # Музыку ведёт ядро на Go (sessionaudio.go); здесь только запасной путь.
         if command == "play_entry" and entry_id:
-            for e in queue:
-                if e.id == entry_id:
-                    e.played = True
-            p.current_entry_id = entry_id
+            entry = next((e for e in queue if str(e.id) == str(entry_id)), None)
+            if entry is None:
+                return False, []
+            p.current_entry_id = entry.id
             p.playing = True
-            p.position_sec = 0.0
+            p.position_sec = entry.start_sec or 0.0
             p.position_at = datetime.now(timezone.utc)
 
         elif command == "play":
             if not p.current_entry_id:
-                nxt = next((e for e in queue if not e.played), None)
-                if nxt:
-                    nxt.played = True
-                    p.current_entry_id = nxt.id
-                    p.position_sec = 0.0
+                if not queue:
+                    return False, []
+                p.current_entry_id = queue[0].id
+                p.position_sec = queue[0].start_sec or 0.0
             p.playing = True
             p.position_at = datetime.now(timezone.utc)
 
@@ -203,7 +206,6 @@ class AudioManager(FactoryManager):
                 fade_in=2.0,
                 fade_out=2.0,
                 added_at=datetime.now(timezone.utc),
-                played=bool(extra.get("play", True)),
                 reason=scheme.AudioQueueReason(
                     exposure_id=uuid.uuid4(),
                     exposure_name="Библиотека",

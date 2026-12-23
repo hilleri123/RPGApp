@@ -587,30 +587,52 @@ func (s *Server) exposureArchiveLinks(ctx context.Context, q querier, ids []uuid
 		if err != nil {
 			return nil, nil, err
 		}
-		rows, err := q.Query(ctx, `SELECT audio_track_id, volume, loop, fade_in, fade_out, order_num
+		rows, err := q.Query(ctx, `SELECT audio_track_id, volume, loop, fade_in, fade_out, order_num, preset_id
 			FROM scene_exposure_audio WHERE scene_exposure_id = $1 ORDER BY order_num, audio_track_id`, se)
 		if err != nil {
 			return nil, nil, err
 		}
-		audio := []any{}
+		audio := []map[string]any{}
+		var presets []uuid.UUID
 		for rows.Next() {
 			var track uuid.UUID
+			var preset *uuid.UUID
 			var volume, fadeIn, fadeOut float64
 			var loop bool
 			var order int
-			if err := rows.Scan(&track, &volume, &loop, &fadeIn, &fadeOut, &order); err != nil {
+			if err := rows.Scan(&track, &volume, &loop, &fadeIn, &fadeOut, &order, &preset); err != nil {
 				rows.Close()
 				return nil, nil, err
 			}
 			if !containsUUID(tracks, track) {
 				tracks = append(tracks, track)
 			}
-			audio = append(audio, map[string]any{"audio_track_id": track.String(), "volume": volume, "loop": loop,
-				"fade_in": fadeIn, "fade_out": fadeOut, "order_num": order})
+			entry := map[string]any{"audio_track_id": track.String(), "volume": volume, "loop": loop,
+				"fade_in": fadeIn, "fade_out": fadeOut, "order_num": order}
+			if preset != nil {
+				entry["preset_id"] = *preset
+				presets = append(presets, *preset)
+			}
+			audio = append(audio, entry)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, nil, err
+		}
+		// Заготовка едет внутри связи: на другом сервере её находят по имени у трека или заводят.
+		if len(presets) > 0 {
+			by, err := presetsByID(ctx, q, presets)
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, entry := range audio {
+				if id, ok := entry["preset_id"].(uuid.UUID); ok {
+					delete(entry, "preset_id")
+					if p, ok := by[id]; ok {
+						entry["preset"] = p
+					}
+				}
+			}
 		}
 		out = append(out, map[string]any{"scene_exposure_id": se.String(), "npc_ids": npcs, "item_ids": items,
 			"obstacle_ids": obstacles, "template_npcs": tplNPCs, "template_items": tplItems, "audio": audio})
@@ -1708,10 +1730,16 @@ func (im *importer) exposureLinks() error {
 			if v, has := entry["loop"]; has {
 				loop = truthy(v)
 			}
+			var preset *uuid.UUID
+			if id, ok := track.(uuid.UUID); ok {
+				if preset, err = im.importPreset(id, entry["preset"]); err != nil {
+					return err
+				}
+			}
 			if _, err := im.tx.Exec(im.ctx, `INSERT INTO scene_exposure_audio (scene_exposure_id, audio_track_id, volume, loop,
-				fade_in, fade_out, order_num) VALUES ($1, $2, $3, $4, $5, $6, $7)`, se, track,
+				fade_in, fade_out, order_num, preset_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, se, track,
 				numberOr(entry["volume"], 0.5), loop, numberOr(entry["fade_in"], 2.0), numberOr(entry["fade_out"], 2.0),
-				int(numberOr(entry["order_num"], 0))); err != nil {
+				int(numberOr(entry["order_num"], 0)), preset); err != nil {
 				return err
 			}
 			im.created("scene_exposure_audio")

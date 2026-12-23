@@ -9,6 +9,7 @@ import type { IdName } from './SceneExposuresContext';
 import { AudioSearchFilters } from '@/app/components/audio/AudioSearchFilters';
 import { AudioTrackTagBadges } from '@/app/components/audio/AudioTrackTagBadges';
 import { audioTrackSearchText, filterAudioTracks } from '@/app/components/audio/audioTags';
+import { fmtTime } from '@/app/components/audio/cutPlayback';
 
 function linkToIdName(link: ExposureAudioLink): IdName {
   return {
@@ -19,7 +20,7 @@ function linkToIdName(link: ExposureAudioLink): IdName {
 }
 
 export function AudioPickerPanel(props: { audioOptions?: AudioTrack[] | null }) {
-  const { readOnly, selected, addAudio, addAudios, removeAudio } = useSceneExposures();
+  const { readOnly, selected, addAudio, addAudios, removeAudio, patchAudioLink } = useSceneExposures();
   const [query, setQuery] = useState('');
   const [activeTags, setActiveTags] = useState<string[]>([]);
 
@@ -100,6 +101,31 @@ export function AudioPickerPanel(props: { audioOptions?: AudioTrack[] | null }) 
                 ) : null}
               </div>
               <AudioTrackTagBadges tags={tags} />
+              {(() => {
+                const presets = audioById[item.id]?.presets ?? (link?.preset ? [link.preset] : []);
+                if (!presets.length) return null;
+                const current = link?.preset_id ?? '';
+                return (
+                  <select
+                    value={current}
+                    disabled={ro}
+                    onChange={(e) => {
+                      const preset = presets.find((p) => p.id === e.target.value) ?? null;
+                      patchAudioLink(item.id, { preset_id: preset?.id ?? null, preset });
+                    }}
+                    className="mt-1 max-w-full rounded border border-gray-700 bg-gray-900 px-2 py-1 text-xs text-gray-200"
+                    aria-label="Заготовка трека"
+                  >
+                    <option value="">Целиком</option>
+                    {presets.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} · {fmtTime(p.start_sec)}–{p.end_sec != null ? fmtTime(p.end_sec) : 'конец'}
+                        {p.loop ? ' · по кругу' : ''}
+                      </option>
+                    ))}
+                  </select>
+                );
+              })()}
             </div>
             {!ro && (
               <button

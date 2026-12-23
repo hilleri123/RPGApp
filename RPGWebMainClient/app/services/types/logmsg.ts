@@ -48,8 +48,22 @@ export interface LogRoll extends LogMsgBase {
 }
 
 
+/** Что играло: видит только мастер, в ленте не показывается — по ним восстанавливается ход музыки. */
+export interface LogAudio extends LogMsgBase {
+  log_type: 'audio';
+  event: 'play' | 'pause' | 'stop' | 'seek';
+  entry_id: string;
+  audio_track_id?: string | null;
+  track_name: string;
+  preset_id?: string | null;
+  preset_name?: string | null;
+  position_sec: number;
+}
+
+
 export type LogMsg =
  | LogUpdateStat
+ | LogAudio
  | LogMoveItem
  | LogActionText
  | LogRoll

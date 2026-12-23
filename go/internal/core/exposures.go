@@ -67,16 +67,20 @@ type audioTrackOut struct {
 	MimeType    *string    `json:"mime_type"`
 	Tags        []string   `json:"tags"`
 	CreatedBy   *uuid.UUID `json:"created_by"`
+	// Заготовки трека — только в списке и карточке трека, в связях их нет.
+	Presets *[]audioPresetOut `json:"presets,omitempty"`
 }
 
 type audioLinkOut struct {
-	AudioTrackID uuid.UUID     `json:"audio_track_id"`
-	Volume       pyFloat       `json:"volume"`
-	Loop         bool          `json:"loop"`
-	FadeIn       pyFloat       `json:"fade_in"`
-	FadeOut      pyFloat       `json:"fade_out"`
-	OrderNum     int           `json:"order_num"`
-	AudioTrack   audioTrackOut `json:"audio_track"`
+	AudioTrackID uuid.UUID       `json:"audio_track_id"`
+	Volume       pyFloat         `json:"volume"`
+	Loop         bool            `json:"loop"`
+	FadeIn       pyFloat         `json:"fade_in"`
+	FadeOut      pyFloat         `json:"fade_out"`
+	OrderNum     int             `json:"order_num"`
+	PresetID     *uuid.UUID      `json:"preset_id"`
+	Preset       *audioPresetOut `json:"preset"`
+	AudioTrack   audioTrackOut   `json:"audio_track"`
 }
 
 type exposureOut struct {
@@ -311,7 +315,7 @@ func exposureObstacles(ctx context.Context, q querier, ids []uuid.UUID) (map[uui
 
 func exposureAudio(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UUID][]audioLinkOut, error) {
 	rows, err := q.Query(ctx, `SELECT l.scene_exposure_id, l.audio_track_id, l.volume, l.loop, l.fade_in, l.fade_out,
-		l.order_num, t.id, t.name, t.description, t.url, t.duration, t.file_size, t.mime_type, t.tags, t.created_by
+		l.order_num, l.preset_id, t.id, t.name, t.description, t.url, t.duration, t.file_size, t.mime_type, t.tags, t.created_by
 		FROM scene_exposure_audio l JOIN audio_track t ON t.id = l.audio_track_id
 		WHERE l.scene_exposure_id = ANY($1) ORDER BY l.order_num, t.name, t.id`, ids)
 	if err != nil {
@@ -324,14 +328,59 @@ func exposureAudio(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UU
 		var a audioLinkOut
 		var volume, fadeIn, fadeOut float64
 		t := &a.AudioTrack
-		if err := rows.Scan(&e, &a.AudioTrackID, &volume, &a.Loop, &fadeIn, &fadeOut, &a.OrderNum,
+		if err := rows.Scan(&e, &a.AudioTrackID, &volume, &a.Loop, &fadeIn, &fadeOut, &a.OrderNum, &a.PresetID,
 			&t.ID, &t.Name, &t.Description, &t.URL, &t.Duration, &t.FileSize, &t.MimeType, &t.Tags, &t.CreatedBy); err != nil {
 			return nil, err
 		}
 		a.Volume, a.FadeIn, a.FadeOut = pyFloat(volume), pyFloat(fadeIn), pyFloat(fadeOut)
 		out[e] = append(out[e], a)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, linkPresets(ctx, q, out)
+}
+
+// linkPresets дописывает связям их заготовки.
+func linkPresets(ctx context.Context, q querier, links map[uuid.UUID][]audioLinkOut) error {
+	var ids []uuid.UUID
+	for _, list := range links {
+		for _, l := range list {
+			if l.PresetID != nil {
+				ids = append(ids, *l.PresetID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := q.Query(ctx, `SELECT `+presetCols+` FROM audio_preset p WHERE p.id = ANY($1)`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	by := map[uuid.UUID]audioPresetOut{}
+	for rows.Next() {
+		p, err := scanPreset(rows)
+		if err != nil {
+			return err
+		}
+		by[p.ID] = p
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, list := range links {
+		for i := range list {
+			if id := list[i].PresetID; id != nil {
+				if p, ok := by[*id]; ok {
+					list[i].Preset = &p
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // exposurePreviews — сводки заготовок по владельцу, по порядку.
@@ -454,6 +503,7 @@ type audioIn struct {
 	volume, fadeIn, fadeOut float64
 	loop                    bool
 	order                   int
+	preset                  *uuid.UUID
 }
 
 // exposureIn — заготовка из карточки (SceneExposureCreate).
@@ -506,7 +556,7 @@ func readExposures(b *Body) []exposureIn {
 		for _, a := range e.Objects("audio_ids") {
 			a.Required("audio_track_id")
 			in := audioIn{volume: a.Float("volume", 0.5), loop: a.Bool("loop", true), fadeIn: a.Float("fade_in", 2),
-				fadeOut: a.Float("fade_out", 2), order: a.Int("order_num", 0)}
+				fadeOut: a.Float("fade_out", 2), order: a.Int("order_num", 0), preset: a.UUID("preset_id")}
 			if id := a.UUID("audio_track_id"); id != nil {
 				in.track = *id
 			}
@@ -690,9 +740,12 @@ func syncExposures(ctx context.Context, tx pgx.Tx, r *http.Request, scenario uui
 			return err
 		}
 		for _, a := range e.audio {
+			if err := presetOfTrack(ctx, tx, a.preset, a.track); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `INSERT INTO scene_exposure_audio (scene_exposure_id, audio_track_id, volume, loop,
-				fade_in, fade_out, order_num) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-				id, a.track, a.volume, a.loop, a.fadeIn, a.fadeOut, a.order); err != nil {
+				fade_in, fade_out, order_num, preset_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+				id, a.track, a.volume, a.loop, a.fadeIn, a.fadeOut, a.order, a.preset); err != nil {
 				return err
 			}
 		}

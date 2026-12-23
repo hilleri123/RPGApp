@@ -25,7 +25,11 @@ class AudioQueueEntry(BaseModel):
     fade_in: float = 2.0
     fade_out: float = 2.0
     added_at: datetime
-    played: bool = False
+    # Заготовка трека: кусок файла от start_sec до end_sec. Сыгранное пишется в журнал стола.
+    preset_id: Optional[UUID] = None
+    preset_name: Optional[str] = None
+    start_sec: float = 0.0
+    end_sec: Optional[float] = None
     reason: AudioQueueReason
 
 

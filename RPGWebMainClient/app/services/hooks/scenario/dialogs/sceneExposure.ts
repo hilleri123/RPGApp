@@ -44,6 +44,8 @@ export function normalizeAudioLinkFromFull(a: any): ExposureAudioLink {
     fade_in: a?.fade_in ?? 0,
     fade_out: a?.fade_out ?? 0,
     order_num: a?.order_num ?? 0,
+    preset_id: a?.preset_id ?? a?.preset?.id ?? null,
+    preset: a?.preset ?? null,
     audio_track: a?.audio_track ?? null,
   };
 }
@@ -78,6 +80,7 @@ export function buildExposurePayload(se: any): SceneExposure {
       fade_in: a.fade_in,
       fade_out: a.fade_out,
       order_num: a.order_num,
+      preset_id: a.preset_id ?? null,
     })),
 
     obstacles: (se?.obstacles ?? []).map((o: any) => ({
