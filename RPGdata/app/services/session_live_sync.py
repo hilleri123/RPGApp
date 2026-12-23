@@ -159,7 +159,14 @@ async def notify_session_action(session_id: str, fields: list[str]) -> None:
         # Мастер удалил код, а сокет наблюдателя ещё открыт: ему больше нечего показывать.
         if sm._find_observer_by_code(inner, str(code)) is None:
             continue
-        msg = await sm.build_observer_update(str(code), seen)
+        try:
+            msg = await sm.build_observer_update(str(code), seen)
+        except AttributeError:
+            # Код удалили уже после проверки выше, пока собирался пакет: следующее действие Go
+            # успевает раньше, чем Python дочитает это.
+            if sm._find_observer_by_code(await sm.get_inner(), str(code)) is None:
+                continue
+            raise
         await observer_channels.broadcast_json(ChannelKey(code=str(code)), msg.model_dump(mode="json"))
 
 
