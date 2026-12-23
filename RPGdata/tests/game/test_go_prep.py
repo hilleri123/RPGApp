@@ -8854,3 +8854,162 @@ async def test_action_step_socket_answer_like_python(server):
     del roll
     for seat in (py_m, py_a, py_b):
         await seat.close()
+
+
+async def test_action_operations_socket_answer_like_python(server):
+    """Операции правил применяет Go: данные и теги персонажей, НПС, сцен и препятствий, строка летописи;
+    отказы — тем же текстом, что у Python. Предметы, деньги и описанное неверно Go отдаёт Python."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    sides = {"go": (go_t, go_t.m), "py": (py_t, py_m)}
+    for t in (go_t, py_t):
+        t.village = await t.open_scene("Деревня")
+        for hero in ("Бран", "Искра"):
+            await t.m.act("move_character_to_scene", scene_id=t.village, character_id=t.hero(hero))
+        await t.m.act("make_element_public", scene_id=t.village, npc_id=t.npc("Волк"), public=True)
+        await t.m.act("create_obstacle", scene_id=t.village, obstacle={"name": "Ров", "data": {"глубина": 2}, "force": True})
+        await t.settle()
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        for t in (go_t, py_t):
+            await conn.execute("""UPDATE player_character SET data = jsonb_set(jsonb_set(data::jsonb, '{слово}', '"текст"'),
+                '{дробь}', '1.5')::json WHERE id = $1""", uuid.UUID(t.hero("Бран")))
+            body = json.loads(await conn.fetchval(
+                "SELECT body::text FROM session_scene WHERE id = $1 AND session_id = $2", uuid.UUID(t.village),
+                uuid.UUID(t.session_id)))
+            t.ditch = next(o["id"] for side in ("public", "private") for o in (body.get(side) or {}).get("obstacles") or [])
+    finally:
+        await conn.close()
+
+    def ids(t) -> dict:
+        return {"Бран": t.hero("Бран"), "Искра": t.hero("Искра"), "Волк": t.npc("Волк"), "Деревня": t.village,
+                "Ров": t.ditch, "чужой": (py_t if t is go_t else go_t).npc("Волк")}
+
+    def side_of(request) -> str | None:
+        scene = (request.get("scene") or {}).get("id")
+        return "go" if scene == go_t.village else "py" if scene == py_t.village else None
+
+    def masked(t, value):
+        text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        for name, oid in ids(t).items():
+            text = text.replace(oid, name)
+        for old, new in {t.session_id: "сессия", str(t.gm.id): "мастер", t.launched_id: "сценарий"}.items():
+            text = text.replace(old, new)
+        seen: dict[str, str] = {}
+        text = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+                      lambda m: seen.setdefault(m.group(0), f"id{len(seen)}"), text)
+        text = re.sub(r'"(game_time|datetime|scene_time)": "[^"]*"', r'"\1": "время"', text)
+        return json.loads(text)
+
+    async def state(t) -> dict:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            sid = uuid.UUID(t.session_id)
+            actions = [json.loads(r["body"]) for r in await conn.fetch(
+                "SELECT body::text AS body FROM session_action WHERE session_id = $1"
+                " ORDER BY coalesce((body->>'_position')::int, 0)", sid)]
+            scenes = [json.loads(r["body"]) for r in await conn.fetch(
+                "SELECT body::text AS body FROM session_scene WHERE session_id = $1 ORDER BY id", sid)]
+            for sc in scenes:
+                sc.pop("available_actions_by_role", None)
+            rows = {}
+            for name in ("Бран", "Искра"):
+                r = await conn.fetchrow("SELECT data::text, tags::text, version FROM player_character WHERE id = $1",
+                                        uuid.UUID(ids(t)[name]))
+                rows[name] = [json.loads(r["data"]), json.loads(r["tags"] or "null"), r["version"]]
+            r = await conn.fetchrow("SELECT data::text, tags::text, version FROM npc WHERE id = $1", uuid.UUID(t.npc("Волк")))
+            rows["Волк"] = [json.loads(r["data"]), json.loads(r["tags"] or "null"), r["version"]]
+            chronicle = [dict(r) for r in await conn.fetch(
+                "SELECT kind, text, subject_kind, subject_id::text, scene_id::text, location_id::text, game_time::text,"
+                " payload::text, author_user_id::text FROM chronicle_line WHERE scenario_id = $1 ORDER BY real_at",
+                uuid.UUID(t.launched_id))]
+            for c in chronicle:
+                c["payload"] = json.loads(c["payload"])
+        finally:
+            await conn.close()
+        return masked(t, {"actions": actions, "scenes": scenes, "rows": rows, "chronicle": chronicle})
+
+    def ops_for(make):
+        def run(request):
+            if side_of(request) is None:
+                return None
+            t = go_t if side_of(request) == "go" else py_t
+            if request["kind"] == "start":
+                return {"ok": True, "workflow": {"actionKey": request["actionKey"], "stageKey": "s"}, "participantIds": []}
+            return {"ok": True, "workflow": {**request["workflow"], "stageData": {"n": len(asked)}},
+                    "operations": make(ids(t))}
+        return run
+
+    asked: list = []
+    cases = [
+        lambda i: [{"op": "data.set", "kind": "character", "id": i["Бран"], "path": ["hp"], "value": 5},
+                   {"op": "data.set", "kind": "character", "id": i["Бран"], "path": ["state", "новое", "поле"], "value": [1, {"a": 2}]},
+                   {"op": "data.add", "kind": "character", "id": i["Бран"], "path": ["hp"], "by": 2},
+                   {"op": "data.add", "kind": "character", "id": i["Искра"], "path": ["нет", "счёт"], "by": -3},
+                   {"op": "data.unset", "kind": "character", "id": i["Искра"], "path": ["нет"]},
+                   {"op": "data.unset", "kind": "character", "id": i["Искра"], "path": ["пусто", "x"]}],
+        lambda i: [{"op": "tags.add", "kind": "npc", "id": i["Волк"], "tags": ["ранен", "злой", "ранен"]},
+                   {"op": "tags.remove", "kind": "npc", "id": i["Волк"], "tags": ["злой"]},
+                   {"op": "data.set", "kind": "npc", "id": i["Волк"], "path": ["hp_current"], "value": 3},
+                   {"op": "tags.set", "kind": "character", "id": i["Искра"], "tags": ["б", "а", "б"]}],
+        lambda i: [{"op": "data.set", "kind": "scene", "id": i["Деревня"], "path": ["погода"], "value": "дождь"},
+                   {"op": "data.add", "kind": "obstacle", "id": i["Ров"], "path": ["глубина"], "by": 3},
+                   {"op": "tags.add", "kind": "obstacle", "id": i["Ров"], "tags": ["вода"]}],
+        lambda i: [{"op": "chronicle.add", "line": {"kind": "свой", "text": "  Бран нашёл след  ", "subject_kind": "npc",
+                                                    "subject_id": i["Волк"], "payload": {"x": 1}}},
+                   {"op": "chronicle.add", "line": {"kind": "plugin:dw:xp", "payload": {"amount": 2}}}],
+        lambda i: [{"op": "data.set", "kind": "character", "id": i["Бран"], "path": ["hp"], "value": 99},
+                   {"op": "data.add", "kind": "character", "id": i["Бран"], "path": ["слово"], "by": 1}],
+        lambda i: [{"op": "data.set", "kind": "character", "id": i["Бран"], "path": ["глубоко", "b"], "value": 5},
+                   {"op": "data.add", "kind": "character", "id": i["Бран"], "path": ["глубоко", "b", "c"], "by": 1}],
+        lambda i: [{"op": "data.set", "kind": "npc", "id": i["чужой"], "path": ["hp"], "value": 1}],
+        lambda i: [{"op": "data.set", "kind": "npc", "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "нет")), "path": ["hp"], "value": 1}],
+        lambda i: [{"op": "data.set", "kind": "npc", "id": "не-id", "path": ["hp"], "value": 1}],
+        lambda i: [{"op": "data.set", "kind": "location", "id": i["Волк"], "path": ["hp"], "value": 1}],
+        lambda i: [{"op": "data.set", "kind": "npc", "id": i["Волк"], "path": [], "value": 1}],
+        lambda i: [{"op": "tags.add", "kind": "scene", "id": i["Деревня"], "tags": ["x"]}],
+        lambda i: [{"op": "летать", "kind": "npc"}],
+        lambda i: [{"kind": "npc"}],
+        lambda i: [{"op": "data.set", "kind": "obstacle", "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "ров")), "path": ["a"], "value": 1}],
+        lambda i: [{"op": "data.add", "kind": "character", "id": i["Бран"], "path": ["дробь"], "by": 1}],
+        lambda i: [{"op": "data.set", "kind": "character", "id": i["Бран"], "path": ["hp"]}],
+        lambda i: [{"op": "money.add", "id": i["Бран"], "currency": "нет", "amount": 1}],
+        lambda i: [{"op": "data.set", "kind": "character", "id": i["Бран"], "path": ["hp"], "value": 7},
+                   {"op": "item.remove", "id": i["Волк"]}],
+    ]
+    try:
+        for n, make in enumerate(cases):
+            answers = []
+            for side in ("go", "py"):
+                t, seat = sides[side]
+                server.rules.answer = ops_for(make)
+                conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+                try:
+                    known = {r["id"] for r in await conn.fetch(
+                        "SELECT body->>'id' AS id FROM session_action WHERE session_id = $1", uuid.UUID(t.session_id))}
+                    await seat.act("run_scene_action", scene_id=t.village, action_key="свой")
+                    action = next(r["id"] for r in await conn.fetch(
+                        "SELECT body->>'id' AS id FROM session_action WHERE session_id = $1", uuid.UUID(t.session_id))
+                        if r["id"] not in known)
+                finally:
+                    await conn.close()
+                ack = await seat.ack(await seat.send("submit_action_step", action_id=action, input={}))
+                answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+            assert answers[0] == answers[1], f"{n}: Go {answers[0]}, Python {answers[1]}"
+    finally:
+        await server.rules.recover()
+    go, py = await state(go_t), await state(py_t)
+    assert go == py, differ(go, py)
+    errors = [((a.get("lastError") or {}).get("issues") or [{}])[0].get("message") for a in go["actions"]]
+    want = {0: None, 1: None, 2: None, 3: None, 4: "В поле слово не число", 5: "Поле глубоко.b — не объект",
+            6: "Объекта npc чужой нет в этой игре", 8: "Неверный id не-id", 9: "Неизвестный вид объекта location",
+            10: "Не указано поле в data", 11: "У сцен и контейнеров тегов нет", 12: "Неизвестная операция летать",
+            13: "Неизвестная операция None"}
+    assert {i: errors[i] for i in want} == want, errors
+    assert errors[7].startswith("Объекта npc id") and errors[14].startswith("Объекта obstacle id"), errors
+    assert go["rows"]["Бран"][0]["hp"] == 7 and go["rows"]["Волк"][1] == ["ранен"], go["rows"]
+    for seat in (py_m,):
+        await seat.close()

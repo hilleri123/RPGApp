@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -167,8 +168,9 @@ func (s *Server) stepTurn(ctx context.Context, w *liveWorld, user, id uuid.UUID,
 	if !submit {
 		return s.patchTurn(ctx, w, st, record, answer, logs, user, extra)
 	}
-	if len(answer.Operations) > 0 {
-		return false, errHandOff // операции правил пока применяет Python
+	ops, okOps := planOps(answer.Operations)
+	if !okOps {
+		return false, errHandOff // предметы, деньги и то, что Python разобрал бы с исключением
 	}
 	if !answer.OK {
 		record = record.with("issues", answer.Issues).with("lastError", turnError("submit", answer.Issues))
@@ -184,6 +186,10 @@ func (s *Server) stepTurn(ctx context.Context, w *liveWorld, user, id uuid.UUID,
 	canClose, _ := json.Marshal(answer.CanClose)
 	record = record.with("issues", answer.Issues).with("workflow", wf.raw).with("tags", wf.tags).
 		with("status", status).with("can_close", canClose)
+	if len(ops) > 0 {
+		// Ход уже изменил игру: отменить его нельзя.
+		record = record.with("sessionPatch", json.RawMessage(fmt.Sprintf(`{"operations":%d}`, len(ops))))
+	}
 	if wf.status == "completed" && prevStatus != "completed" {
 		lines, ok := workflowLogLines(wf.raw)
 		if !ok {
@@ -194,18 +200,22 @@ func (s *Server) stepTurn(ctx context.Context, w *liveWorld, user, id uuid.UUID,
 				tags: []string{"workflow"}})
 		}
 	}
-	gone, err := s.commitTurn(ctx, w, record)
+	sceneID, _ := record.rowID("scene_id")
+	refused, err := s.commitTurn(ctx, w, user, sceneID, record, ops)
 	if err != nil {
 		return false, err
 	}
-	if gone {
-		// Ход убрали, пока правила думали: «Ход уже убран», ход остаётся прежним.
+	if refused != "" {
+		// Операцию нельзя выполнить или ход убрали, пока правила думали: ход остаётся прежним.
 		issues, _ := json.Marshal([]ordered{{{"path", json.RawMessage(`""`)}, {"level", json.RawMessage(`"error"`)},
-			{"message", json.RawMessage(jsonText("Ход уже убран"))}}})
+			{"message", json.RawMessage(jsonText(refused))}}})
 		before := st.record.with("issues", issues).with("lastError", turnError("submit", issues))
 		return true, s.saveTurns(ctx, w, st, before)
 	}
 	*extra = append(*extra, "scenes")
+	if len(ops) > 0 {
+		*extra = append(*extra, "characters", "npcs", "items")
+	}
 	if len(logs) > 0 {
 		if err := s.writeTurnLogs(ctx, w, user, logs); err != nil {
 			// Ход уже записан: ошибка журнала заставила бы клиента прислать шаг ещё раз.
@@ -214,7 +224,6 @@ func (s *Server) stepTurn(ctx context.Context, w *liveWorld, user, id uuid.UUID,
 			*extra = append(*extra, "logs")
 		}
 	}
-	sceneID, _ := record.rowID("scene_id")
 	_, err = s.runScenes(ctx, w, func(ctx context.Context, sw *sceneWork) (bool, error) {
 		sc := sw.find(sceneID)
 		if sc == nil {
@@ -298,37 +307,65 @@ func (s *Server) saveTurns(ctx context.Context, w *liveWorld, st *turnStep, reco
 	return err
 }
 
-// commitTurn — _commit_turn без операций: рисунки бросков — в жесты, ход — в свою строку.
-// true — строки хода уже нет.
-func (s *Server) commitTurn(ctx context.Context, w *liveWorld, record ordered) (bool, error) {
+// commitTurn — _commit_turn: рисунки бросков — в жесты, операции правил и ход — одной транзакцией.
+// Непустой ответ — текст отказа: операцию нельзя выполнить или строки хода уже нет.
+func (s *Server) commitTurn(ctx context.Context, w *liveWorld, user, scene uuid.UUID, record ordered,
+	ops []turnOp) (string, error) {
 	body, err := json.Marshal(record)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	id, _ := record.rowID("id")
-	return inTx(ctx, s, func(tx pgx.Tx) (bool, error) {
+	stamp, err := s.turnStamp(ctx, w, scene)
+	if err != nil {
+		return "", err
+	}
+	refused := ""
+	_, err = inTx(ctx, s, func(tx pgx.Tx) (string, error) {
 		g := gestureMaker{s: s, tx: tx, ctx: ctx, session: w.session}
 		body, err := g.apply(body)
 		if err != nil {
-			return false, err
+			return "", err
+		}
+		done := &turnOps{s: s, w: w, tx: tx, user: user, stamp: stamp}
+		if err := done.apply(ctx, ops); err != nil {
+			var no opRefusal
+			if errors.As(err, &no) {
+				refused = no.msg
+				return "", errRollback
+			}
+			return "", err
 		}
 		var pos json.RawMessage
 		err = tx.QueryRow(ctx, `SELECT coalesce((body::jsonb)->'_position', '0')::text FROM session_action
 			WHERE id = $1 FOR UPDATE`, id).Scan(&pos)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return true, nil
+			refused = "Ход уже убран"
+			return "", errRollback
 		}
 		if err != nil {
-			return false, err
+			return "", err
 		}
 		text, err := parseOrderedRaw(body).with("_position", pos).MarshalJSON()
 		if err != nil {
-			return false, err
+			return "", err
 		}
 		_, err = tx.Exec(ctx, `UPDATE session_action SET body = $1::text::json WHERE id = $2`, string(text), id)
-		return false, err
+		return "", err
 	})
+	if errors.Is(err, errRollback) {
+		// Python записал жесты своей транзакцией ещё до операций: они остаются и после отказа.
+		_, gerr := inTx(ctx, s, func(tx pgx.Tx) (bool, error) {
+			_, err := gestureMaker{s: s, tx: tx, ctx: ctx, session: w.session}.apply(body)
+			return true, err
+		})
+		return refused, gerr
+	}
+	return "", err
 }
+
+// errRollback — транзакция откатывается, но это не сбой: ответ уже готов.
+var errRollback = errors.New("откат")
 
 // seedKeys — SEED_KEYS: поля с рисунком броска.
 var seedKeys = map[string]bool{"roll_seed": true, "damage_seed": true, "seed": true, "canvas_seed": true, "canvasSeed": true}
