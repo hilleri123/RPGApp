@@ -5779,7 +5779,8 @@ def ids_masked(body: Any) -> Any:
 async def stored_scenes(session_id: str) -> list:
     conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
     try:
-        rows = await conn.fetch("SELECT body::text AS body, version FROM session_scene WHERE session_id = $1",
+        rows = await conn.fetch("SELECT body::text AS body, version FROM session_scene WHERE session_id = $1"
+                " ORDER BY (body->>'_position')::int, id",
                                 uuid.UUID(session_id))
     finally:
         await conn.close()
@@ -5901,7 +5902,8 @@ async def table_state(t) -> dict:
     try:
         sid = uuid.UUID(t.session_id)
         scenes = [[json.loads(r["body"]), r["version"]] for r in await conn.fetch(
-            "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1", sid)]
+            "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1"
+                " ORDER BY (body->>'_position')::int, id", sid)]
         scenes.sort(key=lambda x: x[0].get("_position", 0))
         for body, _ in scenes:
             body.pop("datetime", None)
@@ -6062,7 +6064,8 @@ async def canvas_state(t) -> dict:
     try:
         sid = uuid.UUID(t.session_id)
         scenes = [[json.loads(r["body"]), r["version"]] for r in await conn.fetch(
-            "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1", sid)]
+            "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1"
+                " ORDER BY (body->>'_position')::int, id", sid)]
         scenes.sort(key=lambda x: x[0].get("_position", 0))
         for body, _ in scenes:
             body.pop("datetime", None)
@@ -6214,7 +6217,8 @@ async def map_state(t, names: dict[str, str]) -> dict:
             " FROM map_object_polygon p JOIN location l ON l.id = p.source_location_id WHERE l.scenario_id = $1",
             launched)]
         scenes = [[json_pairs(r["body"]), r["version"]] for r in await conn.fetch(
-            "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1", sid)]
+            "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1"
+                " ORDER BY (body->>'_position')::int, id", sid)]
         overlays = [[json_pairs(r["body"]), r["version"]] for r in await conn.fetch(
             "SELECT body::text AS body, version FROM session_map_overlay WHERE session_id = $1", sid)]
     finally:
@@ -6559,7 +6563,8 @@ async def test_obstacle_actions_socket_answer_like_python(server):
                 "SELECT name, data::text AS data, tags::text AS tags, version FROM obstacle WHERE scenario_id = $1"
                 " ORDER BY name", uuid.UUID(t.launched_id))]
             scenes = [[json_pairs(r["body"]), r["version"]] for r in await conn.fetch(
-                "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1",
+                "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1"
+                " ORDER BY (body->>'_position')::int, id",
                 uuid.UUID(t.session_id))]
         finally:
             await conn.close()
@@ -6717,7 +6722,8 @@ async def test_container_actions_socket_answer_like_python(server):
             items = [list(r) for r in await conn.fetch(
                 "SELECT name, count(*) FROM game_item WHERE scenario_id = $1 GROUP BY name ORDER BY name", launched)]
             scenes = [[json_pairs(r["body"]), r["version"]] for r in await conn.fetch(
-                "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1",
+                "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1"
+                " ORDER BY (body->>'_position')::int, id",
                 uuid.UUID(t.session_id))]
         finally:
             await conn.close()
@@ -6853,7 +6859,8 @@ async def test_item_actions_socket_answer_like_python(server):
             items = [list(r) for r in await conn.fetch(
                 "SELECT name, version FROM game_item WHERE scenario_id = $1 ORDER BY name", launched)]
             scenes = [[json_pairs(r["body"]), r["version"]] for r in await conn.fetch(
-                "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1",
+                "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1"
+                " ORDER BY (body->>'_position')::int, id",
                 uuid.UUID(t.session_id))]
             logs = [json_pairs(r["body"]) for r in await conn.fetch(
                 "SELECT body::text AS body FROM session_log_line WHERE session_id = $1"
@@ -6962,3 +6969,94 @@ async def test_session_time_socket_answers_like_python(server):
     assert go["timeline"]["current_time"] == "2026-05-04T08:30:15Z" and len(go["marks"]) >= 6, go
     await py_m.close()
     await py_a.close()
+
+
+async def test_read_notifications_socket_answers_like_python(server):
+    """Прочитанные уведомления отмечает Go: readed_by в документе стола — как у Python."""
+    import redis.asyncio as aioredis
+
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    py_b = await stand.Seat(py_t.p2, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a, "b": go_t.b}), "py": (py_t, {"m": py_m, "a": py_a, "b": py_b})}
+    stray = str(uuid.uuid4())
+
+    async def doc_notifications(t) -> list:
+        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+        try:
+            return json.loads(await client.execute_command("JSON.GET", f"launched:{t.launched_id}", ".notifications")
+                              or "[]")
+        finally:
+            await client.aclose()
+
+    async def resolve(t, raw: Any) -> Any:
+        if isinstance(raw, dict):
+            return {k: await resolve(t, v) for k, v in raw.items()}
+        if isinstance(raw, list):
+            return [await resolve(t, v) for v in raw]
+        if not isinstance(raw, str) or ":" not in raw:
+            return raw
+        kind, name = raw.split(":", 1)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            if kind == "note":
+                return await conn.fetchval("SELECT id::text FROM note WHERE scenario_id = $1 AND name = $2",
+                                           uuid.UUID(t.launched_id), name) or stray
+            if kind == "hero":
+                return await conn.fetchval("SELECT pc.id::text FROM player_character pc JOIN character_scenario cs"
+                                           " ON cs.character_id = pc.id WHERE cs.scenario_id = $1 AND pc.name = $2",
+                                           uuid.UUID(t.launched_id), name) or stray
+        finally:
+            await conn.close()
+        if kind == "notif":
+            ids = list(dict.fromkeys(n["id"] for n in await doc_notifications(t)))
+            return ids[int(name)] if int(name) < len(ids) else stray
+        return raw
+
+    steps = [
+        ("m", "note_shown", {"note_id": "note:Слух", "characters_ids": ["hero:Бран", "hero:Искра"]}),
+        ("m", "note_shown", {"note_id": "note:Слух", "characters_ids": ["hero:Бран"]}),
+        ("a", "read_notifications", {"notifications_ids": ["notif:0"]}),
+        ("a", "read_notifications", {"notifications_ids": ["notif:0"]}),
+        ("a", "read_notifications", {"notifications_ids": [stray]}),
+        ("m", "read_notifications", {"notifications_ids": ["notif:0"]}),
+        ("a", "read_notifications", {"notifications_ids": []}),
+        ("a", "read_notifications", {"notifications_ids": None}),
+        ("a", "read_notifications", {}),
+        ("a", "read_notifications", {"notifications_ids": "x"}),
+        ("a", "read_notifications", {"notifications_ids": ["x"]}),
+        ("b", "read_notifications", {"notifications_ids": ["notif:1", "notif:0"]}),
+        ("a", "read_notifications", {"notifications_ids": ["notif:1", "notif:0", "notif:1"]}),
+        ("b", "read_notifications", {"notifications_ids": ["notif:1"]}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    async def state(t) -> list:
+        names = await table_names(t)
+        listed = await doc_notifications(t)
+        ids = list(dict.fromkeys(n["id"] for n in listed))
+        names.update({nid: f"notif:{k}" for k, nid in enumerate(ids)})
+        out = []
+        for n in listed:
+            # Порядок ключей — тоже ответ: тело пишут обратно целиком.
+            pairs = [[k, v] for k, v in n.items() if k not in ("dt", "note")]
+            out.append(by_names(pairs, names))
+        return out
+
+    go, py = await state(go_t), await state(py_t)
+    assert go == py, differ(go, py)
+    readers = [v for n in go for k, v in n if k == "readed_by"]
+    assert ["первый"] in readers and ["вторая"] in readers, go
+    for seat in (py_m, py_a, py_b):
+        await seat.close()
