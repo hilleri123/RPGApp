@@ -73,6 +73,7 @@ services:
       MEDIA_ROOT: /app/media
       BASE_URL: http://localhost:6602/api
       RABBIT_URL: ${RABBIT_URL:-amqp://rpg:rpg@rabbitmq:5672/}
+      TABLE_PUBLIC_URL: ${TABLE_PUBLIC_URL:-/table}
       TZ: Europe/Moscow
     # Картинки карточек пишет в тот же том, что app; файлы там принадлежат root.
     user: "0:0"

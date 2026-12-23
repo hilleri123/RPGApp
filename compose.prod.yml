@@ -104,6 +104,7 @@ services:
       MEDIA_ROOT: /app/media
       BASE_URL: ${WEB_CLIENT_URL:-https://testapp-shurik.dev}/api
       RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
+      TABLE_PUBLIC_URL: ${TABLE_PUBLIC_URL:-/table}
       TZ: Europe/Moscow
     # Картинки карточек пишет в тот же том, что app; файлы там принадлежат root.
     user: "0:0"
