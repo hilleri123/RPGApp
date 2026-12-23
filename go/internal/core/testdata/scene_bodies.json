@@ -1,0 +1,491 @@
+[
+ {
+  "raw": {
+   "id": "77777777-7777-4777-8777-777777777777",
+   "name": "Старая",
+   "location_id": "11111111-1111-4111-8111-111111111111",
+   "character_ids": [
+    "33333333-3333-4333-8333-333333333333"
+   ],
+   "public": {
+    "npc_ids": [
+     "55555555-5555-4555-8555-555555555555"
+    ]
+   },
+   "private": {}
+  },
+  "body": {
+   "id": "77777777-7777-4777-8777-777777777777",
+   "name": "Старая",
+   "data": {},
+   "location_id": "11111111-1111-4111-8111-111111111111",
+   "character_ids": [
+    "33333333-3333-4333-8333-333333333333"
+   ],
+   "public": {
+    "npc_ids": [
+     "55555555-5555-4555-8555-555555555555"
+    ],
+    "item_ids": [],
+    "obstacle_ids": [],
+    "obstacles": []
+   },
+   "private": {
+    "npc_ids": [],
+    "item_ids": [],
+    "obstacle_ids": [],
+    "obstacles": []
+   },
+   "containers": [
+    {
+     "location_id": "11111111-1111-4111-8111-111111111111",
+     "character_ids": [
+      "33333333-3333-4333-8333-333333333333"
+     ],
+     "public": {
+      "npc_ids": [
+       "55555555-5555-4555-8555-555555555555"
+      ],
+      "item_ids": [],
+      "obstacle_ids": [],
+      "obstacles": []
+     },
+     "private": {
+      "npc_ids": [],
+      "item_ids": [],
+      "obstacle_ids": [],
+      "obstacles": []
+     }
+    }
+   ],
+   "canvases": [],
+   "shown_canvas_id": null,
+   "player_canvas": {},
+   "parent_scene_id": null,
+   "expanded": false,
+   "in_top_row": true,
+   "show_parent_scene_map": false,
+   "merge_subscenes": false,
+   "sublocation_of_scene_id": null,
+   "datetime": null,
+   "available_actions_by_role": {}
+  }
+ },
+ {
+  "raw": {
+   "id": "77777777-7777-4777-8777-777777777777",
+   "name": "Подсцена",
+   "location_id": "22222222-2222-4222-8222-222222222222",
+   "character_ids": [],
+   "public": {
+    "obstacles": [
+     {
+      "id": "66666666-6666-4666-8666-666666666666",
+      "name": "Стена",
+      "tags": [],
+      "data": {
+       "hp": 3
+      }
+     }
+    ]
+   },
+   "private": {
+    "npc_ids": [],
+    "item_ids": []
+   },
+   "parent_scene_id": "88888888-8888-4888-8888-888888888888",
+   "data": {
+    "b": 1,
+    "a": {
+     "z": 2.5,
+     "y": [
+      1,
+      2
+     ]
+    }
+   }
+  },
+  "body": {
+   "id": "77777777-7777-4777-8777-777777777777",
+   "name": "Подсцена",
+   "data": {
+    "b": 1,
+    "a": {
+     "z": 2.5,
+     "y": [
+      1,
+      2
+     ]
+    }
+   },
+   "location_id": "22222222-2222-4222-8222-222222222222",
+   "character_ids": [],
+   "public": {
+    "npc_ids": [],
+    "item_ids": [],
+    "obstacle_ids": [
+     "66666666-6666-4666-8666-666666666666"
+    ],
+    "obstacles": [
+     {
+      "name": "Стена",
+      "tags": [],
+      "description_for_master": null,
+      "description_for_players": null,
+      "data": {
+       "hp": 3
+      },
+      "id": "66666666-6666-4666-8666-666666666666"
+     }
+    ]
+   },
+   "private": {
+    "npc_ids": [],
+    "item_ids": [],
+    "obstacle_ids": [],
+    "obstacles": []
+   },
+   "containers": [
+    {
+     "location_id": "22222222-2222-4222-8222-222222222222",
+     "character_ids": [],
+     "public": {
+      "npc_ids": [],
+      "item_ids": [],
+      "obstacle_ids": [
+       "66666666-6666-4666-8666-666666666666"
+      ],
+      "obstacles": [
+       {
+        "name": "Стена",
+        "tags": [],
+        "description_for_master": null,
+        "description_for_players": null,
+        "data": {
+         "hp": 3
+        },
+        "id": "66666666-6666-4666-8666-666666666666"
+       }
+      ]
+     },
+     "private": {
+      "npc_ids": [],
+      "item_ids": [],
+      "obstacle_ids": [],
+      "obstacles": []
+     }
+    }
+   ],
+   "canvases": [],
+   "shown_canvas_id": null,
+   "player_canvas": {},
+   "parent_scene_id": "88888888-8888-4888-8888-888888888888",
+   "expanded": false,
+   "in_top_row": false,
+   "show_parent_scene_map": false,
+   "merge_subscenes": false,
+   "sublocation_of_scene_id": null,
+   "datetime": null,
+   "available_actions_by_role": {}
+  }
+ },
+ {
+  "raw": {
+   "id": "77777777-7777-4777-8777-777777777777",
+   "name": "С контейнерами",
+   "location_id": "11111111-1111-4111-8111-111111111111",
+   "character_ids": [
+    "44444444-4444-4444-8444-444444444444"
+   ],
+   "public": {},
+   "private": {},
+   "containers": [
+    {
+     "location_id": "22222222-2222-4222-8222-222222222222",
+     "character_ids": [
+      "33333333-3333-4333-8333-333333333333"
+     ],
+     "public": {
+      "npc_ids": [
+       "55555555-5555-4555-8555-555555555555"
+      ]
+     }
+    },
+    {
+     "location_id": "11111111-1111-4111-8111-111111111111",
+     "character_ids": []
+    }
+   ],
+   "canvases": [
+    {
+     "id": "88888888-8888-4888-8888-888888888888",
+     "location_id": "11111111-1111-4111-8111-111111111111",
+     "tokens": [
+      {
+       "entity_type": "npc",
+       "entity_id": "55555555-5555-4555-8555-555555555555",
+       "x": 1,
+       "y": 2.5,
+       "col": 3.0
+      }
+     ],
+     "mask_ids": [
+      "66666666-6666-4666-8666-666666666666"
+     ]
+    }
+   ],
+   "player_canvas": {
+    "u2": "88888888-8888-4888-8888-888888888888",
+    "u1": "88888888-8888-4888-8888-888888888888"
+   },
+   "shown_canvas_id": "88888888-8888-4888-8888-888888888888",
+   "expanded": true,
+   "in_top_row": false,
+   "merge_subscenes": true,
+   "datetime": "1200-05-01T21:30:00",
+   "available_actions_by_role": {
+    "gm": [
+     {
+      "key": "x"
+     }
+    ],
+    "player": []
+   },
+   "extra": "drop"
+  },
+  "body": {
+   "id": "77777777-7777-4777-8777-777777777777",
+   "name": "С контейнерами",
+   "data": {},
+   "location_id": "11111111-1111-4111-8111-111111111111",
+   "character_ids": [
+    "33333333-3333-4333-8333-333333333333",
+    "44444444-4444-4444-8444-444444444444"
+   ],
+   "public": {
+    "npc_ids": [],
+    "item_ids": [],
+    "obstacle_ids": [],
+    "obstacles": []
+   },
+   "private": {
+    "npc_ids": [],
+    "item_ids": [],
+    "obstacle_ids": [],
+    "obstacles": []
+   },
+   "containers": [
+    {
+     "location_id": "22222222-2222-4222-8222-222222222222",
+     "character_ids": [
+      "33333333-3333-4333-8333-333333333333"
+     ],
+     "public": {
+      "npc_ids": [
+       "55555555-5555-4555-8555-555555555555"
+      ],
+      "item_ids": [],
+      "obstacle_ids": [],
+      "obstacles": []
+     },
+     "private": {
+      "npc_ids": [],
+      "item_ids": [],
+      "obstacle_ids": [],
+      "obstacles": []
+     }
+    },
+    {
+     "location_id": "11111111-1111-4111-8111-111111111111",
+     "character_ids": [
+      "44444444-4444-4444-8444-444444444444"
+     ],
+     "public": {
+      "npc_ids": [],
+      "item_ids": [],
+      "obstacle_ids": [],
+      "obstacles": []
+     },
+     "private": {
+      "npc_ids": [],
+      "item_ids": [],
+      "obstacle_ids": [],
+      "obstacles": []
+     }
+    }
+   ],
+   "canvases": [
+    {
+     "id": "88888888-8888-4888-8888-888888888888",
+     "location_id": "11111111-1111-4111-8111-111111111111",
+     "name": "",
+     "tokens": [
+      {
+       "entity_type": "npc",
+       "entity_id": "55555555-5555-4555-8555-555555555555",
+       "col": 3,
+       "row": 0,
+       "span_w": 1,
+       "span_h": 1,
+       "x": 1.0,
+       "y": 2.5
+      }
+     ],
+     "mask_ids": [
+      "66666666-6666-4666-8666-666666666666"
+     ],
+     "grid_on": false
+    }
+   ],
+   "shown_canvas_id": "88888888-8888-4888-8888-888888888888",
+   "player_canvas": {
+    "u2": "88888888-8888-4888-8888-888888888888",
+    "u1": "88888888-8888-4888-8888-888888888888"
+   },
+   "parent_scene_id": null,
+   "expanded": true,
+   "in_top_row": false,
+   "show_parent_scene_map": false,
+   "merge_subscenes": true,
+   "sublocation_of_scene_id": null,
+   "datetime": "1200-05-01T21:30:00",
+   "available_actions_by_role": {
+    "gm": [
+     {
+      "key": "x"
+     }
+    ],
+    "player": []
+   }
+  }
+ },
+ {
+  "raw": {
+   "id": "77777777-7777-4777-8777-777777777777",
+   "name": "Без корня",
+   "location_id": "11111111-1111-4111-8111-111111111111",
+   "character_ids": [
+    "33333333-3333-4333-8333-333333333333",
+    "44444444-4444-4444-8444-444444444444"
+   ],
+   "public": {
+    "obstacle_ids": [
+     "66666666-6666-4666-8666-666666666666"
+    ],
+    "obstacles": [
+     {
+      "id": "66666666-6666-4666-8666-666666666666",
+      "name": "Стена",
+      "tags": [],
+      "data": {
+       "hp": 3
+      }
+     }
+    ]
+   },
+   "private": {},
+   "containers": [
+    {
+     "location_id": "22222222-2222-4222-8222-222222222222",
+     "character_ids": [
+      "44444444-4444-4444-8444-444444444444"
+     ]
+    }
+   ]
+  },
+  "body": {
+   "id": "77777777-7777-4777-8777-777777777777",
+   "name": "Без корня",
+   "data": {},
+   "location_id": "11111111-1111-4111-8111-111111111111",
+   "character_ids": [
+    "44444444-4444-4444-8444-444444444444"
+   ],
+   "public": {
+    "npc_ids": [],
+    "item_ids": [],
+    "obstacle_ids": [
+     "66666666-6666-4666-8666-666666666666"
+    ],
+    "obstacles": [
+     {
+      "name": "Стена",
+      "tags": [],
+      "description_for_master": null,
+      "description_for_players": null,
+      "data": {
+       "hp": 3
+      },
+      "id": "66666666-6666-4666-8666-666666666666"
+     }
+    ]
+   },
+   "private": {
+    "npc_ids": [],
+    "item_ids": [],
+    "obstacle_ids": [],
+    "obstacles": []
+   },
+   "containers": [
+    {
+     "location_id": "11111111-1111-4111-8111-111111111111",
+     "character_ids": [],
+     "public": {
+      "npc_ids": [],
+      "item_ids": [],
+      "obstacle_ids": [
+       "66666666-6666-4666-8666-666666666666"
+      ],
+      "obstacles": [
+       {
+        "name": "Стена",
+        "tags": [],
+        "description_for_master": null,
+        "description_for_players": null,
+        "data": {
+         "hp": 3
+        },
+        "id": "66666666-6666-4666-8666-666666666666"
+       }
+      ]
+     },
+     "private": {
+      "npc_ids": [],
+      "item_ids": [],
+      "obstacle_ids": [],
+      "obstacles": []
+     }
+    },
+    {
+     "location_id": "22222222-2222-4222-8222-222222222222",
+     "character_ids": [
+      "44444444-4444-4444-8444-444444444444"
+     ],
+     "public": {
+      "npc_ids": [],
+      "item_ids": [],
+      "obstacle_ids": [],
+      "obstacles": []
+     },
+     "private": {
+      "npc_ids": [],
+      "item_ids": [],
+      "obstacle_ids": [],
+      "obstacles": []
+     }
+    }
+   ],
+   "canvases": [],
+   "shown_canvas_id": null,
+   "player_canvas": {},
+   "parent_scene_id": null,
+   "expanded": false,
+   "in_top_row": true,
+   "show_parent_scene_map": false,
+   "merge_subscenes": false,
+   "sublocation_of_scene_id": null,
+   "datetime": null,
+   "available_actions_by_role": {}
+  }
+ }
+]

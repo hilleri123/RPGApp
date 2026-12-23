@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -38,6 +39,7 @@ type sessionPipe struct {
 type wsAction struct {
 	role, kind string
 	fields     []string
+	extra      *[]string // поля, которые действие добавило по ходу (рисунки холста)
 	// scenes — действие правит строки session_scene. Мир, у которого сцены ещё в документе
 	// Redis, ведёт Python: при чтении он сам перенесёт их в базу.
 	scenes bool
@@ -45,7 +47,7 @@ type wsAction struct {
 }
 
 // wsParsers — разбор сообщений, которые Go выполняет сам.
-var wsParsers = []func(*Body) (wsAction, bool){parseWallet, parseSceneFlag}
+var wsParsers = []func(*Body) (wsAction, bool){parseWallet, parseSceneAction, parseCanvasAction}
 
 func parseAction(b *Body) (wsAction, bool) {
 	for _, parse := range wsParsers {
@@ -103,7 +105,11 @@ func (s *Server) sessionAction(ctx context.Context, p *sessionPipe, raw []byte) 
 	}
 	if ok {
 		s.ack(p, msgID, false, true, false)
-		s.sessionChanged(ctx, p.session, act.fields)
+		fields := act.fields
+		if act.extra != nil {
+			fields = append(slices.Clone(fields), *act.extra...)
+		}
+		s.sessionChanged(ctx, p.session, fields)
 		return true
 	}
 	if msgID != "" {
