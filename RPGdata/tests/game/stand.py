@@ -425,8 +425,10 @@ class Seat:
     оболочка → GET /visible → object_changes → дочитка тел по id.
     """
 
-    def __init__(self, person: Person, session_id: str, role: str) -> None:
+    def __init__(self, person: Person, session_id: str, role: str, *, python: bool = False) -> None:
+        """python — мимо двери на Go, сразу к Python: так сверочные тесты сравнивают ответы."""
         self.person, self.session_id, self.role = person, session_id, role
+        self.base = f"ws://127.0.0.1:{person.server.python_port}" if python else person.server.ws
         self.init: dict = {}
         self.objects: dict[tuple[str, str], dict] = {}
         self.acks: dict[str, dict] = {}
@@ -439,7 +441,7 @@ class Seat:
 
     async def open(self) -> "Seat":
         self.ws = await websockets.connect(
-            f"{self.person.server.ws}/session/ws/{self.session_id}",
+            f"{self.base}/session/ws/{self.session_id}",
             additional_headers={"Cookie": self.person.cookie()}, max_size=None,
         )
         self.person.sockets.append(self)

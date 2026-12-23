@@ -5658,3 +5658,191 @@ async def test_game_course_answers_like_python(server):
         await go_http.aclose()
         await py_http.aclose()
         await table.close()
+
+
+def purse_of(seat, who: str) -> dict:
+    return next((w["balances"] for w in seat.all("wallet") if w["character_id"] == who), {})
+
+
+async def test_wallet_socket_answers_like_python(server):
+    """Кошелёк за столом считает Go. Те же сообщения столу на Python дают те же ответы и те же деньги."""
+    go_t = await world.Table(server).gather(extras=True)
+    await go_t.start()
+    py_t = await world.Table(server).gather(extras=True)
+    await py_t.start()
+    py_seats = {
+        "m": await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open(),
+        "a": await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open(),
+        "b": await stand.Seat(py_t.p2, py_t.session_id, "player", python=True).open(),
+    }
+    go_seats = {"m": go_t.m, "a": go_t.a, "b": go_t.b}
+    stray = str(uuid.uuid4())
+
+    def body_for(t, raw: dict) -> dict:
+        return {k: (t.hero(v[1:]) if isinstance(v, str) and v.startswith("@") else v) for k, v in raw.items()}
+
+    bran_coin = {"character_id": "@Бран", "currency": "coin"}
+    steps = [
+        ("m", "wallet_adjust", None, {**bran_coin, "amount": 100, "reason": "клад"}),
+        ("m", "wallet_adjust", None, {**bran_coin, "amount": "-30"}),
+        ("m", "wallet_adjust", None, {**bran_coin, "amount": 0}),
+        ("m", "wallet_adjust", None, {**bran_coin, "amount": -1000}),
+        ("m", "wallet_adjust", None, {"character_id": "@Бран", "currency": "silver", "amount": 5}),
+        ("m", "wallet_adjust", None, {"character_id": stray, "currency": "coin", "amount": 5}),
+        ("m", "wallet_adjust", None, {**bran_coin, "amount": 1.5}),
+        ("m", "wallet_adjust", None, {**bran_coin, "amount": 2.0}),
+        ("m", "wallet_adjust", None, {**bran_coin, "amount": True}),
+        ("m", "wallet_adjust", None, {"character_id": None, "currency": "coin", "amount": 1}),
+        ("m", "wallet_adjust", None, {"character_id": "@Бран", "amount": 1}),
+        ("m", "wallet_adjust", None, {**bran_coin, "amount": 1, "reason": None}),
+        ("m", "wallet_adjust", None, {**bran_coin, "amount": 1, "user_id": "x"}),
+        ("m", "wallet_adjust", None, {**bran_coin, "amount": 1, "user_id": str(uuid.uuid4())}),
+        ("m", "wallet_adjust", None, {**bran_coin, "amount": 1, "created_at": "2026-01-01T00:00:00Z"}),
+        ("m", "wallet_adjust", "player", {**bran_coin, "amount": 1}),
+        ("a", "wallet_adjust", "master", {**bran_coin, "amount": 1}),
+        ("m", "wallet_transfer", None, {"from_character_id": "@Бран", "to_character_id": "@Искра",
+                                        "currency": "coin", "amount": 20, "reason": "долг"}),
+        ("m", "wallet_transfer", None, {"from_character_id": "@Бран", "to_character_id": "@Бран",
+                                        "currency": "coin", "amount": 1}),
+        ("m", "wallet_transfer", None, {"to_character_id": "@Искра", "currency": "coin", "amount": 1}),
+        ("m", "wallet_transfer", "player", {"to_character_id": "@Искра", "currency": "coin", "amount": 1}),
+        ("a", "wallet_transfer", None, {"to_character_id": "@Искра", "currency": "coin", "amount": 10}),
+        ("a", "wallet_transfer", None, {"to_character_id": stray, "currency": "coin", "amount": 1}),
+        ("a", "wallet_transfer", "master", {"from_character_id": "@Бран", "to_character_id": "@Искра",
+                                            "currency": "coin", "amount": 1}),
+        ("b", "wallet_transfer", None, {"to_character_id": "@Бран", "currency": "coin", "amount": 1000}),
+        ("b", "wallet_transfer", None, {"to_character_id": "@Бран", "currency": "coin", "amount": -1}),
+        ("m", "wallet_convert", None, {"character_id": "@Бран", "from_currency": "coin", "to_currency": "bar", "amount": 20}),
+        ("m", "wallet_convert", None, {"character_id": "@Бран", "from_currency": "coin", "to_currency": "bar", "amount": 7}),
+        ("m", "wallet_convert", None, {"from_currency": "coin", "to_currency": "bar", "amount": 10}),
+        ("a", "wallet_convert", None, {"from_currency": "bar", "to_currency": "coin", "amount": 1}),
+        ("a", "wallet_convert", None, {"from_currency": "bar", "to_currency": "bar", "amount": 1}),
+        ("b", "wallet_convert", None, {"from_currency": "coin", "to_currency": "bar", "amount": 10}),
+    ]
+    for i, (who, kind, role, raw) in enumerate(steps):
+        answers = []
+        for t, seats in ((go_t, go_seats), (py_t, py_seats)):
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, role=role, **body_for(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    # Повтор: тот же client_msg_id после успеха — дубликат, после отказа — выполняется снова.
+    for t, seats in ((go_t, go_seats), (py_t, py_seats)):
+        m = seats["m"]
+        body = body_for(t, {**bran_coin, "amount": 5})
+        first = await m.ack(await m.send("wallet_adjust", msg_id=f"twice-{t.session_id}", **body))
+        m.acks.clear()
+        again = await m.ack(await m.send("wallet_adjust", msg_id=f"twice-{t.session_id}", **body))
+        assert first["ok"] and again["duplicate"], (first, again)
+        m.acks.clear()
+        no = await m.ack(await m.send("wallet_adjust", msg_id=f"no-{t.session_id}", **{**body, "amount": -10**6}))
+        m.acks.clear()
+        yes = await m.ack(await m.send("wallet_adjust", msg_id=f"no-{t.session_id}", **body))
+        assert not no["ok"] and yes["ok"] and not yes["duplicate"], (no, yes)
+
+    for hero in ("Бран", "Искра"):
+        go = await go_t.gm.get(f"/scenarios/{go_t.launched_id}/characters/{go_t.hero(hero)}/wallet")
+        py = await py_t.gm.get(f"/scenarios/{py_t.launched_id}/characters/{py_t.hero(hero)}/wallet")
+        assert wallet_mask(go) == wallet_mask(py), differ(go, py)
+    # Деньги доходят до сокетов журналом: и новый кошелёк Искры, и чужой Бран — мастеру.
+    for who, hero in (("m", "Бран"), ("m", "Искра"), ("a", "Бран"), ("b", "Искра")):
+        def alike(who: str = who, hero: str = hero) -> bool:
+            want = purse_of(py_seats[who], py_t.hero(hero))
+            return bool(want) and purse_of(go_seats[who], go_t.hero(hero)) == want
+
+        await stand.eventually(alike, what=f"кошелёк {hero} у {who}")
+    assert not purse_of(go_t.a, go_t.hero("Искра")), "чужой кошелёк игроку не виден"
+    for seat in py_seats.values():
+        await seat.close()
+
+
+UUID_TEXT = __import__("re").compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def ids_masked(body: Any) -> Any:
+    if isinstance(body, dict):
+        return {k: ids_masked(v) for k, v in body.items()}
+    if isinstance(body, list):
+        return [ids_masked(v) for v in body]
+    if isinstance(body, str) and UUID_TEXT.match(body):
+        return "<id>"
+    return body
+
+
+async def stored_scenes(session_id: str) -> list:
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        rows = await conn.fetch("SELECT body::text AS body, version FROM session_scene WHERE session_id = $1",
+                                uuid.UUID(session_id))
+    finally:
+        await conn.close()
+    out = [(json.loads(r["body"]), r["version"]) for r in rows]
+    out.sort(key=lambda x: x[0].get("_position", 0))
+    for body, _ in out:
+        body.pop("datetime", None)  # время открытия сцены: столы открыты не в одну секунду
+    return [(ids_masked(body), version) for body, version in out]
+
+
+async def test_scene_flags_socket_answer_like_python(server):
+    """Флаги сцены ставит Go. Те же сообщения столу на Python дают те же ответы и те же сцены."""
+    tables = []
+    for _ in range(2):
+        t = await world.Table(server).gather()
+        await t.start()
+        forest = await t.open_scene("Лес")
+        await t.m.act("scene_expand", scene_id=forest)
+        cave = await stand.eventually(lambda t=t, forest=forest: next(
+            (s["id"] for s in t.m.all("scene") if s["parent_scene_id"] == forest), None), what="подсцена")
+        tables.append((t, forest, cave))
+    (go_t, go_forest, go_cave), (py_t, py_forest, py_cave) = tables
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    seats = {"go": {"m": go_t.m, "a": go_t.a}, "py": {"m": py_m, "a": py_a}}
+    places = {"go": {"forest": go_forest, "cave": go_cave}, "py": {"forest": py_forest, "cave": py_cave}}
+    stray = str(uuid.uuid4())
+    merge, parent_map = "set_merge_subscenes", "set_show_parent_scene_map"
+    steps = [
+        ("m", merge, None, {"scene_id": "forest", "value": True}),
+        ("m", merge, None, {"scene_id": "forest", "value": True}),
+        ("m", merge, None, {"scene_id": "forest", "value": "yes"}),
+        ("m", merge, None, {"scene_id": "forest", "value": "maybe"}),
+        ("m", merge, None, {"scene_id": "forest", "value": None}),
+        ("m", merge, None, {"scene_id": "forest", "value": 2}),
+        ("m", merge, None, {"scene_id": "forest"}),
+        ("m", merge, None, {"scene_id": "forest", "value": 0}),
+        ("m", merge, None, {"scene_id": "forest", "value": 1.0}),
+        ("m", merge, None, {"scene_id": stray, "value": False}),
+        ("m", merge, None, {"scene_id": "abc", "value": False}),
+        ("m", merge, None, {"scene_id": None, "value": False}),
+        ("m", merge, "player", {"scene_id": "forest", "value": False}),
+        ("a", merge, "master", {"scene_id": "forest", "value": False}),
+        ("a", merge, None, {"scene_id": "forest", "value": False}),
+        ("m", parent_map, None, {"scene_id": "forest", "value": True}),
+        ("m", parent_map, None, {"scene_id": "cave", "value": "on"}),
+        ("m", parent_map, None, {"scene_id": "cave", "value": True}),
+        ("m", parent_map, None, {"scene_id": "cave", "value": "off"}),
+        ("m", parent_map, None, {"scene_id": "cave", "value": "t"}),
+        ("m", merge, None, {"scene_id": "cave", "value": True}),
+    ]
+    for i, (who, kind, role, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            seat = seats[side][who]
+            body = {k: places[side].get(v, v) if isinstance(v, str) else v for k, v in raw.items()}
+            ack = await seat.ack(await seat.send(kind, role=role, **body))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    go, py = await stored_scenes(go_t.session_id), await stored_scenes(py_t.session_id)
+    assert go == py, differ(go, py)
+    for name in ("forest", "cave"):
+        def alike(name: str = name) -> bool:
+            flags = lambda seat, sid: (lambda s: s and (s["merge_subscenes"], s["show_parent_scene_map"]))(  # noqa: E731
+                seat.one("scene", sid))
+            want = flags(py_m, places["py"][name])
+            return bool(want) and flags(go_t.m, places["go"][name]) == want
+
+        await stand.eventually(alike, what=f"флаги сцены {name} у мастера")
+    await py_m.close()
+    await py_a.close()

@@ -32,6 +32,7 @@ type liveWorld struct {
 
 	// Списки рабочего состояния — тела как у SceneInner, ActionRecord и прочих, по порядку.
 	scenes, actions, logs, audio []map[string]any
+	scenesStored                 bool // сцены лежат в session_scene, а не только в документе Redis
 
 	// Объекты сценария по порядку, как их отдаёт selectinload: в порядке строк таблицы.
 	ids       map[string][]uuid.UUID
@@ -180,6 +181,9 @@ func (s *Server) loadLive(ctx context.Context, session uuid.UUID) (*liveWorld, e
 		got, err := s.sessionObjects(ctx, session, l.table, l.position)
 		if err != nil {
 			return nil, err
+		}
+		if got != nil && l.table == "session_scene" {
+			w.scenesStored = true
 		}
 		if got == nil {
 			for _, x := range l.fallback {

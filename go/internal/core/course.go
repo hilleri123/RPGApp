@@ -29,7 +29,7 @@ var coursePalette = []string{"1F5F8B", "8B2F1F", "2F7A3D", "6B3F8B", "8B6A1F", "
 const masterTitle, masterColor = "Мастер", "4A4A4A"
 
 type courseEntry struct {
-	At       pyTime  `json:"at"`
+	At       pyTime   `json:"at"`
 	Kind     string   `json:"kind"`
 	Who      string   `json:"who"`
 	Text     string   `json:"text"`
@@ -53,7 +53,7 @@ type courseVoice struct {
 
 type courseMark struct {
 	At       pyTime `json:"at"`
-	GameTime string  `json:"game_time"`
+	GameTime string `json:"game_time"`
 }
 
 type courseContainer struct {
@@ -73,8 +73,8 @@ type courseCard struct {
 type courseOut struct {
 	Title      string                 `json:"title"`
 	Scenario   string                 `json:"scenario"`
-	StartedAt  *pyTime               `json:"started_at"`
-	FinishedAt *pyTime               `json:"finished_at"`
+	StartedAt  *pyTime                `json:"started_at"`
+	FinishedAt *pyTime                `json:"finished_at"`
 	People     []coursePerson         `json:"people"`
 	Voices     map[string]courseVoice `json:"voices"`
 	Marks      []courseMark           `json:"marks"`
