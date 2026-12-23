@@ -63,6 +63,20 @@ func (rl *Rules) Ask(ctx context.Context, path string, body any, out any) error 
 	return decodeNumbers(raw, out)
 }
 
+// Glance — вопрос, без ответа на который стол обойдётся: недавно молчавшие правила не ждём.
+func (rl *Rules) Glance(ctx context.Context, path string, body any, out any) error {
+	if rl == nil {
+		return rulesDown
+	}
+	rl.mu.Lock()
+	resting := time.Now().Before(rl.restUntil)
+	rl.mu.Unlock()
+	if resting {
+		return rulesDown
+	}
+	return rl.Ask(ctx, path, body, out)
+}
+
 // decodeNumbers — JSON с числами как есть: 1.0 остаётся 1.0, как у Python, и версия карточки сходится.
 func decodeNumbers(raw []byte, out any) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))

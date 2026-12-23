@@ -161,13 +161,19 @@ func (s *Server) location(ctx context.Context, q querier, scenario, id uuid.UUID
 }
 
 func mapObjects(ctx context.Context, q querier, location uuid.UUID) ([]mapObjectOut, error) {
+	found, err := mapObjectsOf(ctx, q, []uuid.UUID{location})
+	return orEmpty(found[location]), err
+}
+
+// mapObjectsOf — полигоны карт нескольких локаций, по локации.
+func mapObjectsOf(ctx context.Context, q querier, locations []uuid.UUID) (map[uuid.UUID][]mapObjectOut, error) {
 	rows, err := q.Query(ctx, `SELECT id, name, name_is_manual, source_location_id, target_location_id, internal_id,
 		is_shown, is_filled, is_line, alpha, color, polygon_list::text, icon, icon_url
-		FROM map_object_polygon WHERE source_location_id = $1 ORDER BY name, id`, location)
+		FROM map_object_polygon WHERE source_location_id = ANY($1) ORDER BY name, id`, locations)
 	if err != nil {
 		return nil, err
 	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (mapObjectOut, error) {
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (mapObjectOut, error) {
 		var m mapObjectOut
 		var alpha *float64
 		var polygon *string
@@ -188,7 +194,13 @@ func mapObjects(ctx context.Context, q querier, location uuid.UUID) ([]mapObject
 		}
 		return m, err
 	})
-	return orEmpty(out), err
+	out := map[uuid.UUID][]mapObjectOut{}
+	for _, m := range list {
+		if m.SourceLocationID != nil {
+			out[*m.SourceLocationID] = append(out[*m.SourceLocationID], m)
+		}
+	}
+	return out, err
 }
 
 func (s *Server) locationCard(ctx context.Context, q querier, scenario, id uuid.UUID) (locationCard, error) {

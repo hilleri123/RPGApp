@@ -5450,3 +5450,101 @@ async def test_chronicle_and_seeds_answer_like_python(server):
             await t.close()
         await other.close()
         await table.close()
+
+
+def objects_view(done: httpx.Response) -> Any:
+    """Пачка тел: порядок и сами тела."""
+    if done.status_code != 200:
+        return shape(done)
+    body = done.json()
+    return 200, [f"{o['object_type']}:{o['object_id']}" for o in body], {f"{o['object_type']}:{o['object_id']}": o["body"] for o in body}
+
+
+async def live_objects_alike(twins: list[Twin], sid: str, ids: list[str]) -> None:
+    for twin in twins:
+        go, py = await twin.both("GET", f"/session/{sid}/visible")
+        assert go.status_code == 200, go.text
+        assert objects_view(go) == objects_view(py), f"{twin.person.name}: visible\n{differ(objects_view(go), objects_view(py))}"
+        for params in ({"ids": ",".join(ids)}, {"ids": ""}, {}, [("ids", "x"), ("ids", ",".join(ids[:3]))]):
+            go, py = await twin.both("GET", f"/session/{sid}/objects", params=params)
+            assert objects_view(go) == objects_view(py), f"{twin.person.name}: objects {params}\n{differ(objects_view(go), objects_view(py))}"
+
+
+async def test_live_objects_answer_like_python(server):
+    table = await world.Table(server).gather(extras=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    gm, p1, p2, stranger = Twin(table.gm), Twin(table.p1), Twin(table.p2), Twin(other)
+    anonymous = httpx.AsyncClient(base_url=str(table.gm.http.base_url), timeout=30)
+    try:
+        await table.start()
+        sid, m = table.session_id, table.m
+        forest = await table.open_scene("Лес")
+        village = await table.open_scene("Деревня")
+        bran, spark = table.hero("Бран"), table.hero("Искра")
+        goblin = table.npc("Гоблин")
+        await m.act("move_character_to_scene", scene_id=forest, character_id=bran)
+        await m.act("move_character_to_scene", scene_id=village, character_id=spark)
+        ambush = m.one("location", table.place("Лес"))["scene_exposures"][0]["id"]
+        await m.act("apply_exposition", scene_id=forest, from_location_id=table.place("Лес"), exposition_id=ambush)
+        await m.act("make_element_public", scene_id=forest, npc_id=goblin, public=True)
+        await m.act("make_element_public", scene_id=village, npc_id=table.npc("Волк"), public=True)
+        await m.act("create_obstacle", scene_id=forest, obstacle={"name": "Ров", "data": {}, "force": True})
+        await m.act("grant_entity_data_access", scene_id=forest, entity_type="npc", entity_id=goblin)
+        await m.act("create_scene_canvases", scene_id=village, location_id=table.place("Деревня"))
+        canvas = (await stand.eventually(lambda: m.scene(village)["canvases"], what="холст"))[0]["id"]
+        await m.act("update_scene_canvas", scene_id=village, canvas_id=canvas, name="Бой", grid_on=True, tokens=[
+            {"entity_type": "character", "entity_id": spark, "col": 3, "row": 4},
+            {"entity_type": "npc", "entity_id": table.npc("Волк"), "col": 1, "row": 1, "x": 2},
+            {"entity_type": "npc", "entity_id": table.npc("Староста"), "col": 2, "row": 2},
+        ])
+        await m.act("wallet_adjust", character_id=bran, currency="coin", amount=7, reason="клад")
+        await table.a.act("note_create", note={"name": "Дневник", "text": "день первый", "tags": ["task"]})
+        seat = table.a
+        await seat.act("run_scene_action", scene_id=forest, action_key="common.free_dice_roll")
+        action = (await stand.eventually(lambda: [a for a in seat.all("action") if a["status"] == "active"], what="ход"))[0]["id"]
+        await seat.act("patch_action_step", action_id=action, input={"declaration": "Бран прыгает", "expression": "2d6"})
+        await seat.act("submit_action_step", action_id=action, input={})
+        await seat.act("submit_action_step", action_id=action, input={"roll_seed": "seed-1"})
+        await stand.eventually(lambda: [x for x in m.all("log") if x.get("log_type") == "roll"], what="бросок в журнале")
+        await table.settle()
+
+        ids = [f"{kind}:{oid}" for kind, oid in m.objects]
+        gesture = next((x.get("gesture_id") for x in m.all("log") if x.get("gesture_id")), None)
+        ids += [f"gesture:{gesture or uuid.uuid4()}", f"scene:{uuid.uuid4()}", "мимо", "npc:не-id", f"npc: {goblin}",
+                f"NPC:{goblin}", f"npc:{{{goblin.upper()}}}", f"npc:urn:uuid:{goblin}", f"чужое:{goblin}"]
+        await live_objects_alike([gm, p1, p2], sid, ids)
+
+        for what, client, path in [
+            ("чужой", stranger, f"/session/{sid}/visible"),
+            ("чужой: пачка", stranger, f"/session/{sid}/objects?ids=scene:{forest}"),
+            ("нет игры", gm, f"/session/{uuid.uuid4()}/visible"),
+            ("нет игры: пачка", gm, f"/session/{uuid.uuid4()}/objects"),
+            ("кривой id", gm, "/session/x/objects"),
+        ]:
+            go, py = await client.both("GET", path)
+            same(go, py, what)
+        go = await anonymous.get(f"/session/{sid}/visible")
+        assert go.status_code == 401, go.text
+    finally:
+        await anonymous.aclose()
+        for twin in (gm, p1, p2, stranger):
+            await twin.close()
+        await table.close()
+        await other.close()
+
+
+async def test_live_objects_refresh_scene_moves_like_python(server):
+    """В правилах без «Заявок на изменение» кнопки сцены пересчитываются при каждом чтении."""
+    import test_blades_and_john as blades
+
+    async for table in blades.sit(server, "blades_in_the_dark", blades.SCOUNDREL):
+        twins = [Twin(table.gm), Twin(table.p1)]
+        try:
+            ids = [f"scene:{table.scene_id}"] + [f"player_character:{table.hero(h)}" for h in ("Бран", "Искра")]
+            await live_objects_alike(twins, table.session_id, ids)
+            body = (await twins[0].person.http.get(f"/session/{table.session_id}/objects",
+                                                   params={"ids": f"scene:{table.scene_id}"})).json()
+            assert body[0]["body"]["available_actions_by_role"]["gm"], body
+        finally:
+            for twin in twins:
+                await twin.close()
