@@ -20,15 +20,17 @@ import (
 
 // liveWorld — то, что нужно, чтобы решить, кому что видно. Тела объектов собираются отдельно.
 type liveWorld struct {
-	session   uuid.UUID
-	launched  *uuid.UUID
-	scenario  uuid.UUID // запущенный сценарий: runtime.scenario_id
-	rule      string
-	master    uuid.UUID
-	players   []livePlayer
-	showAll   bool // show_action_to_everyone
-	mergeAll  bool // merge_scenes_for_players
-	audioMode string
+	session  uuid.UUID
+	launched *uuid.UUID
+	scenario uuid.UUID // запущенный сценарий: runtime.scenario_id
+	rule     string
+	master   uuid.UUID
+	players  []livePlayer
+	showAll  bool // show_action_to_everyone
+	mergeAll bool // merge_scenes_for_players
+	// sessionTags — settings.session_tags: теги игры, которые получает новое препятствие.
+	sessionTags []string
+	audioMode   string
 
 	// Списки рабочего состояния — тела как у SceneInner, ActionRecord и прочих, по порядку.
 	scenes, actions, logs, audio []map[string]any
@@ -167,6 +169,11 @@ func (s *Server) loadLive(ctx context.Context, session uuid.UUID) (*liveWorld, e
 	if doc.Settings != nil {
 		w.showAll = truthy(doc.Settings["show_action_to_everyone"])
 		w.mergeAll = truthy(doc.Settings["merge_scenes_for_players"])
+		for _, t := range asList(doc.Settings["session_tags"]) {
+			if tag, ok := t.(string); ok {
+				w.sessionTags = append(w.sessionTags, tag)
+			}
+		}
 		if mode, ok := doc.Settings["audio_mode"].(string); ok {
 			w.audioMode = mode
 		}

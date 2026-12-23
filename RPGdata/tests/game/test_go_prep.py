@@ -6468,3 +6468,120 @@ async def test_entity_actions_socket_answer_like_python(server):
         assert await alike(), differ(await views(sides["go"][1][who], go_t), await views(sides["py"][1][who], py_t))
     await py_m.close()
     await py_a.close()
+
+
+async def test_obstacle_actions_socket_answer_like_python(server):
+    """Препятствия из сокета ведёт Go: правила проверяют карточку, препятствие встаёт в сцену и в строки."""
+    async def with_obstacles(t):
+        # Препятствия заготовки: в мире стола их нет, а update_obstacle пишет data и теги строки.
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            for name, data, tags in (("Бурелом", "{}", '["старый"]'), ("Пень", "{}", None), ("Камень", '{"w": 1}', "[]")):
+                await conn.execute("INSERT INTO obstacle (id, scenario_id, name, data, tags) VALUES ($1, $2, $3,"
+                                   " $4::json, $5::json)", uuid.uuid4(), uuid.UUID(t.prep.id), name, data, tags)
+        finally:
+            await conn.close()
+        await t.gm.post(f"/scenarios/{t.prep.id}/tags", {"key": "evening", "label": "Вечер"})
+        return t
+
+    go_t = await with_obstacles(await world.Table(server).gather())
+    await go_t.start(tags=["evening"])
+    py_t = await with_obstacles(await world.Table(server).gather())
+    await py_t.start(tags=["evening"])
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+    stray, fixed = str(uuid.uuid4()), str(uuid.uuid4())
+
+    async def obstacle_row(t, name: str) -> str | None:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            return await conn.fetchval("SELECT id::text FROM obstacle WHERE scenario_id = $1 AND name = $2",
+                                       uuid.UUID(t.launched_id), name)
+        finally:
+            await conn.close()
+
+    async def resolve(t, raw: Any) -> Any:
+        if isinstance(raw, dict):
+            return {k: await resolve(t, v) for k, v in raw.items()}
+        if not isinstance(raw, str) or ":" not in raw:
+            return raw
+        kind, name = raw.split(":", 1)
+        if kind == "place":
+            return t.place(name) or stray
+        if kind == "obst":
+            return await obstacle_row(t, name) or stray
+        if kind == "scene":
+            return next((k for k, v in (await canvas_names(t)).items() if v == raw), None) or stray
+        return raw
+
+    s1 = "scene:Сцена 1"
+    steps = [
+        ("m", "add_scene", {"location_id": "place:Деревня"}),
+        ("m", "create_obstacle", {"scene_id": s1, "obstacle": {
+            "name": "Завал", "description_for_master": "тайна", "data": {"b": 1, "a": [2]}, "tags": ["камни"]}}),
+        ("m", "create_obstacle", {"scene_id": s1, "obstacle": {"id": fixed, "name": "Стена", "tags": None}}),
+        ("m", "update_obstacle", {"scene_id": s1, "obstacle": {"id": fixed, "name": "Стена-2", "tags": ["x", "x"]}}),
+        ("m", "update_obstacle", {"scene_id": s1, "obstacle": {"name": "без id"}}),
+        ("m", "create_obstacle", {"scene_id": stray, "obstacle": {"name": "Нигде"}}),
+        ("m", "create_obstacle", {"scene_id": s1, "obstacle": None}),
+        ("m", "create_obstacle", {"scene_id": s1, "obstacle": "abc"}),
+        ("m", "create_obstacle", {"scene_id": s1, "obstacle": {"name": 5}}),
+        ("m", "create_obstacle", {"scene_id": s1, "obstacle": {"id": "nope", "name": "кривой"}}),
+        ("m", "create_obstacle", {"scene_id": s1}),
+        ("m", "update_obstacle", {"scene_id": s1, "obstacle": {
+            "id": "obst:Бурелом", "name": "Бурелом", "data": {"hp": 3}, "tags": ["лес"], "force": True}}),
+        ("m", "make_element_public", {"scene_id": s1, "obstacle_id": fixed, "public": True}),
+        ("m", "update_obstacle", {"scene_id": s1, "obstacle": {
+            "id": fixed, "name": "Стена-3", "description_for_players": "серая"}}),
+        ("m", "update_obstacle", {"scene_id": stray, "obstacle": {"id": fixed, "name": "Стена-4"}}),
+        ("a", "create_obstacle", {"scene_id": s1, "obstacle": {"name": "игрок"}}),
+    ]
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+
+    async def rows(t) -> dict:
+        names = await table_names(t)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            obstacles = [[r["name"], json_pairs(r["data"]), json_pairs(r["tags"]), r["version"]] for r in await conn.fetch(
+                "SELECT name, data::text AS data, tags::text AS tags, version FROM obstacle WHERE scenario_id = $1"
+                " ORDER BY name", uuid.UUID(t.launched_id))]
+            scenes = [[json_pairs(r["body"]), r["version"]] for r in await conn.fetch(
+                "SELECT body::text AS body, version FROM session_scene WHERE session_id = $1",
+                uuid.UUID(t.session_id))]
+        finally:
+            await conn.close()
+        for body, _ in scenes:
+            for pair in list(body):
+                if pair[0] in ("datetime", "id"):
+                    body.remove(pair)
+        return by_names({"obstacles": obstacles, "scenes": scenes}, names)
+
+    go, py = await rows(go_t), await rows(py_t)
+    assert go == py, differ(go, py)
+    assert "Стена-3" in json.dumps(go, ensure_ascii=False) and "evening" in json.dumps(go, ensure_ascii=False), go
+    assert ["Бурелом", [["hp", 3]], ["лес"]] in [o[:3] for o in go["obstacles"]], go["obstacles"]
+
+    async def views(seat, t) -> list:
+        names = await table_names(t)
+        return sorted(json.dumps(by_names({k: v for k, v in s.items() if k not in ("datetime", "id")}, names),
+                                 sort_keys=True, ensure_ascii=False) for s in seat.all("scene"))
+
+    for who in ("m", "a"):
+        async def alike(who: str = who) -> bool:
+            return await views(sides["go"][1][who], go_t) == await views(sides["py"][1][who], py_t)
+
+        for _ in range(100):
+            if await alike():
+                break
+            await asyncio.sleep(0.1)
+        assert await alike(), differ(await views(sides["go"][1][who], go_t), await views(sides["py"][1][who], py_t))
+    await py_m.close()
+    await py_a.close()
