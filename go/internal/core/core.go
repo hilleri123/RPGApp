@@ -39,6 +39,10 @@ type Server struct {
 	// Media — файлы картинок, общий с Python том /media.
 	Media *Media
 	Log   *slog.Logger
+	// Bot — уведомления бота Telegram через RabbitMQ.
+	Bot *Bot
+
+	lobbies lobbyHub
 
 	own *http.ServeMux
 	// rest — ядро на Python. Переехавшая ручка отдаёт ему то, что пока умеет только оно.
@@ -130,6 +134,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.launchedRoutes(mux)
 	s.containerRoutes(mux)
 	s.walletRoutes(mux)
+	s.lobbyRoutes(mux)
 }
 
 // failure — ответ с ошибкой в том виде, в каком его ждёт клиент: {"detail": "..."}.

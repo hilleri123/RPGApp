@@ -3132,3 +3132,327 @@ async def test_wallets_answer_like_python(server):
             await t.close()
         for p in (gm, other, player):
             await p.close()
+
+
+def lobby_view(state: Any) -> Any:
+    """Лобби для сравнения: у двойников свой id, время и строки игроков, остальное одно."""
+    if not isinstance(state, dict):
+        return state
+    out = {k: v for k, v in state.items() if k not in ("id", "created_at")}
+    out["players"] = [{k: v for k, v in p.items() if k not in ("id", "joined_at")} for p in state.get("players") or []]
+    out["online_user_ids"] = sorted(state.get("online_user_ids") or [])
+    for key in ("characters", "imported_characters"):
+        out[key] = unordered(state.get(key))
+    return out
+
+
+class TwinSeat:
+    """Человек в двух лобби-двойниках: в одном через Go, в другом сразу у Python."""
+
+    def __init__(self, go: stand.LobbySocket, py: stand.LobbySocket) -> None:
+        self.go, self.py = go, py
+
+    async def send(self, msg_type: str, **body: Any) -> None:
+        await self.go.send(msg_type, **body)
+        await self.py.send(msg_type, **body)
+
+    @property
+    def role(self) -> str:
+        return self.go.role
+
+    @role.setter
+    def role(self, value: str) -> None:
+        self.go.role = self.py.role = value
+
+    async def close(self) -> None:
+        await self.go.close()
+        await self.py.close()
+
+
+async def twin_seat(person: stand.Person, lobbies: tuple[str, str], role: str) -> TwinSeat:
+    return TwinSeat(await person.lobby(lobbies[0], role), await person.lobby(lobbies[1], role, python=True))
+
+
+async def agree(seats: list[TwinSeat], what: str, *, timeout: float = 5.0) -> None:
+    """Двойники пришли к одному лобби и к одним ошибкам у каждого."""
+    import asyncio
+    import time
+
+    deadline = time.monotonic() + timeout
+    settled = False
+    while True:
+        bad = [s for s in seats if lobby_view(s.go.state) != lobby_view(s.py.state)
+               or s.go.errors != s.py.errors or len(s.go.closed) != len(s.py.closed)]
+        if not bad:
+            # Рассылка могла ещё не дойти: равенство должно устояться.
+            if settled:
+                return
+            settled = True
+            await asyncio.sleep(0.4)
+            continue
+        settled = False
+        if time.monotonic() > deadline:
+            s = bad[0]
+            a, b = (lobby_view(s.go.state), s.go.errors, s.go.closed), (lobby_view(s.py.state), s.py.errors, s.py.closed)
+            raise AssertionError(f"{what} ({s.go.person.name}):\n{differ(a, b)}")
+        await asyncio.sleep(0.05)
+
+
+async def test_lobby_answers_like_python(server):
+    import asyncio
+
+    table = await world.Table(server).gather()
+    gm, p1, p2 = table.gm, table.p1, table.p2
+    p3 = await stand.Person(server, name("третий")).sign_up()
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    twin, stranger, guest = Twin(gm), Twin(other), Twin(p1)
+    seats: list[TwinSeat] = []
+    try:
+        # Сыгранный подход: у запущенного сценария есть персонажи игроков и их цвета.
+        await table.start(tags=[])
+        await table.finish()
+        launched = table.launched_id
+        party = (await gm.post(f"/launched-scenarios/{launched}/parties", {"name": "Вторая"}))["id"]
+        tag = (await gm.post(f"/scenarios/{table.prep.id}/tags", {"key": "Порт", "label": "Порт"}))["key"]
+        campaign = (await gm.post("/campaigns", {"name": "Сага", "scenarios": [{"scenario_id": table.prep.id}]}))["id"]
+
+        # Создание: обычное, кривые тела, поля, которые разбирает только Python.
+        go, py = await twin.both("POST", "/lobby", json={"name": "Двойник", "max_players": "4"})
+        assert go.status_code == py.status_code == 200, go.text + py.text
+        cut = lambda b: {k: v for k, v in b.items() if k not in ("id", "created_at")}  # noqa: E731
+        assert cut(go.json()) == cut(py.json()), differ(cut(go.json()), cut(py.json()))
+        lobbies = (go.json()["id"], py.json()["id"])
+        for what, body in {"пусто": {}, "кривые": {"name": 5, "max_players": "много"}, "не объект": ["x"],
+                           "null": None}.items():
+            go, py = await twin.both("POST", "/lobby/", json=body)
+            same(go, py, f"создание: {what}")
+        go, py = await twin.both("POST", "/lobby", json={"name": "Открытое", "max_players": 2, "is_open": True})
+        assert go.status_code == py.status_code == 200 and not go.json()["is_open"] and not py.json()["is_open"]
+
+        # Каталог: закрытое лобби видит только мастер.
+        for what, client in {"мастер": twin, "игрок": guest, "чужой": stranger}.items():
+            for path in ("/lobby", "/lobby/"):
+                go, py = await client.both("GET", path)
+                alike(go, py, f"каталог: {what}")
+
+        # Поиск игроков: только мастер, коротко — пусто.
+        for what, (client, lobby, q) in {
+            "имя": (twin, lobbies[0], p1.name[:6]), "с собакой": (twin, lobbies[0], "@" + p3.name[:5]),
+            "коротко": (twin, lobbies[0], " a "), "не мастер": (guest, lobbies[0], "пер"),
+            "нет лобби": (twin, str(uuid.uuid4()), "пер"),
+        }.items():
+            go, py = await client.both("GET", f"/lobby/{lobby}/user_search", params={"q": q})
+            same(go, py, f"поиск: {what}")
+
+        master = await twin_seat(gm, lobbies, "master")
+        seats.append(master)
+        await agree(seats, "мастер вошёл")
+
+        # Закрытое лобби не пускает чужого.
+        knock = await twin_seat(p3, lobbies, "user")
+        await agree([knock], "закрыто")
+        assert knock.go.errors[0]["code"] == "closed"
+        await knock.close()
+
+        steps: list[tuple[str, TwinSeat, str, dict]] = [
+            ("открыть", master, "set_lobby_open", {"is_open": True}),
+            ("пригласить третьего", master, "invite_user", {"invite_user_id": p3.id}),
+            ("пригласить себя", master, "invite_user", {"invite_user_id": gm.id}),
+            ("пригласить никого", master, "invite_user", {"invite_user_id": str(uuid.uuid4())}),
+            ("заготовка", master, "select_scenario", {"scenario_id": table.prep.id}),
+            ("теги", master, "select_tags", {"tags": [tag, "чужой", tag]}),
+            ("чужая заготовка", master, "select_scenario", {"scenario_id": str(uuid.uuid4())}),
+            ("партия без копии", master, "select_party", {"party_id": party}),
+            ("старт без игроков", master, "start_session", {}),
+        ]
+        for what, seat, kind, body in steps:
+            await seat.send(kind, **body)
+            await agree(seats, what)
+
+        a = await twin_seat(p1, lobbies, "user")
+        seats.append(a)
+        await agree(seats, "первый вошёл")
+        b = await twin_seat(p2, lobbies, "user")
+        seats.append(b)
+        await agree(seats, "вторая вошла")
+        for what, seat, kind, body, role in [
+            ("первый стал игроком", a, "user_become_player", {"player": {"name": p1.name}}, "player"),
+            ("вторая стала игроком", b, "user_become_player", {"player": {"name": p2.name}}, "player"),
+        ]:
+            await seat.send(kind, **body)
+            seat.role = role
+            await agree(seats, what)
+        heroes = table.prep.heroes
+        for what, seat, kind, body in [
+            ("первый выбрал", a, "select_character", {"character_id": heroes["Бран"]}),
+            ("вторая взяла занятого", b, "select_character", {"character_id": heroes["Бран"]}),
+            ("вторая выбрала", b, "select_character", {"character_id": heroes["Искра"]}),
+            ("чужой персонаж", b, "select_character", {"character_id": str(uuid.uuid4())}),
+            ("цвет", a, "select_color", {"color": "#ff0000"}),
+            ("готов", a, "player_ready", {"is_ready": "yes"}),
+            ("мастер сбросил", master, "master_deselect_character", {"player_id": str(uuid.uuid4()), "user_id": p1.id}),
+            ("сбросил никого", master, "master_deselect_character", {"player_id": str(uuid.uuid4())}),
+            ("сама сбросила", b, "deselect_character", {}),
+            ("не своё действие", a, "select_scenario", {"user_role": "master", "scenario_id": table.prep.id}),
+            ("копия", master, "select_launched_scenario", {"launched_scenario_id": launched}),
+            ("партия", master, "select_party", {"party_id": party}),
+            ("чужая партия", master, "select_party", {"party_id": str(uuid.uuid4())}),
+            ("кампания", master, "select_campaign", {"campaign_id": campaign}),
+            ("копия снова", master, "select_launched_scenario", {"launched_scenario_id": launched}),
+            ("заготовка как копия", master, "select_launched_scenario", {"launched_scenario_id": table.prep.id}),
+            ("старт не готовых", master, "start_session", {}),
+        ]:
+            await seat.send(kind, **body)
+            await agree(seats, what)
+
+        # Заявка из лобби: игрок себе, мастер игроку, чужой и кривые тела.
+        for what, (client, lobby, body) in {
+            "себе": (guest, 0, {}), "мастер игроку": (twin, 0, {"user_id": p2.id}),
+            "мастер чужому": (twin, 0, {"user_id": other.id}), "за другого": (guest, 0, {"user_id": p2.id}),
+            "не в лобби": (stranger, 0, {}), "кривой id": (guest, 0, {"user_id": "нет"}), "без тела": (guest, 0, None),
+        }.items():
+            go = await client.person.http.post(f"/lobby/{lobbies[0]}/character_application", json=body)
+            py = await client.py.post(f"/lobby/{lobbies[1]}/character_application", json=body)
+            same(go, py, f"заявка: {what}")
+        go = await guest.person.http.post(f"/lobby/{uuid.uuid4()}/character_application", json={})
+        py = await guest.py.post(f"/lobby/{uuid.uuid4()}/character_application", json={})
+        same(go, py, "заявка: нет лобби")
+
+        # Персонаж из одобренной заявки: только своей и той же системы.
+        app = (await p1.http.post(f"/lobby/{lobbies[0]}/character_application", json={})).json()["id"]
+        await gm.post(f"/master/applications/{app}/approve-and-create")
+        for what, seat, kind, body in [
+            ("персонаж из заявки", a, "select_application_character", {"application_id": app}),
+            ("чужая заявка", b, "select_application_character", {"application_id": app}),
+            ("нет заявки", b, "select_application_character", {"application_id": str(uuid.uuid4())}),
+        ]:
+            await seat.send(kind, **body)
+            await agree(seats, what)
+        assert any(c["application_id"] == app for c in master.go.state["imported_characters"])
+
+        # Кик держится: выгнанный не возвращается. Снятое приглашение выгоняет и игрока.
+        players = {p["user"]["id"]: p["id"] for p in master.go.state["players"]}
+        py_players = {p["user"]["id"]: p["id"] for p in master.py.state["players"]}
+        await master.go.send("kick_player", player_id=players[p2.id])
+        await master.py.send("kick_player", player_id=py_players[p2.id])
+        await agree(seats, "кик")
+        await b.close()
+        seats.remove(b)
+        back = await twin_seat(p2, lobbies, "user")
+        await agree([back], "выгнанная стучится")
+        assert back.go.errors[0]["code"] == "kicked"
+        await back.close()
+        for what, seat, kind, body in [
+            ("снять приглашение игрока", master, "uninvite_user", {"invite_user_id": p1.id}),
+            ("снять приглашение третьего", master, "uninvite_user", {"invite_user_id": p3.id}),
+            ("вернуть вторую", master, "invite_user", {"invite_user_id": p2.id}),
+        ]:
+            await seat.send(kind, **body)
+            await agree(seats, what)
+        # Вернувшаяся садится игроком: копия сама подставляет её персонажа и цвет.
+        b = await twin_seat(p2, lobbies, "user")
+        seats.append(b)
+        await agree(seats, "вторая вернулась")
+        await b.send("user_become_player", player={"name": p2.name})
+        b.role = "player"
+        await agree(seats, "вторая снова игрок")
+        mine = next(p for p in master.go.state["players"] if p["user"]["id"] == p2.id)
+        assert mine["character_id"], mine
+
+        # Кривое действие роняет сокет одинаково.
+        for raw in ({"user_role": "master", "msg_type": "нет такого"},
+                    {"user_role": "master", "msg_type": "set_lobby_open", "is_open": None}):
+            crash = await twin_seat(gm, lobbies, "master")
+            await crash.go.ws.send(json.dumps(raw))
+            await crash.py.ws.send(json.dumps(raw))
+            await asyncio.wait_for(asyncio.gather(crash.go.ws.wait_closed(), crash.py.ws.wait_closed()), 5)
+            assert crash.go.ws.close_code == crash.py.ws.close_code == 1011, (crash.go.ws.close_code, crash.py.ws.close_code)
+            await crash.close()
+        await agree(seats, "после падения")
+
+        # Закрытие: чужой не может, мастер — всем «лобби закрыто», второй раз — нет лобби.
+        go, py = await stranger.both("DELETE", f"/lobby/{lobbies[0]}")
+        assert (go.status_code, go.json()) == (py.status_code, py.json()) == (403, {"detail": "only lobby master can close lobby"})
+        go = await twin.person.http.delete(f"/lobby/{lobbies[0]}")
+        py = await twin.py.delete(f"/lobby/{lobbies[1]}")
+        same(go, py, "закрытие")
+        await agree(seats, "лобби закрыто")
+        # Первого уже выгнали снятым приглашением: ему не пишут.
+        assert len(master.go.closed) == 1 and not a.go.closed
+        go = await twin.person.http.delete(f"/lobby/{lobbies[0]}")
+        py = await twin.py.delete(f"/lobby/{lobbies[1]}")
+        same(go, py, "закрытие ещё раз")
+
+        # Закрытие из сокета.
+        go, py = await twin.both("POST", "/lobby", json={"name": "На минуту", "max_players": 2})
+        short = (go.json()["id"], py.json()["id"])
+        door = await twin_seat(gm, short, "master")
+        await door.send("close_lobby")
+        await asyncio.wait_for(asyncio.gather(door.go.ws.wait_closed(), door.py.ws.wait_closed()), 5)
+        assert door.go.closed and door.py.closed and door.go.ws.close_code == door.py.ws.close_code
+        late = await twin_seat(gm, short, "master")
+        assert late.go.closed and late.py.closed and not late.go.state and not late.py.state
+    finally:
+        for seat in seats:
+            await seat.close()
+        for client in (twin, stranger, guest):
+            await client.close()
+        await p3.close()
+        await other.close()
+        await table.close()
+
+
+async def test_lobby_tells_the_bot(server):
+    """Лобби на Go шлёт боту те же события, что Python: новое лобби, приглашение, заказ заявки."""
+    import asyncio
+
+    import aio_pika
+
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    prep = await world.build_scenario(gm)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    broker = await aio_pika.connect(server.rabbit_url)
+    tg = {gm.id: 700000000 + uuid.uuid4().int % 1000000, player.id: 800000000 + uuid.uuid4().int % 1000000}
+    try:
+        for who, number in tg.items():
+            await conn.execute('UPDATE "user" SET telegram_id = $2 WHERE id = $1', uuid.UUID(who), number)
+        channel = await broker.channel()
+        exchange = await channel.declare_exchange("rpg.events", aio_pika.ExchangeType.DIRECT, durable=True)
+        queue = await channel.declare_queue("bot.notify", durable=True)
+        await queue.bind(exchange, routing_key="bot.notify")
+        await queue.purge()
+
+        async def events(count: int) -> list[dict]:
+            got: list[dict] = []
+            deadline = asyncio.get_running_loop().time() + 10
+            while len(got) < count and asyncio.get_running_loop().time() < deadline:
+                message = await queue.get(no_ack=True, fail=False)
+                if message is None:
+                    await asyncio.sleep(0.1)
+                    continue
+                assert message.delivery_mode == aio_pika.DeliveryMode.PERSISTENT and message.expiration
+                got.append(json.loads(message.body))
+            return got
+
+        lobby = await gm.post("/lobby", {"name": "Для бота", "max_players": 3})
+        assert await events(1) == [{"event": "lobby_created", "lobby_id": lobby["id"], "lobby_name": "Для бота",
+                                    "telegram_id": tg[gm.id]}]
+        seat = await gm.lobby(lobby["id"], "master")
+        await seat.send("invite_user", invite_user_id=player.id)
+        await stand.eventually(lambda: seat.state.get("invited_users"), what="приглашение")
+        assert await events(1) == [{"event": "lobby_invited", "telegram_id": tg[player.id], "lobby_id": lobby["id"],
+                                    "lobby_name": "Для бота", "master_name": gm.name,
+                                    "next_path": f"/lobby/{lobby['id']}"}]
+        await seat.send("select_scenario", scenario_id=prep.id)
+        await stand.eventually(lambda: seat.state.get("scenario"), what="сценарий")
+        app = await gm.post(f"/lobby/{lobby['id']}/character_application", {"user_id": player.id})
+        assert await events(1) == [{"event": "application_requested", "telegram_id": tg[player.id],
+                                    "application_id": app["id"], "lobby_name": "Для бота", "master_name": gm.name,
+                                    "next_path": f"/applications/{app['id']}"}]
+        await seat.close()
+    finally:
+        await broker.close()
+        await conn.close()
+        await gm.close()
+        await player.close()
