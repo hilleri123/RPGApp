@@ -4632,3 +4632,176 @@ async def test_approach_pack_answers_like_python(server):
             await t.close()
         for p in (gm, other):
             await p.close()
+
+
+async def db_rows(conn: asyncpg.Connection) -> dict[str, set[str]]:
+    """Все строки базы стенда как JSON: по разнице видно, что удаление стёрло и что поменяло."""
+    tables = [r["tablename"] for r in await conn.fetch("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")]
+    return {t: {r["row"] for r in await conn.fetch(f'SELECT row_to_json(t)::text AS row FROM "{t}" t')} for t in tables}
+
+
+def removal(before: dict[str, set[str]], after: dict[str, set[str]]) -> dict[str, Any]:
+    """Сколько строк каждой таблицы ушло и какие поля поменялись у оставшихся."""
+    out: dict[str, Any] = {}
+    for table in sorted(before):
+        gone, came = before[table] - after.get(table, set()), after.get(table, set()) - before[table]
+        if not gone and not came:
+            continue
+        old = {json.loads(r).get("id"): json.loads(r) for r in gone}
+        changed = []
+        for row in map(json.loads, came):
+            prev = old.pop(row.get("id"), None)
+            changed.append(sorted(k for k in row if prev is None or row[k] != prev.get(k)))
+        out[table] = {"deleted": len(old), "changed": sorted(map(tuple, changed))}
+    return out
+
+
+async def test_scenario_delete_answers_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    boss = await stand.Person(server, name("админ")).sign_up(master=True)
+    twin, stranger, chief = Twin(gm), Twin(other), Twin(boss)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        await conn.execute('UPDATE "user" SET is_admin = true WHERE id = $1', uuid.UUID(boss.id))
+        prep = await world.build_scenario(gm)
+        await world.add_extras(gm, prep)
+        await enrich_for_clone(conn, prep)
+        outsider = (await gm.post("/scenarios", {"name": "Сосед", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        group = uuid.uuid4()
+        await conn.execute("INSERT INTO master_group (id, name) VALUES ($1, $2)", group, name("группа"))
+
+        async def copy(*, front: bool = False) -> str:
+            sid = (await gm.post("/scenarios/" + prep.id + "/duplicate", {}))["id"]
+            s = uuid.UUID(sid)
+            if not front:
+                # Сценарий с фронтом Python не удаляет: ORM обнуляет front.tag_id, а он NOT NULL.
+                await conn.execute("DELETE FROM front WHERE scenario_id = $1", s)
+            places = [r["id"] for r in await conn.fetch("SELECT id FROM location WHERE scenario_id = $1 ORDER BY name", s)]
+            note = await conn.fetchval("SELECT id FROM note WHERE scenario_id = $1 ORDER BY name LIMIT 1", s)
+            # Чужие строки, которые смотрят в этот сценарий: их ссылки обнуляются, сами они остаются.
+            hero = uuid.uuid4()
+            await conn.execute("INSERT INTO player_character (id, name, location_id) VALUES ($1, 'Гость', $2)", hero, places[0])
+            await conn.execute("INSERT INTO character_scenario (character_id, scenario_id, origin) VALUES ($1, $2, 'native')",
+                               hero, uuid.UUID(outsider))
+            await conn.execute("""INSERT INTO map_object_polygon (id, source_location_id, target_location_id, name, polygon_list)
+                                  VALUES ($1, $2, $3, 'Дверь', '[]'), ($4, NULL, $2, 'Чужая дверь', '[]')""",
+                               uuid.uuid4(), places[0], places[1], uuid.uuid4())
+            await conn.execute("INSERT INTO game_time_event (id, scenario_id, note_id, name) VALUES ($1, $2, $3, 'Рассвет')",
+                               uuid.uuid4(), uuid.UUID(outsider), note)
+            await conn.execute("INSERT INTO master_group_scenario_access (master_group_id, scenario_id, permission) VALUES ($1, $2, 'read')",
+                               group, s)
+            return sid
+
+        a, b = await copy(), await copy()
+        for what, client, path in [("чужой", stranger, a), ("нет сценария", twin, str(uuid.uuid4())), ("не id", twin, "abc")]:
+            go, py = await client.both("DELETE", f"/scenarios/{path}")
+            same(go, py, f"удаление: {what}")
+        busy = await copy()
+        await conn.execute("INSERT INTO game_session (id, name, master_id, scenario_id, is_active, status) VALUES ($1, 'x', $2, $3, true, 'active')",
+                           uuid.uuid4(), uuid.UUID(gm.id), uuid.UUID(busy))
+        go, py = await twin.both("DELETE", f"/scenarios/{busy}")
+        same(go, py, "удаление: есть игры")
+
+        before = await db_rows(conn)
+        go = await gm.http.delete(f"/scenarios/{a}")
+        middle = await db_rows(conn)
+        py = await twin.py.delete(f"/scenarios/{b}")
+        after = await db_rows(conn)
+        assert go.status_code == py.status_code == 204, (go.text, py.text)
+        assert go.content == py.content == b""
+        by_go, by_py = removal(before, middle), removal(middle, after)
+        assert by_go == by_py, differ(by_go, by_py)
+        assert by_go["npc"]["deleted"] == 3 and by_go["player_character"]["changed"] == [("location_id",)], by_go
+        go, py = await chief.both("DELETE", f"/scenarios/{busy}")
+        same(go, py, "удаление: админ, есть игры")
+        fronted = await copy(front=True)
+        assert await conn.fetchval("SELECT count(*) FROM front WHERE scenario_id = $1", uuid.UUID(fronted)) == 1
+        done = await gm.http.delete(f"/scenarios/{fronted}")
+        assert done.status_code == 204, done.text
+        for table in ("front", "scenario_tag", "npc", "location", "scenario"):
+            column = "id" if table == "scenario" else "scenario_id"
+            assert not await conn.fetchval(f"SELECT count(*) FROM {table} WHERE {column} = $1", uuid.UUID(fronted)), table
+    finally:
+        await conn.close()
+        for t in (twin, stranger, chief):
+            await t.close()
+        for p in (gm, other, boss):
+            await p.close()
+
+
+async def test_group_delete_answers_like_python(server):
+    boss = await stand.Person(server, name("админ")).sign_up(master=True)
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    chief, twin = Twin(boss), Twin(gm)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        await conn.execute('UPDATE "user" SET is_admin = true WHERE id = $1', uuid.UUID(boss.id))
+        scenario = (await gm.post("/scenarios", {"name": "С группой", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+
+        async def group(member: bool, access: bool) -> uuid.UUID:
+            gid = uuid.uuid4()
+            await conn.execute("INSERT INTO master_group (id, name) VALUES ($1, $2)", gid, name("группа"))
+            if member:
+                await conn.execute("INSERT INTO user_master_group (user_id, master_group_id, permission) VALUES ($1, $2, 'write')",
+                                   uuid.UUID(gm.id), gid)
+            if access:
+                await conn.execute("INSERT INTO master_group_scenario_access (master_group_id, scenario_id, permission) VALUES ($1, $2, 'read')",
+                                   gid, uuid.UUID(scenario))
+            return gid
+
+        for what, client, path in [("не админ", twin, str(uuid.uuid4())), ("нет группы", chief, str(uuid.uuid4())), ("не id", chief, "abc")]:
+            go, py = await client.both("DELETE", f"/access_groups/{path}")
+            same(go, py, f"группа: {what}")
+        a, b = await group(False, False), await group(False, False)
+        before = await db_rows(conn)
+        go = await boss.http.delete(f"/access_groups/{a}")
+        middle = await db_rows(conn)
+        py = await chief.py.delete(f"/access_groups/{b}")
+        after = await db_rows(conn)
+        same(go, py, "пустая группа")
+        assert removal(before, middle) == removal(middle, after)
+        # С участником или доступом Python падает: ORM обнуляет master_group_id, а он часть ключа или NOT NULL.
+        # Go удаляет группу вместе с участием и доступами.
+        c = await group(True, True)
+        done = await boss.http.delete(f"/access_groups/{c}")
+        assert done.status_code == 200 and done.json() == {"message": "Группа успешно удалена"}, done.text
+        for table in ("user_master_group", "master_group_scenario_access"):
+            assert not await conn.fetchval(f"SELECT count(*) FROM {table} WHERE master_group_id = $1", c), table
+        assert (await gm.get("/users/me"))["id"] == gm.id
+    finally:
+        await conn.close()
+        for t in (chief, twin):
+            await t.close()
+        for p in (boss, gm):
+            await p.close()
+
+
+async def test_scenario_icon_answers_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    twin, stranger = Twin(gm), Twin(other)
+    try:
+        scenario = (await gm.post("/scenarios", {"name": "С иконкой", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        png = ("i.png", b"\x89PNG\r\n\x1a\nicon", "image/png")
+        for what, client, path, kwargs in [
+            ("сырой файл, как шлёт клиент", twin, scenario, {"content": b"\x00\x00\x01\x00", "headers": {"Content-Type": "image/x-icon"}}),
+            ("без файла", twin, scenario, {"files": {"other": png}}),
+            ("не id", twin, "abc", {"files": {"icon": png}}),
+            ("нет сценария", twin, str(uuid.uuid4()), {"files": {"icon": png}}),
+            ("чужой", stranger, scenario, {"files": {"icon": png}}),
+        ]:
+            go, py = await client.both("POST", f"/scenarios/{path}/icon", **kwargs)
+            same(go, py, f"иконка: {what}")
+        # Python адрес иконки теряет (пишет в несуществующее поле модели), Go сохраняет.
+        done = await gm.http.post(f"/scenarios/{scenario}/icon", files={"icon": png})
+        assert done.status_code == 200, done.text
+        icon = done.json()["icon_url"]
+        assert icon and icon == (await gm.get(f"/scenarios/{scenario}"))["icon_url"]
+        stored = server.media / icon.split("/media/", 1)[1]
+        assert stored.read_bytes() == png[1]
+    finally:
+        for t in (twin, stranger):
+            await t.close()
+        for p in (gm, other):
+            await p.close()
