@@ -32,6 +32,8 @@ type Server struct {
 	SecretKey string
 	// CookieSecure — сайт открыт по HTTPS: куки только по нему и для окна Telegram.
 	CookieSecure bool
+	// TablePublicURL — адрес сервиса стола для браузера мастера (TABLE_PUBLIC_URL).
+	TablePublicURL string
 	// Python — адрес ядра на Python: всё, что ещё не переехало.
 	Python *url.URL
 	// Rules — сервис правил: проверка карточек.
@@ -104,6 +106,9 @@ func (s *Server) toPython(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/me", s.me)
+	s.signInRoutes(mux)
+	s.userEditRoutes(mux)
+	s.tableTicketRoutes(mux)
 	s.scenarioRoutes(mux)
 	s.noteRoutes(mux)
 	s.counterRoutes(mux)

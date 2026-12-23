@@ -23,7 +23,7 @@ type gameLobby struct {
 	Master struct {
 		ID uuid.UUID `json:"id"`
 	} `json:"master"`
-	Players []lobbySeat `json:"players"`
+	Players  []lobbySeat `json:"players"`
 	Scenario *struct {
 		ID   *uuid.UUID `json:"id"`
 		Name *string    `json:"name"`

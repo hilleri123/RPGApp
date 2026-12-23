@@ -4213,3 +4213,232 @@ async def test_campaign_carryover_answers_like_python(server):
         await conn.close()
         await twin.close()
         await table.close()
+
+
+def cookie_shape(done: httpx.Response) -> list[tuple[str, frozenset[str]]]:
+    """Куки ответа без значений: имя и признаки (срок, путь, SameSite…), без порядка и регистра."""
+    out = []
+    for header in done.headers.get_list("set-cookie"):
+        first, *attrs = [part.strip() for part in header.split(";")]
+        # Срок стёртой куки Starlette ставит «сейчас», Go — 1970 год: прошлое в обоих случаях.
+        out.append((first.split("=", 1)[0], frozenset(a.lower().split("=")[0] if a.lower().startswith("expires=") else a.lower()
+                                                     for a in attrs if a)))
+    return sorted(out, key=lambda c: (c[0], sorted(c[1])))
+
+
+def same_signed(go: httpx.Response, py: httpx.Response, what: str, *, fresh: bool = False) -> None:
+    same(go, py, what, fresh=fresh)
+    assert cookie_shape(go) == cookie_shape(py), f"{what}: куки {cookie_shape(go)} != {cookie_shape(py)}"
+
+
+async def test_sign_in_answers_like_python(server):
+    mark = uuid.uuid4().hex[:8]
+    go_http = httpx.AsyncClient(base_url=server.http, timeout=30)
+    py_http = httpx.AsyncClient(base_url=f"http://127.0.0.1:{server.python_port}", timeout=30)
+
+    async def both(method: str, path: str, **kwargs: Any) -> tuple[httpx.Response, httpx.Response]:
+        return await go_http.request(method, path, **kwargs), await py_http.request(method, path, **kwargs)
+
+    try:
+        # Регистрация: у каждой стороны своё имя, ответ сравнивается без него.
+        def unnamed(done: httpx.Response) -> Any:
+            body = done.json()
+            return {k: v for k, v in body.items() if k not in ("id", "full_name", "email")} if done.status_code == 200 else body
+        made = []
+        for side, http in (("go", go_http), ("py", py_http)):
+            done = await http.post("/auth/register", json={"full_name": f"Новичок {side} {mark}",
+                                                           "email": f"Pretty <{side}.{mark}@Example.COM>", "password": "пароль"})
+            assert done.status_code == 200, done.text
+            assert done.json()["email"] == f"{side}.{mark}@example.com", done.json()
+            assert not cookie_shape(done)
+            made.append(unnamed(done))
+        assert made[0] == made[1], made
+        for what, body in {"без имени": {"password": "x"}, "пустое имя": {"full_name": "", "password": "x"},
+                           "кривой email": {"full_name": "x", "email": "a@b", "password": "x"},
+                           "служебный домен": {"full_name": "x", "email": "a@b.test", "password": "x"},
+                           "без пароля": {"full_name": "x"}, "имя числом": {"full_name": 5, "password": "x"},
+                           "занято": {"full_name": f"Новичок go {mark}", "password": "x"},
+                           "список": [1], "null": None}.items():
+            go, py = await both("POST", "/auth/register", json=body)
+            same_signed(go, py, f"регистрация: {what}")
+        go, py = await both("POST", "/auth/register", content=b"")
+        same(go, py, "регистрация: пустое тело")
+
+        # Пароль: тот же человек, обе стороны входят по очереди.
+        login = {"username": f"Новичок go {mark}", "password": "пароль"}
+        go, py = await both("POST", "/auth/login", data=login)
+        same_signed(go, py, "вход")
+        for what, form in {"не тот пароль": {**login, "password": "нет"}, "нет человека": {"username": "нет такого", "password": "x"},
+                           "пустые": {"username": "", "password": ""}, "без пароля": {"username": "x"},
+                           "grant_type": {**login, "grant_type": "code"}, "пустой grant_type": {**login, "grant_type": ""}}.items():
+            go, py = await both("POST", "/auth/login", data=form)
+            same_signed(go, py, f"вход: {what}")
+        go, py = await both("POST", "/auth/login", json=login)
+        same_signed(go, py, "вход: JSON вместо формы")
+        go, py = await both("POST", "/auth/login", files={k: (None, v) for k, v in login.items()})
+        same_signed(go, py, "вход: multipart")
+
+        # Продление и выход: у каждой стороны свой вход.
+        go_http.cookies.clear()
+        py_http.cookies.clear()
+        for what, cookies in {"без куки": {}, "чужая кука": {"refresh_token": "made-up"}}.items():
+            go, py = await both("POST", "/auth/refresh/token", cookies=cookies)
+            same_signed(go, py, f"продление: {what}")
+        go_http.cookies.clear()
+        py_http.cookies.clear()
+        for http in (go_http, py_http):
+            assert (await http.post("/auth/login", data=login)).status_code == 200
+        go, py = await both("POST", "/auth/refresh/token")
+        same_signed(go, py, "продление")
+        go, py = await both("GET", "/auth/me")
+        same(go, py, "я после продления")
+        go, py = await both("POST", "/auth/logout")
+        same_signed(go, py, "выход")
+        go_http.cookies.clear()
+        py_http.cookies.clear()
+        go, py = await both("POST", "/auth/refresh/token")
+        same_signed(go, py, "продление после выхода")
+        go, py = await both("POST", "/auth/logout", cookies={"refresh_token": "made-up"})
+        same_signed(go, py, "выход с чужой кукой")
+
+        # Ссылка из бота: у каждой стороны своя, человек один.
+        async with httpx.AsyncClient(base_url=server.http) as http:
+            bot = (await http.post("/auth/token", data={"grant_type": "client_credentials"},
+                                   auth=("telegram-bot", "dev-auth-bot"))).json()["access_token"]
+        tg = uuid.uuid4().int % 10**9
+        tokens = []
+        async with httpx.AsyncClient(base_url=stand.AUTH_URL, headers={"Authorization": f"Bearer {bot}"}) as auth:
+            for _ in range(2):
+                link = await auth.post("/links", json={"id": tg, "first_name": "Тг", "last_name": mark, "username": f"tg{mark}"})
+                tokens.append(link.json()["token"])
+        go, py = await go_http.post("/auth/link", json={"token": tokens[0]}), await py_http.post("/auth/link", json={"token": tokens[1]})
+        same_signed(go, py, "ссылка")
+        for what, body in {"старая": {"token": tokens[0]}, "пустая": {"token": ""}, "нет поля": {}, "число": {"token": 5}}.items():
+            go, py = await both("POST", "/auth/link", json=body)
+            same_signed(go, py, f"ссылка: {what}")
+        for what, body in {"кривая подпись": {"initData": "user=1&hash=00"}, "пустая": {"initData": ""}, "нет поля": {},
+                           "null": None}.items():
+            go, py = await both("POST", "/auth/telegram", json=body)
+            same_signed(go, py, f"Telegram: {what}")
+
+        # Ключи и токены сервисов уходят в auth как есть.
+        go, py = await both("GET", "/auth/keys")
+        same(go, py, "ключи")
+        for what, secret in {"свой": "dev-auth-bot", "чужой": "не тот"}.items():
+            go, py = await both("POST", "/auth/token", data={"grant_type": "client_credentials"}, auth=("telegram-bot", secret))
+            assert go.status_code == py.status_code, what
+            assert go.json().keys() == py.json().keys(), what
+            assert go.headers["cache-control"] == py.headers["cache-control"] == "no-store", what
+    finally:
+        await go_http.aclose()
+        await py_http.aclose()
+
+
+async def test_user_edit_answers_like_python(server):
+    mark = uuid.uuid4().hex[:6]
+    player = await stand.Person(server, name(f"игрок {mark}")).sign_up()
+    boss = await stand.Person(server, name(f"админ {mark}")).sign_up()
+    me, chief = Twin(player), Twin(boss)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        await conn.execute('UPDATE "user" SET is_admin = true WHERE id = $1', uuid.UUID(boss.id))
+        async with httpx.AsyncClient(base_url=server.http) as anon:
+            assert (await anon.put("/users/me", json={})).status_code == 401
+            assert (await anon.patch(f"/users/{player.id}", json={})).status_code == 401
+
+        # Свой профиль: картинки, имя, почта, пароль. Роли и id из тела не берутся.
+        for what, body in {
+            "картинки": {"icon_url": "http://img.example/i.png", "img_url": "https://img.example"},
+            "стереть картинку": {"img_url": None},
+            "роли мимо": {"is_admin": True, "can_be_master": True, "id": str(uuid.uuid4())},
+            "имя": {"full_name": f"{player.name} Новый"},
+            "почта": {"email": f"Me.{mark}@Example.COM"},
+            "стереть почту": {"email": None},
+            "пустое": {},
+            "кривой адрес": {"icon_url": "ftp://x"},
+            "кривая почта": {"email": "нет"},
+            "имя числом": {"full_name": 5},
+            "не тот пароль": {"old_password": "мимо", "new_password": "новый"},
+            "пустой пароль": {"new_password": ""},
+            "список": [],
+        }.items():
+            go, py = await me.both("PUT", "/users/me", json=body)
+            same(go, py, f"я: {what}")
+        go, py = await me.both("PUT", "/users/me", content=b"")
+        same(go, py, "я: пустое тело")
+        done = await player.http.put("/users/me", json={"old_password": stand.PASSWORD, "new_password": "второй"})
+        assert done.status_code == 200, done.text
+        done = await me.py.put("/users/me", json={"old_password": "второй", "new_password": stand.PASSWORD})
+        assert done.status_code == 200, done.text
+        assert (await player.http.get("/users/me")).json()["full_name"] == f"{player.name} Новый"
+
+        # Правка админом.
+        tg = uuid.uuid4().int % 10**9
+        for what, path, body in [
+            ("роли", f"/users/{player.id}", {"can_be_master": "yes", "is_active": 1, "is_admin": False}),
+            ("телеграм и имя", f"/users/{player.id}", {"telegram_id": tg, "full_name": f"{player.name} Админский"}),
+            ("стереть телеграм", f"/users/{player.id}", {"telegram_id": None, "icon_url": "http://a.example"}),
+            ("сброс пароля", f"/users/{player.id}", {"new_password": stand.PASSWORD, "old_password": "что угодно"}),
+            ("себя не разжаловать", f"/users/{boss.id}", {"is_admin": "false"}),
+            ("себя можно оставить", f"/users/{boss.id}", {"is_admin": True}),
+            ("нет человека", f"/users/{uuid.uuid4()}", {"is_active": False}),
+            ("не id", "/users/abc", {"is_admin": None}),
+            ("null в роли", f"/users/{player.id}", {"is_admin": None, "can_be_master": "может быть"}),
+            ("кривые", f"/users/{player.id}", {"telegram_id": "x", "email": "a@b", "id": "x"}),
+            ("пустое", f"/users/{player.id}", {}),
+        ]:
+            go, py = await chief.both("PATCH", path, json=body)
+            same(go, py, f"админ: {what}")
+            go, py = await me.both("PATCH", path, json=body)
+            same(go, py, f"не админ: {what}")
+        go, py = await chief.both("PATCH", "/users/abc", content=b"")
+        same(go, py, "админ: не id и пустое тело")
+        row = await conn.fetchrow('SELECT can_be_master, is_active, telegram_id, icon_url FROM "user" WHERE id = $1',
+                                  uuid.UUID(player.id))
+        assert dict(row) == {"can_be_master": True, "is_active": True, "telegram_id": None, "icon_url": "http://a.example/"}, dict(row)
+    finally:
+        await conn.close()
+        for t in (me, chief):
+            await t.close()
+        for p in (player, boss):
+            await p.close()
+
+
+async def test_table_tickets_answer_like_python(server):
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    boss = await stand.Person(server, name("админ")).sign_up(master=True)
+    twins = {"мастер": Twin(gm), "чужой": Twin(other), "игрок": Twin(player), "админ": Twin(boss)}
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+
+    def ticket(done: httpx.Response) -> tuple[int, Any]:
+        status, body = shape(done)
+        if status == 200:
+            assert body["token"], body
+            body = {**body, "token": "…"}
+        return status, body
+
+    try:
+        await conn.execute('UPDATE "user" SET is_admin = true WHERE id = $1', uuid.UUID(boss.id))
+        live, over = uuid.uuid4(), uuid.uuid4()
+        for sid, active in ((live, True), (over, False)):
+            await conn.execute("""INSERT INTO game_session (id, name, master_id, is_active, status)
+                                  VALUES ($1, 'Стол', $2, $3, 'active')""", sid, uuid.UUID(gm.id), active)
+        lobby = (await gm.post("/lobby", {"name": "Со столом", "max_players": 2}))["id"]
+        paths = {"игра": f"/sessions/{live}/table/ticket", "кончилась": f"/sessions/{over}/table/ticket",
+                 "нет игры": f"/sessions/{uuid.uuid4()}/table/ticket", "не id": "/sessions/abc/table/ticket",
+                 "лобби": f"/lobbies/{lobby}/table/ticket", "нет лобби": f"/lobbies/{uuid.uuid4()}/table/ticket",
+                 "лобби не id": "/lobbies/abc/table/ticket"}
+        for who, twin in twins.items():
+            for what, path in paths.items():
+                go, py = await twin.both("POST", path)
+                assert ticket(go) == ticket(py), f"{who}: {what}: {ticket(go)} != {ticket(py)}"
+        async with httpx.AsyncClient(base_url=server.http) as anon:
+            assert (await anon.post(paths["игра"])).status_code == 401
+    finally:
+        await conn.close()
+        for t in twins.values():
+            await t.close()
+        for p in (gm, other, player, boss):
+            await p.close()
