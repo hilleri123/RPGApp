@@ -47,12 +47,14 @@ type wsAction struct {
 	logs bool
 	// runtime — действие у Python переписывает весь документ (set_runtime) и переносит его списки в базу.
 	runtime bool
-	run     func(ctx context.Context, s *Server, w *liveWorld, u User) (bool, error)
+	// ready — Go берётся за действие, только если мир в нужном виде; иначе его ведёт Python.
+	ready func(ctx context.Context, s *Server, w *liveWorld) bool
+	run   func(ctx context.Context, s *Server, w *liveWorld, u User) (bool, error)
 }
 
 // wsParsers — разбор сообщений, которые Go выполняет сам.
 var wsParsers = []func(*Body) (wsAction, bool){parseWallet, parseSceneAction, parseCanvasAction, parseMapAction,
-	parseEntityAction, parseObstacleAction, parseContainerAction, parseItemAction, parseTimelineAction, parseNotificationAction, parseSettingsAction}
+	parseEntityAction, parseObstacleAction, parseContainerAction, parseItemAction, parseTimelineAction, parseNotificationAction, parseSettingsAction, parsePlayerAction}
 
 func parseAction(b *Body) (wsAction, bool) {
 	for _, parse := range wsParsers {
@@ -83,6 +85,9 @@ func (s *Server) sessionAction(ctx context.Context, p *sessionPipe, raw []byte) 
 	}
 	master := w.master == p.user.ID
 	if !master && !w.isPlayer(p.user.ID) || act.scenes && !w.scenesStored || act.logs && !w.logsStored || act.runtime && w.docLists {
+		return false
+	}
+	if act.ready != nil && !act.ready(ctx, s, w) {
 		return false
 	}
 	msgID := clientMsgID(b.Raw("client_msg_id"))
