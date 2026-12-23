@@ -48,7 +48,7 @@ type wsAction struct {
 
 // wsParsers — разбор сообщений, которые Go выполняет сам.
 var wsParsers = []func(*Body) (wsAction, bool){parseWallet, parseSceneAction, parseCanvasAction, parseMapAction,
-	parseEntityAction}
+	parseEntityAction, parseObstacleAction}
 
 func parseAction(b *Body) (wsAction, bool) {
 	for _, parse := range wsParsers {

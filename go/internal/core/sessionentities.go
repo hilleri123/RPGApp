@@ -157,9 +157,7 @@ func parseNPCDead(m sceneMsg) (wsAction, bool) {
 					return false, err
 				}
 			}
-			// set_field("npcs") переписывает всех НПС дампом NPCOut: data без значения становится {}.
-			_, err = tx.Exec(ctx, `UPDATE npc SET data = '{}'::json WHERE scenario_id = $1
-				AND (data IS NULL OR data::text = 'null')`, w.scenario)
-			return err == nil, err
+			// set_field("npcs") переписывает и остальных НПС, но их data и теги те же, что в базе.
+			return true, nil
 		}), true
 }
