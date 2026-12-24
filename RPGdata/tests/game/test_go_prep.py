@@ -5469,10 +5469,11 @@ def objects_view(done: httpx.Response) -> Any:
     body = done.json()
     order = [f"{o['object_type']}:{o['object_id']}" for o in body]
     # scenario.characters у Python читается связкой без ORDER BY: под нагрузкой Postgres выбирает
-    # другой план и отдаёт персонажей в другом порядке. Их места в списке те же, порядок между ними — нет.
-    heroes = iter(sorted(x for x in order if x.startswith("player_character:")))
-    order = [next(heroes) if x.startswith("player_character:") else x for x in order]
-    return 200, order, {f"{o['object_type']}:{o['object_id']}": o["body"] for o in body}
+    # другой план и отдаёт персонажей в другом порядке. Место в списке сессии у персонажа то же, что
+    # у сцены или локации с тем же номером, а между ними решает id: персонаж двигает и соседей.
+    heroes = sorted(x for x in order if x.startswith("player_character:"))
+    order = [x for x in order if not x.startswith("player_character:")]
+    return 200, order, heroes, {f"{o['object_type']}:{o['object_id']}": o["body"] for o in body}
 
 
 async def live_objects_alike(twins: list[Twin], sid: str, ids: list[str]) -> None:
@@ -9343,6 +9344,10 @@ async def test_session_init_matches_python(server):
         text = server.log_path.read_bytes()[since:].decode(errors="replace")
         return [line for line in text.splitlines() if "session_init:" in line and t.session_id in line]
 
+    def matched(line: str) -> bool:
+        # Go читает стол после Python: совпасть он может и со следующим пакетом Python.
+        return "Go совпал с Python" in line or "совпал со следующим пакетом" in line
+
     def update_verdicts(since: int) -> list[str]:
         text = server.log_path.read_bytes()[since:].decode(errors="replace")
         return [line for line in text.splitlines() if "session_update:" in line and t.session_id in line]
@@ -9358,7 +9363,7 @@ async def test_session_init_matches_python(server):
     mark = server.log_path.stat().st_size
     await t.start()
     got = await wait_verdicts(mark, 3)
-    assert len(got) >= 3 and all("Go совпал с Python" in line for line in got), got
+    assert len(got) >= 3 and all(matched(line) for line in got), got
 
     async def resolve(raw: Any) -> Any:
         if isinstance(raw, dict):
@@ -9467,8 +9472,7 @@ async def test_session_init_matches_python(server):
             if still >= 4:
                 break
     updates = update_verdicts(steps_mark)
-    assert updates and all("Go совпал с Python" in line for line in updates), \
-        [line for line in updates if "Go совпал" not in line]
+    assert updates and all(matched(line) for line in updates), [line for line in updates if not matched(line)]
     for field in ("map_overlays", "dispatches", "message_replies", "presented_entity", "audio_player", "settings",
                   "observers", "timeline", "player_seen", "npcs"):
         assert any(field in line for line in updates), (field, updates)
@@ -9496,7 +9500,7 @@ async def test_session_init_matches_python(server):
     fresh = [await stand.Seat(person, t.session_id, role).open()
              for person, role in ((t.gm, "master"), (t.p1, "player"), (t.p2, "player"))]
     got = await wait_verdicts(mark, 3)
-    assert len(got) >= 3 and all("Go совпал с Python" in line for line in got), got
+    assert len(got) >= 3 and all(matched(line) for line in got), got
     init = next(m for m in fresh[1].messages if m["msg_type"] == "session_init")
     for key in ("presented_entity", "map_overlays", "message_replies", "dispatches", "notifications"):
         assert init[key], (key, refused, init[key])
@@ -9507,6 +9511,10 @@ async def test_session_init_matches_python(server):
     assert master["timeline"]["events"], master["timeline"]
     assert any(d.get("revoked_at") for d in master["dispatches"]), (refused, master["dispatches"])
     assert any(not d["recipient_user_ids"] for d in master["dispatches"]), master["dispatches"]
+    # Расхождение Go пишет, только переждав следующие пакеты Python: смотрим ещё раз в конце.
+    await asyncio.sleep(2)
+    late = [line for line in update_verdicts(steps_mark) + verdicts(steps_mark) if not matched(line)]
+    assert not late, late
     for seat in fresh:
         await seat.close()
     await t.close()

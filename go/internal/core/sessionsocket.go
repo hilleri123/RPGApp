@@ -42,7 +42,7 @@ func (s *Server) sessionSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := context.WithoutCancel(r.Context())
-	pipe := &sessionPipe{session: r.PathValue("session_id"), user: user, client: client}
+	pipe := &sessionPipe{session: r.PathValue("session_id"), user: user, client: client, trail: &shadowTrail{}}
 	// Журнал стола этому сокету шлёт Go, если разобрал стол; иначе — Python, как раньше.
 	watch := s.watchChanges(ctx, pipe)
 	if watch != nil {
@@ -76,9 +76,11 @@ func (s *Server) sessionSocket(w http.ResponseWriter, r *http.Request) {
 			}
 			init := kind == websocket.TextMessage && isSessionInit(raw)
 			if init {
-				go s.shadowSessionInit(ctx, pipe.session, user.ID, slices.Clone(raw))
+				raw := slices.Clone(raw)
+				go s.shadowSessionInit(ctx, pipe, pipe.trail.push(raw), raw)
 			} else if kind == websocket.TextMessage && isSessionUpdate(raw) {
-				go s.shadowSessionUpdate(ctx, pipe.session, user.ID, slices.Clone(raw))
+				raw := slices.Clone(raw)
+				go s.shadowSessionUpdate(ctx, pipe, pipe.trail.push(raw), raw)
 			} else if watch != nil && kind == websocket.TextMessage && isObjectChanges(raw) {
 				// Тот же человек сидит за столом и мимо Go: Python шлёт журнал всем его сокетам.
 				s.Log.Info("Python прислал журнал сокету Go, отброшен", "session", pipe.session, "user", user.ID)

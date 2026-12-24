@@ -32,7 +32,8 @@ type sessionPipe struct {
 	session  string // как в пути: из него ключи client_msg_id у Python
 	user     User
 	client   *lobbyConn
-	upstream *lobbyConn // сокет к Python за этим клиентом
+	upstream *lobbyConn   // сокет к Python за этим клиентом
+	trail    *shadowTrail // последние пакеты Python: по ним сверка отличает гонку от ошибки
 }
 
 // wsAction — разобранное сообщение. run выполняется в очереди стола над свежим миром;
