@@ -378,6 +378,13 @@ type innerCharacter struct {
 
 func innerCharacterOf(c characterOut) innerCharacter {
 	c.CardVersion, c.BoundUserID, c.ApplicationID, c.SourceEntityID, c.CopiedFrom = nil, nil, nil, nil, nil
+	// _convert_character: tags or [], data or {}.
+	if c.Tags == nil {
+		c.Tags = []string{}
+	}
+	if c.Data == nil {
+		c.Data = map[string]any{}
+	}
 	return innerCharacter{characterOut: c}
 }
 
