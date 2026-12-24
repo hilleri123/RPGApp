@@ -87,7 +87,7 @@ func (t *shadowTrail) laterMatch(seq int, ours map[string]any, keys []string) bo
 			if json.Unmarshal(raw, &msg) != nil {
 				continue
 			}
-			if v, ok := msg[k]; ok && firstDiff(want, v, "") == "" {
+			if v, ok := msg[k]; ok && carries(msg, k) && firstDiff(want, v, "") == "" {
 				found = true
 				break
 			}
@@ -95,6 +95,31 @@ func (t *shadowTrail) laterMatch(seq int, ours map[string]any, keys []string) bo
 		if !found {
 			return false
 		}
+	}
+	return true
+}
+
+// carries — пакет Python несёт это поле, а не значение по умолчанию. Пакет наблюдателя пишет все
+// ключи всегда, и пустой там ключ — не прочитанный стол: оболочка не кладёт очередь и плеер, пакет
+// кладёт вид, только если поля его касаются, и показ, только если он в полях.
+func carries(msg map[string]any, key string) bool {
+	switch msg["msg_type"] {
+	case "observer_init":
+		return key != "audio_queue" && key != "audio_player"
+	case "observer_update":
+		fields := map[string]bool{}
+		for _, f := range asList(msg["fields"]) {
+			if name, ok := f.(string); ok {
+				fields[name] = true
+			}
+		}
+		switch key {
+		case "location", "locations", "scenes", "audio_queue":
+			return fields["observers"] || fields["scenes"] || fields["locations"]
+		case "presented_entity":
+			return fields["presented_entity"]
+		}
+		return false
 	}
 	return true
 }

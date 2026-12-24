@@ -42,3 +42,22 @@ func TestShadowTrailTellsRaceFromBug(t *testing.T) {
 		t.Fatal("нет поля у Go")
 	}
 }
+
+func TestShadowTrailObserverDefaultsAreNotReads(t *testing.T) {
+	var tr shadowTrail
+	first := tr.push([]byte(`{"msg_type":"observer_update","fields":["settings","scenes"],"audio_queue":[{"id":"a"}]}`))
+	tr.push([]byte(`{"msg_type":"observer_init","audio_queue":[],"scenes":[2]}`))
+	tr.push([]byte(`{"msg_type":"observer_update","fields":["presented_entity"],"audio_queue":[],"scenes":[]}`))
+	ours := map[string]any{"msg_type": "observer_update", "audio_queue": []any{}}
+	// Пустая очередь оболочки и пакета без вида — это не стол, прочитанный позже.
+	if tr.laterMatch(first, ours, []string{"audio_queue"}) {
+		t.Fatal("пустое по умолчанию засчитано как гонка")
+	}
+	if !tr.laterMatch(first, map[string]any{"scenes": []any{2.0}}, []string{"scenes"}) {
+		t.Fatal("сцены оболочки — прочитанный стол")
+	}
+	tr.push([]byte(`{"msg_type":"observer_update","fields":["observers"],"audio_queue":[]}`))
+	if !tr.laterMatch(first, ours, []string{"audio_queue"}) {
+		t.Fatal("пакет с видом несёт очередь")
+	}
+}
