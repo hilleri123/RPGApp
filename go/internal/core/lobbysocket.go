@@ -186,6 +186,7 @@ func (s *Server) lobbyPayload(room *lobbyRoom, doc ordered) json.RawMessage {
 // Run — фоновые дела ядра до конца ctx: журнал стола, правки лобби и столов, сделанные ядром на Python.
 func (s *Server) Run(ctx context.Context) {
 	go s.changeLoop(ctx)
+	go s.watchMusic(ctx)
 	sub := s.Redis.Subscribe(ctx, LobbyChanged, ZonesDirty)
 	defer sub.Close()
 	for msg := range sub.Channel() {
