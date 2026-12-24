@@ -8918,7 +8918,7 @@ async def test_action_step_socket_answer_like_python(server):
 
 async def test_action_operations_socket_answer_like_python(server):
     """Операции правил применяет Go: данные и теги персонажей, НПС, сцен и препятствий, строка летописи;
-    отказы — тем же текстом, что у Python. Предметы, деньги и описанное неверно Go отдаёт Python."""
+    отказы — тем же текстом, что у Python. Описанное неверно Go отдаёт Python."""
     go_t = await world.Table(server).gather()
     await go_t.start()
     py_t = await world.Table(server).gather()
@@ -9073,6 +9073,225 @@ async def test_action_operations_socket_answer_like_python(server):
     assert go["rows"]["Бран"][0]["hp"] == 7 and go["rows"]["Волк"][1] == ["ранен"], go["rows"]
     for seat in (py_m,):
         await seat.close()
+
+
+async def test_action_item_money_operations_like_python(server):
+    """Предметы и деньги правил Go применяет сам: передать (в том числе часть стопки и в контейнер), убрать,
+    завести, начислить и списать. Отказы — тем же текстом, что у Python, а отказ откатывает весь ход.
+    Отданный и потраченный предмет уходит из сцен. Описанное неверно Go отдаёт Python."""
+    go_t = await world.Table(server).gather(extras=True)
+    await go_t.start()
+    py_t = await world.Table(server).gather(extras=True)
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    sides = {"go": (go_t, go_t.m), "py": (py_t, py_m)}
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        for t in (go_t, py_t):
+            t.village = await t.open_scene("Деревня")
+            for hero in ("Бран", "Искра"):
+                await t.m.act("move_character_to_scene", scene_id=t.village, character_id=t.hero(hero))
+            t.things = {name: str(await conn.fetchval(
+                "SELECT id FROM game_item WHERE scenario_id = $1 AND name = $2", uuid.UUID(t.launched_id), name))
+                for name in ("Меч", "Лук", "Факел", "Сундук")}
+            for name in ("Факел", "Сундук"):
+                await t.m.act("make_element_public", scene_id=t.village, item_id=t.things[name], public=True)
+            await t.settle()
+            await conn.execute("UPDATE inventory_item SET qty = 3 WHERE item_id = $1", uuid.UUID(t.things["Меч"]))
+            t.box = str(await conn.fetchval("SELECT id FROM inventory WHERE character_id = $1 AND is_default",
+                                            uuid.UUID(t.hero("Бран"))))
+    finally:
+        await conn.close()
+
+    def ids(t) -> dict:
+        other = py_t if t is go_t else go_t
+        return {"Бран": t.hero("Бран"), "Искра": t.hero("Искра"), "Волк": t.npc("Волк"), "Деревня": t.village,
+                "сумка": t.box, **t.things, "чужой": other.things["Факел"]}
+
+    def side_of(request) -> str | None:
+        scene = (request.get("scene") or {}).get("id")
+        return "go" if scene == go_t.village else "py" if scene == py_t.village else None
+
+    def masked(t, value):
+        text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        for name, oid in ids(t).items():
+            text = text.replace(oid, name)
+        for old, new in {t.session_id: "сессия", str(t.gm.id): "мастер", t.launched_id: "сценарий"}.items():
+            text = text.replace(old, new)
+        seen: dict[str, str] = {}
+        text = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+                      lambda m: seen.setdefault(m.group(0), f"id{len(seen)}"), text)
+        text = re.sub(r'"(game_time|datetime|scene_time)": "[^"]*"', r'"\1": "время"', text)
+        return json.loads(text)
+
+    async def state(t) -> dict:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            sid, scenario = uuid.UUID(t.session_id), uuid.UUID(t.launched_id)
+            heroes = [uuid.UUID(t.hero("Бран")), uuid.UUID(t.hero("Искра"))]
+            actions = [json.loads(r["body"]) for r in await conn.fetch(
+                "SELECT body::text AS body FROM session_action WHERE session_id = $1"
+                " ORDER BY coalesce((body->>'_position')::int, 0)", sid)]
+            scenes = [json.loads(r["body"]) for r in await conn.fetch(
+                "SELECT body::text AS body FROM session_scene WHERE session_id = $1 ORDER BY id", sid)]
+            for sc in scenes:
+                sc.pop("available_actions_by_role", None)
+            items = sorted(json.dumps({**dict(r), "data": json.loads(r["data"] or "null"), "tags": json.loads(r["tags"] or "null")},
+                                      ensure_ascii=False, sort_keys=True, default=str) for r in await conn.fetch(
+                """SELECT gi.name, gi.description_for_players, gi.description_for_master, gi.data::text AS data,
+                    gi.tags::text AS tags, gi.icon_url, gi.copied_from IS NOT NULL AS copied,
+                    coalesce(pc.name, n.name) AS owner, inv.name AS box, inv.is_default, inv.scenario_id::text AS box_scenario,
+                    ii.qty, ii.equipped, ii.stack_key IS NOT NULL AS stacked,
+                    (SELECT count(*) FROM item_ownership o WHERE o.item_id = gi.id) AS owned
+                FROM game_item gi LEFT JOIN inventory_item ii ON ii.item_id = gi.id
+                LEFT JOIN inventory inv ON inv.id = ii.inventory_id
+                LEFT JOIN player_character pc ON pc.id = inv.character_id LEFT JOIN npc n ON n.id = inv.npc_id
+                WHERE gi.scenario_id = $1 OR inv.character_id = ANY($2)""", scenario, heroes))
+            wallets = [{**dict(r), "data": json.loads(r["data"])} for r in await conn.fetch(
+                """SELECT pc.name, w.data::text AS data, w.version FROM wallet w
+                JOIN player_character pc ON pc.id = w.character_id WHERE pc.id = ANY($1) ORDER BY pc.name""", heroes)]
+            entries = [dict(r) for r in await conn.fetch(
+                """SELECT pc.name, e.currency_id, e.amount, e.kind, e.reason, e.created_by_user_id::text AS who,
+                    e.counterparty_wallet_id IS NULL AS alone
+                FROM wallet_entry e JOIN wallet w ON w.id = e.wallet_id JOIN player_character pc ON pc.id = w.character_id
+                WHERE pc.id = ANY($1) ORDER BY e.created_at""", heroes)]
+            journal = [dict(r) for r in await conn.fetch(
+                """SELECT object_type, op, count(*) AS n FROM object_change WHERE object_type IN ('wallet', 'inventory')
+                AND object_id IN (SELECT id FROM wallet WHERE character_id = ANY($1)
+                    UNION SELECT id FROM inventory WHERE character_id = ANY($1)) GROUP BY 1, 2 ORDER BY 1, 2""", heroes)]
+        finally:
+            await conn.close()
+        return masked(t, {"actions": actions, "scenes": scenes, "items": [json.loads(i) for i in items],
+                          "wallets": wallets, "entries": entries, "journal": journal})
+
+    def ops_for(make):
+        def run(request):
+            if side_of(request) is None:
+                return None
+            t = go_t if side_of(request) == "go" else py_t
+            if request["kind"] == "start":
+                return {"ok": True, "workflow": {"actionKey": request["actionKey"], "stageKey": "s"}, "participantIds": []}
+            return {"ok": True, "workflow": {**request["workflow"], "stageData": {}}, "operations": make(ids(t))}
+        return run
+
+    def move(item, kind, to, **extra):
+        return {"op": "item.move", "id": item, "to": {"kind": kind, "id": to}, **extra}
+
+    def money(hero, amount, currency="coin", **extra):
+        return {"op": "money.add", "id": hero, "currency": currency, "amount": amount, **extra}
+
+    nowhere = str(uuid.uuid5(uuid.NAMESPACE_DNS, "нет предмета"))
+    cases = [
+        lambda i: [money(i["Бран"], 5, reason="награда"), money(i["Бран"], 2, "bar")],
+        lambda i: [money(i["Бран"], -2)],
+        lambda i: [money(i["Бран"], -10)],
+        lambda i: [money(i["Бран"], 0)],
+        lambda i: [money(i["Бран"], 1, "нет")],
+        lambda i: [money(i["Волк"], 1)],
+        lambda i: [money(i["Бран"], None)],
+        lambda i: [move(i["Меч"], "character", i["Искра"], qty=1)],
+        lambda i: [move(i["Факел"], "character", i["Бран"])],
+        lambda i: [move(i["Лук"], "character", i["Бран"])],
+        lambda i: [move(i["Меч"], "character", i["Искра"], qty=5)],
+        lambda i: [move(i["Меч"], "item", i["Сундук"])],
+        lambda i: [move(i["Меч"], "location", i["Деревня"])],
+        lambda i: [move(i["Меч"], "character", "не-id")],
+        lambda i: [move(nowhere, "character", "не-id")],
+        lambda i: [move(i["чужой"], "character", i["Бран"])],
+        lambda i: [move(i["Меч"], "npc", i["Волк"])],
+        lambda i: [{"op": "item.remove", "id": i["Сундук"], "qty": 0}],
+        lambda i: [{"op": "item.remove", "id": i["Меч"], "qty": 5}],
+        lambda i: [{"op": "item.remove", "id": i["Меч"], "qty": 1}],
+        lambda i: [{"op": "item.remove", "id": i["Сундук"]}],
+        lambda i: [{"op": "item.add", "to": {"kind": "character", "id": i["Искра"]},
+                    "item": {"name": "Зелье", "description": "лечит", "data": {"heal": 2}, "tags": ["лут"], "qty": 2}},
+                   {"op": "item.add", "to": {"kind": "npc", "id": i["Волк"]}, "item": {"name": "Клык"}}],
+        lambda i: [{"op": "item.add", "to": {"kind": "location", "id": i["Деревня"]}, "item": {"name": "Камень"}}],
+        lambda i: [money(i["Искра"], 3), move(i["Лук"], "character", i["Искра"]),
+                   {"op": "item.remove", "id": nowhere}],
+        lambda i: [{"op": "item.add", "to": {"kind": "character", "id": i["Искра"]}, "item": {"description": "без имени"}}],
+        lambda i: [move(i["Лук"], "character", i["Искра"], qty="2")],
+        lambda i: [{"op": "item.remove", "id": "не-id"}, {"op": "item.remove"}],
+    ]
+
+    async def begin(t, seat) -> str:
+        """Новый ход «свой» в деревне: его id."""
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            query = "SELECT body->>'id' AS id FROM session_action WHERE session_id = $1"
+            known = {r["id"] for r in await conn.fetch(query, uuid.UUID(t.session_id))}
+            await seat.act("run_scene_action", scene_id=t.village, action_key="свой")
+            return next(r["id"] for r in await conn.fetch(query, uuid.UUID(t.session_id)) if r["id"] not in known)
+        finally:
+            await conn.close()
+
+    handed = {24, 25}
+    try:
+        for n, make in enumerate(cases):
+            answers = []
+            for side in ("go", "py"):
+                t, seat = sides[side]
+                server.rules.answer = ops_for(make)
+                action = await begin(t, seat)
+                mark = server.log_path.stat().st_size
+                ack = await seat.ack(await seat.send("submit_action_step", action_id=action, input={}))
+                answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+                if side == "go":
+                    text = server.log_path.read_bytes()[mark:].decode(errors="replace")
+                    gave = any("действие отдано Python" in line and t.session_id in line for line in text.splitlines())
+                    assert gave == (n in handed), f"{n}: Go {'отдал' if gave else 'взял'} шаг"
+            assert answers[0] == answers[1], f"{n}: Go {answers[0]}, Python {answers[1]}"
+            await go_t.settle()
+    finally:
+        await server.rules.recover()
+    go, py = await state(go_t), await state(py_t)
+    assert go == py, differ(go, py)
+    errors = [((a.get("lastError") or {}).get("issues") or [{}])[0].get("message") for a in go["actions"]]
+    want = {0: None, 1: None, 2: "Не хватает: есть 3", 3: "Сумма не может быть нулевой", 4: "Неизвестная валюта: нет",
+            5: "Объекта character Волк нет в этой игре", 6: "Сумма не может быть нулевой", 7: None, 8: None, 9: None,
+            10: "В стопке 2, перенести 5 нельзя", 11: "Предмет можно отдать персонажу, NPC или в контейнер",
+            12: "Неизвестный вид объекта location", 13: "Неверный id не-id",
+            15: "Объекта item чужой нет в этой игре", 16: None, 17: "«Сундук»: есть 1, убрать 0 нельзя",
+            18: "«Меч»: есть 2, убрать 5 нельзя", 19: None, 20: None, 21: None,
+            22: "Неизвестный вид объекта location", 25: "В стопке 1, перенести 2 нельзя", 26: "Неверный id не-id"}
+    assert {i: errors[i] for i in want} == want, errors
+    assert errors[14].startswith("Объекта item id") and errors[23].startswith("Объекта item id"), errors
+    assert errors[24].startswith("Операция item.add описана неверно"), errors
+    held = {(i["name"], i["owner"], i["qty"]) for i in go["items"]}
+    assert {("Меч", "Искра", 1), ("Меч", "Волк", 1), ("Факел", "Бран", 1), ("Лук", "Бран", 1),
+            ("Зелье", "Искра", 2), ("Клык", "Волк", 1)} <= held, held
+    assert not any(i["name"] == "Сундук" for i in go["items"]), go["items"]
+    potion = next(i for i in go["items"] if i["name"] == "Зелье")
+    assert potion["description_for_players"] == potion["description_for_master"] == "лечит", potion
+    assert potion["data"] == {"heal": 2} and potion["tags"] == ["лут"], potion
+    village = next(s for s in go["scenes"] if s["id"] == "Деревня")
+    assert not (village["public"]["item_ids"] or village["private"]["item_ids"]), village
+    assert go["wallets"][0]["data"]["balances"] == {"coin": 3, "bar": 2}, go["wallets"]
+    assert [e["amount"] for e in go["entries"]] == [5, 2, -2], go["entries"]
+
+    # Нарочно иначе: у Python строка контейнера не запирается (FOR UPDATE и жадная связь через внешнее соединение),
+    # и любая операция над контейнером роняет ход. Go кладёт предмет в сумку и правит её данные.
+    async def box_step(side: str) -> dict:
+        t, seat = sides[side]
+        server.rules.answer = ops_for(lambda i: [
+            {"op": "data.set", "kind": "container", "id": i["сумка"], "path": ["метка"], "value": 1},
+            move(i["Меч"], "container", i["сумка"])])
+        action = await begin(t, seat)
+        ack = await seat.ack(await seat.send("submit_action_step", action_id=action, input={}))
+        return {k: ack[k] for k in ("ok", "failed")}
+    try:
+        assert await box_step("go") == {"ok": True, "failed": False}
+        assert await box_step("py") == {"ok": False, "failed": True}
+    finally:
+        await server.rules.recover()
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        box = await conn.fetchrow("SELECT data::text AS data, character_id FROM inventory WHERE id = $1", uuid.UUID(go_t.box))
+        sword = await conn.fetchval("SELECT inventory_id FROM inventory_item WHERE item_id = $1", uuid.UUID(go_t.things["Меч"]))
+    finally:
+        await conn.close()
+    assert json.loads(box["data"]) == {"метка": 1} and str(sword) == go_t.box, (box, sword)
+    await py_m.close()
 
 
 async def test_session_finish_answers_like_python(server):

@@ -170,7 +170,7 @@ func (s *Server) stepTurn(ctx context.Context, w *liveWorld, user, id uuid.UUID,
 	}
 	ops, okOps := planOps(answer.Operations)
 	if !okOps {
-		return false, errHandOff // предметы, деньги и то, что Python разобрал бы с исключением
+		return false, errHandOff // то, что Python разобрал бы с исключением
 	}
 	if !answer.OK {
 		record = record.with("issues", answer.Issues).with("lastError", turnError("submit", answer.Issues))
@@ -201,7 +201,7 @@ func (s *Server) stepTurn(ctx context.Context, w *liveWorld, user, id uuid.UUID,
 		}
 	}
 	sceneID, _ := record.rowID("scene_id")
-	refused, err := s.commitTurn(ctx, w, user, sceneID, record, ops)
+	refused, gone, err := s.commitTurn(ctx, w, user, sceneID, record, ops)
 	if err != nil {
 		return false, err
 	}
@@ -213,6 +213,11 @@ func (s *Server) stepTurn(ctx context.Context, w *liveWorld, user, id uuid.UUID,
 		return true, s.saveTurns(ctx, w, st, before)
 	}
 	*extra = append(*extra, "scenes")
+	for _, item := range gone {
+		if err := s.forgetObject(ctx, w, item, &[]string{}); err != nil {
+			return false, err
+		}
+	}
 	if len(ops) > 0 {
 		*extra = append(*extra, "characters", "npcs", "items")
 	}
@@ -310,25 +315,29 @@ func (s *Server) saveTurns(ctx context.Context, w *liveWorld, st *turnStep, reco
 // commitTurn — _commit_turn: рисунки бросков — в жесты, операции правил и ход — одной транзакцией.
 // Непустой ответ — текст отказа: операцию нельзя выполнить или строки хода уже нет.
 func (s *Server) commitTurn(ctx context.Context, w *liveWorld, user, scene uuid.UUID, record ordered,
-	ops []turnOp) (string, error) {
+	ops []turnOp) (string, []uuid.UUID, error) {
 	body, err := json.Marshal(record)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	id, _ := record.rowID("id")
 	stamp, err := s.turnStamp(ctx, w, scene)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	refused := ""
+	var gone []uuid.UUID
 	_, err = inTx(ctx, s, func(tx pgx.Tx) (string, error) {
+		gone = nil
 		g := gestureMaker{s: s, tx: tx, ctx: ctx, session: w.session}
 		body, err := g.apply(body)
 		if err != nil {
 			return "", err
 		}
 		done := &turnOps{s: s, w: w, tx: tx, user: user, stamp: stamp}
-		if err := done.apply(ctx, ops); err != nil {
+		err = done.apply(ctx, ops)
+		gone = done.gone
+		if err != nil {
 			var no opRefusal
 			if errors.As(err, &no) {
 				refused = no.msg
@@ -359,9 +368,9 @@ func (s *Server) commitTurn(ctx context.Context, w *liveWorld, user, scene uuid.
 			_, err := gestureMaker{s: s, tx: tx, ctx: ctx, session: w.session}.apply(body)
 			return true, err
 		})
-		return refused, gerr
+		return refused, nil, gerr
 	}
-	return "", err
+	return "", gone, err
 }
 
 // errRollback — транзакция откатывается, но это не сбой: ответ уже готов.

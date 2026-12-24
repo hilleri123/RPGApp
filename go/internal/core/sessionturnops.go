@@ -17,8 +17,8 @@ import (
 // Операции, которыми правила меняют игру (app/rules/operations.py): данные и теги объектов,
 // сцен и препятствий, строка летописи. Всё — одной транзакцией вместе с ходом.
 //
-// Предметы и деньги правила сейчас не трогают: такие шаги Go отдаёт Python. Отдаёт и всё, что
-// Python разобрал бы с исключением (KeyError, TypeError): их текст Go не повторит.
+// Предметы и деньги — sessionturnitems.go. Всё, что Python разобрал бы с исключением (KeyError,
+// TypeError), Go отдаёт ему: их текст Go не повторит.
 
 // opRefusal — OperationError: ход отклоняется с этим текстом, игра не меняется.
 type opRefusal struct{ msg string }
@@ -38,6 +38,12 @@ type turnOp struct {
 	tags  []string
 	line  *chronicleOp
 	bad   error // отказ, который Python дал бы на этой операции (после прежних)
+
+	qty              *int       // item.move, item.remove
+	to               *opTarget  // item.move, item.add
+	item             *newItemOp // item.add
+	currency, reason string     // money.add
+	amount           int
 }
 
 type chronicleOp struct {
@@ -81,7 +87,15 @@ func planOps(list []json.RawMessage) ([]turnOp, bool) {
 		}
 		switch op.name {
 		case "item.move", "item.remove", "item.add", "money.add":
-			return nil, false
+			stop, ok := planItemOp(&op, t)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, op)
+			if stop || op.bad != nil {
+				return out, true
+			}
+			continue
 		case "chronicle.add":
 			line, ok := planChronicle(t.get("line"))
 			if !ok {
@@ -251,6 +265,7 @@ type turnOps struct {
 	tx    pgx.Tx
 	user  uuid.UUID
 	stamp chronicleStamp
+	gone  []uuid.UUID // gone_from_scenes: предметы, которым больше не место в сценах
 }
 
 func (o *turnOps) apply(ctx context.Context, ops []turnOp) error {
@@ -262,6 +277,14 @@ func (o *turnOps) apply(ctx context.Context, ops []turnOp) error {
 		switch {
 		case op.name == "chronicle.add":
 			err = o.chronicle(ctx, op.line)
+		case op.name == "item.move":
+			err = o.moveOp(ctx, op)
+		case op.name == "item.remove":
+			err = o.removeOp(ctx, op)
+		case op.name == "item.add":
+			err = o.addOp(ctx, op)
+		case op.name == "money.add":
+			err = o.moneyOp(ctx, op)
 		case op.kind == "scene" || op.kind == "obstacle":
 			err = o.changeScenes(ctx, op)
 		default:
