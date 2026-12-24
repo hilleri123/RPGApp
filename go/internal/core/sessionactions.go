@@ -110,6 +110,7 @@ func (s *Server) sessionAction(ctx context.Context, p *sessionPipe, raw []byte) 
 		ok, err = s.perform(ctx, sid, p.user, act)
 		if errors.Is(err, errHandOff) {
 			// Go ничего не записал: сообщение уходит Python как есть, и повтор с этим id он примет.
+			s.Log.Info("действие отдано Python", "session", p.session, "msg_type", act.kind)
 			if msgID != "" {
 				_ = s.Redis.Del(context.WithoutCancel(ctx), idemKey(p.session, p.user.ID, msgID)).Err()
 			}
