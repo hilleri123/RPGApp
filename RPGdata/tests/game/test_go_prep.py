@@ -10193,8 +10193,8 @@ async def test_outbox_is_sent_by_go(server):
 
 
 async def test_observer_matches_python(server):
-    """Сокет наблюдателя держит Go и пропускает к Python как есть, а observer_init и observer_update
-    собирает рядом и сверяет: без сцены, со сценой, показом, скрытым НПС, объединёнными сценами,
+    """Сокет наблюдателя держит Go и пропускает к Python, а observer_init и observer_update отдаёт свои
+    (без почты и Telegram) и сверяет с Python: без сцены, со сценой, показом, скрытым НПС, объединёнными сценами,
     своей локацией и после того, как код удалили."""
     import websockets
     import redis.asyncio as aioredis
@@ -10203,6 +10203,11 @@ async def test_observer_matches_python(server):
     sockets: list[Any] = []
     readers: list[asyncio.Task] = []
     try:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            await conn.execute('UPDATE "user" SET telegram_id = 777000111 WHERE id = $1', uuid.UUID(str(t.gm.id)))
+        finally:
+            await conn.close()
         await t.start()
         m = t.m
         await m.act("create_observer")
@@ -10327,11 +10332,42 @@ async def test_observer_matches_python(server):
         assert not [line for line in lines if "level=WARN" in line], lines
         assert sum("observer_update: Go совпал с Python" in line for line in lines) >= 5, lines
 
-        # Клиенту Go отдаёт ровно то, что прислал Python: рассылка коду — та же, что у прямого сокета,
-        # а между ними — ответы на request_sync сокету Go.
+        # Клиенту Go отдаёт свою сборку: рассылка коду та же, что у прямого сокета Python, а между ними —
+        # ответы на request_sync сокету Go. Персонажей Python читает без ORDER BY: сверяются по id.
+        # Нарочно иначе: почту и Telegram мастера и игроков экран по коду у Go не получает.
+        assert all("sent=go" in line for line in lines if "совпал" in line), lines
+
+        def contacts(value: Any) -> list:
+            if isinstance(value, dict):
+                return [v for k, v in value.items() if k in ("email", "telegram_id") and v is not None] + [
+                    c for v in value.values() for c in contacts(v)]
+            if isinstance(value, list):
+                return [c for v in value for c in contacts(v)]
+            return []
+
+        def shown(msg: dict) -> dict:
+            msg = json.loads(json.dumps(msg))
+            for part in ("session", "players"):
+                def blank(value: Any) -> None:
+                    if isinstance(value, dict):
+                        for k in value:
+                            if k in ("email", "telegram_id"):
+                                value[k] = None
+                            else:
+                                blank(value[k])
+                    elif isinstance(value, list):
+                        for v in value:
+                            blank(v)
+                blank(msg.get(part))
+            if isinstance(msg.get("characters"), list):
+                msg["characters"].sort(key=lambda c: c["id"])
+            return msg
+
         await asyncio.sleep(0.5)
-        rest = iter(got["go"][1:])
-        missed = [msg for msg in got["py"] if not any(msg == mine for mine in rest)]
+        assert 777000111 in contacts(got["py"][0].get("session")), "у Python мастер с почтой и Telegram"
+        assert not any(contacts(msg.get("session")) or contacts(msg.get("players")) for msg in got["go"]), got["go"][0]
+        rest = iter([shown(msg) for msg in got["go"][1:]])
+        missed = [msg for msg in got["py"] if not any(shown(msg) == mine for mine in rest)]
         assert not missed and len(got["py"]) > 5, (len(got["py"]), missed[:1])
     finally:
         for ws in sockets:
