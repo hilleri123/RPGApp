@@ -59,8 +59,7 @@ func (s *Server) observerSocket(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if kind == websocket.TextMessage {
-				raw := slices.Clone(raw)
-				go s.shadowObserver(ctx, code, trail, trail.push(raw), raw)
+				raw = s.observerFor(ctx, code, trail, slices.Clone(raw))
 			}
 			if client.writeKind(kind, raw) != nil {
 				_ = up.Close()
@@ -84,27 +83,77 @@ func (s *Server) observerSocket(w http.ResponseWriter, r *http.Request) {
 	_ = up.Close()
 }
 
-// shadowObserver — своя сборка рядом с пакетом Python. Другие сообщения сокет наблюдателя не возит,
-// но и их Go просто пропускает.
-func (s *Server) shadowObserver(ctx context.Context, code string, trail *shadowTrail, seq int, python []byte) {
+// observerFor — что получит наблюдатель вместо observer_init и observer_update Python: сборку Go,
+// а если Go не взялся — сообщение Python. Почту и Telegram мастера и игроков экран по коду не
+// получает ни в том, ни в другом: Python отдавал их всем, кто знает код. Сверка — в журнал.
+func (s *Server) observerFor(ctx context.Context, code string, trail *shadowTrail, python []byte) []byte {
 	var head struct {
 		MsgType string   `json:"msg_type"`
 		Fields  []string `json:"fields"`
 	}
 	if json.Unmarshal(python, &head) != nil || (head.MsgType != "observer_init" && head.MsgType != "observer_update") {
-		return
+		return python
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	var built []byte
-	session := ""
-	var err error
-	if head.MsgType == "observer_init" {
-		built, session, err = s.observerInit(ctx, code)
-	} else {
-		built, session, err = s.observerUpdate(ctx, code, head.Fields)
+	seq := trail.push(python)
+	build := func(ctx context.Context) ([]byte, string, error) {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if head.MsgType == "observer_init" {
+			return s.observerInit(ctx, code)
+		}
+		return s.observerUpdate(ctx, code, head.Fields)
 	}
-	s.shadowVerdict(trail, seq, head.MsgType, session, "observer", head.Fields, "python", heroesByID(built), err, heroesByID(python))
+	if s.PythonShell {
+		go func() {
+			built, session, err := build(ctx)
+			s.shadowVerdict(trail, seq, head.MsgType, session, "observer", head.Fields, "python",
+				heroesByID(built), err, heroesByID(python))
+		}()
+		return python
+	}
+	built, session, err := build(ctx)
+	sent := "go"
+	if err != nil {
+		sent = "python"
+	}
+	go s.shadowVerdict(trail, seq, head.MsgType, session, "observer", head.Fields, sent,
+		heroesByID(built), err, heroesByID(python))
+	if err != nil {
+		return withoutContacts(python)
+	}
+	return withoutContacts(built)
+}
+
+// withoutContacts — email и telegram_id в session и players становятся null: вид сообщения тот же.
+func withoutContacts(raw []byte) []byte {
+	var msg map[string]any
+	if decodeNumbers(raw, &msg) != nil {
+		return raw
+	}
+	var scrub func(v any)
+	scrub = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, val := range x {
+				if k == "email" || k == "telegram_id" {
+					x[k] = nil
+					continue
+				}
+				scrub(val)
+			}
+		case []any:
+			for _, item := range x {
+				scrub(item)
+			}
+		}
+	}
+	scrub(msg["session"])
+	scrub(msg["players"])
+	out, err := json.Marshal(msg)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 // heroesByID — персонажи сценария по id: Python читает их связкой без ORDER BY, порядок между ними случаен.
