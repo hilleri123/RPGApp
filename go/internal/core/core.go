@@ -51,6 +51,8 @@ type Server struct {
 	lobbies lobbyHub
 	// sessions — сокеты столов: выгнанного Go закрывает сам.
 	sessions sessionHub
+	// changes — доставка журнала стола сокетам Go.
+	changes changeHub
 
 	own *http.ServeMux
 	// rest — ядро на Python. Переехавшая ручка отдаёт ему то, что пока умеет только оно.

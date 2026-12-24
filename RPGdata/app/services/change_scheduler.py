@@ -20,6 +20,19 @@ TICK_SEC = 0.1
 GAP_WAIT_SEC = 10.0
 _GAP_LIMIT = 1000
 
+# Сокеты стола держит ядро на Go: журнал им шлёт оно, а о правке стола узнаёт по этому каналу.
+ZONES_DIRTY = "core:zones_dirty"
+_publishing: set[asyncio.Task] = set()
+
+
+async def _publish_dirty(session_id: UUID) -> None:
+    from app.infrastructure.redis_service import redis_client
+
+    try:
+        await redis_client.publish(ZONES_DIRTY, str(session_id))
+    except Exception:
+        logger.exception("правка стола не передана ядру на Go")
+
 
 # Таблицы сущностей сценария: только их правка делает кэш get_inner() устаревшим.
 # Сцены, действия, журнал и строки зоны живут в своих таблицах сессии.
@@ -55,6 +68,8 @@ class _Watch:
     user_id: UUID
     role: str
     cursor: int = 0
+    # Сокет открыло ядро на Go за своим клиентом: зону и журнал ему ведёт Go.
+    relayed: bool = False
 
 
 @dataclass
@@ -67,9 +82,18 @@ class ChangeScheduler:
     _gaps: dict[int, float] = field(default_factory=dict)
 
     def mark_dirty(self, session_id: UUID | str) -> None:
-        self.dirty_sessions.add(UUID(str(session_id)))
+        sid = UUID(str(session_id))
+        self.dirty_sessions.add(sid)
+        try:
+            task = asyncio.get_running_loop().create_task(_publish_dirty(sid))
+        except RuntimeError:
+            return
+        _publishing.add(task)
+        task.add_done_callback(_publishing.discard)
 
-    def watch(self, session_id: UUID | str, user_id: UUID | str, role: str, cursor: int) -> None:
+    def watch(
+        self, session_id: UUID | str, user_id: UUID | str, role: str, cursor: int, relayed: bool = False
+    ) -> None:
         key = (UUID(str(session_id)), UUID(str(user_id)))
         existing = self.watches.get(key)
         if existing is not None:
@@ -77,8 +101,10 @@ class ChangeScheduler:
             # иначе первая потеряет ещё не доставленные изменения.
             existing.cursor = min(existing.cursor, cursor)
             existing.role = role
+            # Хоть один сокет мимо Go — журнал шлём сами; Go свой пакет отбросит.
+            existing.relayed = existing.relayed and relayed
             return
-        self.watches[key] = _Watch(session_id=key[0], user_id=key[1], role=role, cursor=cursor)
+        self.watches[key] = _Watch(session_id=key[0], user_id=key[1], role=role, cursor=cursor, relayed=relayed)
 
     def unwatch(self, session_id: UUID | str, user_id: UUID | str) -> None:
         self.watches.pop((UUID(str(session_id)), UUID(str(user_id))), None)
@@ -162,6 +188,8 @@ class ChangeScheduler:
         zones_moved = inventory_changed(rows) or entities_created(rows)
         rebuilt = False
         for watch in list(self.watches.values()):
+            if watch.relayed:
+                continue
             if watch.session_id in pending or zones_moved:
                 await rebuild_for_user(watch.session_id, watch.user_id, watch.role)
                 rebuilt = True
@@ -173,7 +201,7 @@ class ChangeScheduler:
         for watch in list(self.watches.values()):
             mine = [row for row in rows if int(row.id) > watch.cursor or int(row.id) in late]
             watch.cursor = max(watch.cursor, newest)
-            if not mine:
+            if not mine or watch.relayed:
                 continue
             key = (watch.session_id, watch.user_id)
             if key not in visible_cache:

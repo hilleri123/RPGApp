@@ -15,7 +15,8 @@ import (
 
 // Сокет сессии — /session/ws/{id}. Его держит Go, а за каждым клиентом стоит такой же сокет к
 // ядру на Python: игру пока ведёт оно. Go пропускает сообщения в обе стороны как есть, а
-// действия, которые уже умеет сам, будет выполнять здесь же, не отдавая их Python.
+// действия, которые уже умеет сам, выполняет здесь же, не отдавая их Python. Журнал стола
+// (object_changes) своим сокетам шлёт он же: sessionchanges.go.
 
 // Маршрут сокета разбирает visibleRoutes: его путь пересекается с /session/{id}/visible.
 
@@ -40,16 +41,22 @@ func (s *Server) sessionSocket(w http.ResponseWriter, r *http.Request) {
 		client.close(websocket.ClosePolicyViolation)
 		return
 	}
-	up, code := s.dialPython(r, header)
+	ctx := context.WithoutCancel(r.Context())
+	pipe := &sessionPipe{session: r.PathValue("session_id"), user: user, client: client}
+	// Журнал стола этому сокету шлёт Go, если разобрал стол; иначе — Python, как раньше.
+	watch := s.watchChanges(ctx, pipe)
+	if watch != nil {
+		defer s.changes.remove(watch)
+	}
+	up, code := s.dialPython(r, header, watch != nil)
 	if up == nil {
 		client.close(code)
 		return
 	}
 	upstream := &lobbyConn{ws: up}
-	pipe := &sessionPipe{session: r.PathValue("session_id"), user: user, client: client, upstream: upstream}
+	pipe.upstream = upstream
 	s.sessions.add(pipe)
 	defer s.sessions.remove(pipe)
-	ctx := context.WithoutCancel(r.Context())
 
 	stop := make(chan struct{})
 	defer close(stop)
@@ -67,14 +74,22 @@ func (s *Server) sessionSocket(w http.ResponseWriter, r *http.Request) {
 				client.closeWith(closeOf(err))
 				return
 			}
-			if kind == websocket.TextMessage && isSessionInit(raw) {
+			init := kind == websocket.TextMessage && isSessionInit(raw)
+			if init {
 				go s.shadowSessionInit(ctx, pipe.session, user.ID, slices.Clone(raw))
 			} else if kind == websocket.TextMessage && isSessionUpdate(raw) {
 				go s.shadowSessionUpdate(ctx, pipe.session, user.ID, slices.Clone(raw))
+			} else if watch != nil && kind == websocket.TextMessage && isObjectChanges(raw) {
+				// Тот же человек сидит за столом и мимо Go: Python шлёт журнал всем его сокетам.
+				s.Log.Info("Python прислал журнал сокету Go, отброшен", "session", pipe.session, "user", user.ID)
+				continue
 			}
 			if client.writeKind(kind, raw) != nil {
 				_ = up.Close()
 				return
+			}
+			if init && watch != nil {
+				s.changes.markReady(watch)
 			}
 		}
 	}()
@@ -101,7 +116,7 @@ func (s *Server) sessionSocket(w http.ResponseWriter, r *http.Request) {
 
 // dialPython открывает тот же сокет у ядра на Python. Вход идёт свежими куками: если Go
 // только что продлил его, старая кука у Python уже не сработает.
-func (s *Server) dialPython(r *http.Request, renewed http.Header) (*websocket.Conn, int) {
+func (s *Server) dialPython(r *http.Request, renewed http.Header, changes bool) (*websocket.Conn, int) {
 	target := *s.Python
 	switch target.Scheme {
 	case "https":
@@ -149,6 +164,9 @@ func (s *Server) dialPython(r *http.Request, renewed http.Header) (*websocket.Co
 		}
 	}
 	h.Set("Host", r.Host)
+	if changes {
+		h.Set(changesHeader, "go")
+	}
 
 	up, resp, err := pythonDialer.DialContext(r.Context(), target.String(), h)
 	if err != nil {

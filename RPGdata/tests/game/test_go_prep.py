@@ -9456,8 +9456,16 @@ async def test_session_init_matches_python(server):
         ack = await seat.ack(await seat.send(kind, **await resolve(raw)))
         if ack.get("ok") is False:
             refused.append((i, kind))
-        # Пакеты session_update Go сверяет, получив их от Python: следующее действие ждёт сверки.
-        await asyncio.sleep(0.3)
+        # Пакеты session_update Go сверяет, получив их от Python, и читает стол уже после этого.
+        # Следующее действие ждёт, пока сверки затихнут: иначе Go прочёл бы стол на шаг вперёд.
+        last, still = -1, 0
+        for _ in range(60):
+            await asyncio.sleep(0.1)
+            now = len(update_verdicts(steps_mark))
+            still = still + 1 if now == last else 0
+            last = now
+            if still >= 4:
+                break
     updates = update_verdicts(steps_mark)
     assert updates and all("Go совпал с Python" in line for line in updates), \
         [line for line in updates if "Go совпал" not in line]
@@ -9502,3 +9510,98 @@ async def test_session_init_matches_python(server):
     for seat in fresh:
         await seat.close()
     await t.close()
+
+
+ISO_UTC = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{6})?\+00:00$")
+
+
+async def test_object_changes_like_python(server):
+    """Журнал стола своим сокетам шлёт Go: столу через Go приходят те же строки, что столу на Python."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
+
+    def dropped(t) -> int:
+        # За столом на Python те же люди сидят и через Go: их копию журнала Go отбрасывает.
+        return sum(1 for line in server.log_tail(10**9).splitlines()
+                   if "Python прислал журнал" in line and f"session={t.session_id}" in line)
+
+    async def names_of(t) -> dict[str, str]:
+        names = await table_names(t)
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            for row in await conn.fetch(
+                    "SELECT i.id, i.name, coalesce(pc.name, n.name, '-') AS owner FROM inventory i"
+                    " LEFT JOIN player_character pc ON pc.id = i.character_id LEFT JOIN npc n ON n.id = i.npc_id"
+                    " WHERE i.scenario_id = $1 OR i.character_id IN (SELECT character_id FROM character_scenario"
+                    " WHERE scenario_id = $1)", uuid.UUID(t.launched_id)):
+                names[str(row["id"])] = f"box:{row['owner']}/{row['name']}"
+        finally:
+            await conn.close()
+        return names
+
+    async def resolve(t, raw: dict) -> dict:
+        names = await names_of(t)
+        back = {v: k for k, v in names.items()}
+        return {k: back.get(v, v) if isinstance(v, str) else v for k, v in raw.items()}
+
+    async def quiet(seats) -> None:
+        last, still = None, 0
+        for _ in range(100):
+            now = [len(seat.change_log) for seat in seats]
+            still = still + 1 if now == last else 0
+            if still >= 6:
+                return
+            last = now
+            await asyncio.sleep(0.1)
+
+    def view(seat, start: int, names: dict[str, str]) -> list:
+        rows = seat.change_log[start:]
+        for row in rows:
+            assert ISO_UTC.match(row["changed_at"]), row
+            assert row["_keys"] == ["msg_type", "session_id", "changes"], row
+            assert list(row)[:5] == ["object_type", "object_id", "version", "op", "changed_at"], row
+        return sorted(json.dumps([r["object_type"], names.get(r["object_id"], "<id>"), r["op"], r["version"]],
+                                 ensure_ascii=False) for r in rows)
+
+    s1, s2 = "scene:Сцена 1", "scene:Сцена 2"
+    steps = [
+        ("m", "add_scene", {"location_id": "location:Деревня"}),
+        ("m", "move_character_to_scene", {"scene_id": s1, "character_id": "hero:Бран"}),
+        ("m", "move_to_scene", {"scene_id": s1, "npc_id": "npc:Гоблин"}),
+        ("m", "make_element_public", {"scene_id": s1, "npc_id": "npc:Гоблин", "public": True}),
+        ("m", "move_to_scene", {"scene_id": s1, "item_id": "game_item:Факел"}),
+        ("m", "make_element_public", {"scene_id": s1, "item_id": "game_item:Факел", "public": True}),
+        ("m", "make_element_public", {"scene_id": s1, "item_id": "game_item:Факел", "public": False}),
+        ("m", "create_container", {"name": "Ларь", "open_to_players": True}),
+        ("m", "create_container", {"name": "Рюкзак", "character_id": "hero:Искра"}),
+        ("m", "update_container", {"container_id": "box:Искра/Рюкзак", "open_to_players": True}),
+        ("m", "add_scene", {"location_id": "location:Лес"}),
+        ("m", "move_character_to_scene", {"scene_id": s2, "character_id": "hero:Бран"}),
+        ("m", "del_scene", {"scene_id": s1}),
+    ]
+    seen = {"m": set(), "a": set()}
+    for i, (who, kind, raw) in enumerate(steps):
+        marks = {side: {w: len(seat.change_log) for w, seat in seats.items()} for side, (_, seats) in sides.items()}
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            seat = seats[who]
+            ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+        assert answers[0] == answers[1] and answers[0]["ok"], f"{i} {kind}: Go {answers[0]}, Python {answers[1]}"
+        await quiet([seat for _, seats in sides.values() for seat in seats.values()])
+        for w in ("m", "a"):
+            got = {side: view(sides[side][1][w], marks[side][w], await names_of(sides[side][0])) for side in sides}
+            assert got["go"] == got["py"], f"{i} {kind} → {w}:\n" + differ(got["go"], got["py"])
+            seen[w] |= {json.loads(x)[2] for x in got["go"]}
+    assert {"appeared", "gone", "updated"} <= seen["a"], seen
+    assert "appeared" in seen["m"] and "updated" in seen["m"], seen
+    assert dropped(go_t) == 0, "Python шлёт журнал сокетам Go"
+    assert dropped(py_t) > 0, "сокету Go мимо Python журнал не пришёл бы дважды"
+    await py_m.close()
+    await py_a.close()

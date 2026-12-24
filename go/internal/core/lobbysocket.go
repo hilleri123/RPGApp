@@ -183,11 +183,18 @@ func (s *Server) lobbyPayload(room *lobbyRoom, doc ordered) json.RawMessage {
 	return lobbyPayload(doc, online)
 }
 
-// Run — фоновые дела ядра до конца ctx: правки лобби, сделанные ядром на Python.
+// Run — фоновые дела ядра до конца ctx: журнал стола, правки лобби и столов, сделанные ядром на Python.
 func (s *Server) Run(ctx context.Context) {
-	sub := s.Redis.Subscribe(ctx, LobbyChanged)
+	go s.changeLoop(ctx)
+	sub := s.Redis.Subscribe(ctx, LobbyChanged, ZonesDirty)
 	defer sub.Close()
 	for msg := range sub.Channel() {
+		if msg.Channel == ZonesDirty {
+			if id, err := uuid.Parse(msg.Payload); err == nil {
+				s.changes.markDirty(id)
+			}
+			continue
+		}
 		if err := s.broadcastLobby(ctx, msg.Payload); err != nil && ctx.Err() == nil {
 			s.Log.Warn("лобби не разослано", "lobby", msg.Payload, "err", err)
 		}

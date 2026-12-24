@@ -434,6 +434,7 @@ class Seat:
         self.acks: dict[str, dict] = {}
         self.messages: list[dict] = []
         self.changes = 0
+        self.change_log: list[dict] = []  # каждая строка object_changes и ключи её пакета
         self.fetched_bytes = 0
         self.snapshots = 0
         self.closed_by_server = False
@@ -473,6 +474,7 @@ class Seat:
                     self.acks[message["client_msg_id"]] = message
                 elif kind == "object_changes":
                     self.changes += len(message["changes"])
+                    self.change_log.extend({**c, "_keys": list(message)} for c in message["changes"])
                     if self._buffer is not None:
                         self._buffer.append(message)
                     else:
