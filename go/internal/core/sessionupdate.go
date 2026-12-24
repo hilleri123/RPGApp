@@ -24,7 +24,8 @@ func isSessionUpdate(raw []byte) bool {
 		bytes.Contains(head, []byte(`"msg_type": "session_update"`))
 }
 
-func (s *Server) shadowSessionUpdate(ctx context.Context, session string, user uuid.UUID, python []byte) {
+func (s *Server) shadowSessionUpdate(ctx context.Context, pipe *sessionPipe, seq int, python []byte) {
+	session, user := pipe.session, pipe.user.ID
 	var head struct {
 		Role   string   `json:"role"`
 		Fields []string `json:"fields"`
@@ -35,7 +36,7 @@ func (s *Server) shadowSessionUpdate(ctx context.Context, session string, user u
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	built, err := s.sessionUpdate(ctx, session, user, head.Role, head.Fields)
-	s.shadowVerdict("session_update", session, head.Role, head.Fields, built, err, python)
+	s.shadowVerdict(pipe.trail, seq, "session_update", session, head.Role, head.Fields, built, err, python)
 }
 
 // masterUpdateFields — поля MasterSessionUpdate, которые не ходят журналом: их и сверяем.

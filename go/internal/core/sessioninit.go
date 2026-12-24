@@ -23,7 +23,8 @@ import (
 // по модели, шаблоны с предметами), он и не собирает — так и пишет.
 
 // shadowSessionInit сверяет оболочку Python с той, что собрал Go.
-func (s *Server) shadowSessionInit(ctx context.Context, session string, user uuid.UUID, python []byte) {
+func (s *Server) shadowSessionInit(ctx context.Context, pipe *sessionPipe, seq int, python []byte) {
+	session, user := pipe.session, pipe.user.ID
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var head struct {
@@ -33,11 +34,11 @@ func (s *Server) shadowSessionInit(ctx context.Context, session string, user uui
 		return
 	}
 	built, err := s.sessionInit(ctx, session, user, head.Role)
-	s.shadowVerdict("session_init", session, head.Role, nil, built, err, python)
+	s.shadowVerdict(pipe.trail, seq, "session_init", session, head.Role, nil, built, err, python)
 }
 
 // shadowVerdict — итог сверки в журнал: совпал, собрал не то или не взялся.
-func (s *Server) shadowVerdict(kind, session, role string, fields []string, built []byte, err error, python []byte) {
+func (s *Server) shadowVerdict(trail *shadowTrail, seq int, kind, session, role string, fields []string, built []byte, err error, python []byte) {
 	if err != nil {
 		s.Log.Info(kind+": Go не взялся, клиенту ушёл ответ Python", "session", session,
 			"role", role, "fields", fields, "reason", err.Error())
@@ -48,6 +49,17 @@ func (s *Server) shadowVerdict(kind, session, role string, fields []string, buil
 		return
 	}
 	if where := firstDiff(ours, theirs, ""); where != "" {
+		o, _ := ours.(map[string]any)
+		p, _ := theirs.(map[string]any)
+		if o != nil && p != nil && trail != nil {
+			keys := differentKeys(o, p)
+			time.Sleep(trailWait)
+			if trail.laterMatch(seq, o, keys) {
+				s.Log.Info(kind+": Go прочёл стол позже Python и совпал со следующим пакетом", "session", session,
+					"role", role, "fields", fields, "where", where)
+				return
+			}
+		}
 		s.Log.Warn(kind+": Go собрал не то, что Python", "session", session, "role", role, "fields", fields,
 			"where", where)
 		return
