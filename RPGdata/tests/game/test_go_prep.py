@@ -8683,7 +8683,7 @@ async def test_start_action_socket_answer_like_python(server):
 
 async def test_action_step_socket_answer_like_python(server):
     """Шаг хода ведёт Go: запрос к правилам, жесты, журнал, история бросков и запись хода — как у Python.
-    Чего Go пока не умеет (операции, заготовленные рисунки, странные строки журнала), он отдаёт Python."""
+    Чего Go пока не умеет (описанное неверно, странные строки журнала), он отдаёт Python."""
     go_t = await world.Table(server).gather()
     await go_t.start()
     py_t = await world.Table(server).gather()
@@ -9292,6 +9292,197 @@ async def test_action_item_money_operations_like_python(server):
         await conn.close()
     assert json.loads(box["data"]) == {"метка": 1} and str(sword) == go_t.box, (box, sword)
     await py_m.close()
+
+
+async def test_prepared_seeds_in_turn_like_python(server):
+    """Заготовленные жесты в шаге хода забирает Go: стадия по ходу и мастеру шагов, пустые слоты по порядку
+    JSON, уже сделанный бросок, пустой запас. Если шаг не принят (отказ правил, правила молчат, отказ операции)
+    или ушёл Python, жесты возвращаются в начало запаса."""
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, go_t.a), "py": (py_t, py_a)}
+    images = ["data:image/png;base64," + base64.b64encode(b"\x89PNG" + bytes([65 + n]) * (40 + n)).decode()
+              for n in range(9)]
+    names = {image: f"жест{n}" for n, image in enumerate(images)}
+    for n, image in enumerate(images):
+        raw = base64.b64decode(image.split(",", 1)[1])
+        for digest in (hashlib.sha256(image.encode()).hexdigest(), hashlib.sha256(raw).hexdigest()):
+            names["image:" + digest] = f"жест{n}"
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        for t in (go_t, py_t):
+            t.village = await t.open_scene("Деревня")
+            for hero in ("Бран", "Искра"):
+                await t.m.act("move_character_to_scene", scene_id=t.village, character_id=t.hero(hero))
+            await t.settle()
+            for n, image in enumerate(images):
+                await conn.execute(
+                    "INSERT INTO prepared_roll_seed (id, player_id, position, image) SELECT $1, id, $2, $3 FROM player"
+                    " WHERE game_session_id = $4 AND user_id = $5", uuid.uuid4(), n, image, uuid.UUID(t.session_id), t.p1.id)
+    finally:
+        await conn.close()
+    labels = {"go": {}, "py": {}}
+    asked = {"go": [], "py": []}
+
+    def side_of(request) -> str | None:
+        scene = (request.get("scene") or {}).get("id")
+        return "go" if scene == go_t.village else "py" if scene == py_t.village else None
+
+    def masked(t, value):
+        side = "go" if t is go_t else "py"
+        text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        for image, name in names.items():
+            text = text.replace(image, name)
+        known = {t.session_id: "сессия", t.village: "Деревня", str(t.gm.id): "мастер", str(t.p1.id): "a",
+                 str(t.p2.id): "b", t.hero("Бран"): "Бран", t.hero("Искра"): "Искра", t.npc("Волк"): "Волк",
+                 t.launched_id: "сценарий"}
+        known.update({v: k for k, v in labels[side].items()})
+        for old, new in known.items():
+            text = text.replace(old, new)
+        for person, label in ((t.gm, "Мастер"), (t.p1, "Первый"), (t.p2, "Вторая")):
+            text = text.replace(person.name, label)
+        seen: dict[str, str] = {}
+        text = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+                      lambda m: seen.setdefault(m.group(0), f"id{len(seen)}"), text)
+        text = re.sub(r'"(dt|created_at|changed_at|game_time|datetime)": "[^"]*"', r'"\1": "время"', text)
+        return json.loads(text)
+
+    async def state(t) -> dict:
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            sid = uuid.UUID(t.session_id)
+            actions = [json.loads(r["body"]) for r in await conn.fetch(
+                "SELECT body::text AS body FROM session_action WHERE session_id = $1"
+                " ORDER BY coalesce((body->>'_position')::int, 0)", sid)]
+            stock = [r["image"] for r in await conn.fetch(
+                """SELECT s.image FROM prepared_roll_seed s JOIN player p ON p.id = s.player_id
+                WHERE p.game_session_id = $1 AND p.user_id = $2 ORDER BY s.position, s.created_at, s.id""", sid, t.p1.id)]
+            positions = [r["position"] for r in await conn.fetch(
+                """SELECT s.position FROM prepared_roll_seed s JOIN player p ON p.id = s.player_id
+                WHERE p.game_session_id = $1 AND p.user_id = $2 ORDER BY s.position""", sid, t.p1.id)]
+            gestures = await conn.fetchval("SELECT count(*) FROM roll_gesture WHERE session_id = $1", sid)
+        finally:
+            await conn.close()
+        return masked(t, {"actions": actions, "stock": stock, "positions": positions, "gestures": gestures})
+
+    def rules(start: dict, step=None):
+        def run(request):
+            side = side_of(request)
+            if side is None:
+                return None
+            asked[side].append(masked(go_t if side == "go" else py_t, request))
+            if request["kind"] == "start":
+                return {"ok": True, "workflow": {"actionKey": request["actionKey"], **start}, "participantIds": []}
+            done = dict(step(request) if step else {})
+            done.setdefault("ok", True)
+            done.setdefault("workflow", request["workflow"])
+            return done
+        return run
+
+    def refusing(_request):
+        return {"ok": False, "issues": [{"path": "", "message": "нельзя", "level": "error"}]}
+
+    def failing_op(_request):
+        return {"operations": [{"op": "item.remove", "id": str(uuid.uuid5(uuid.NAMESPACE_DNS, "нет"))}]}
+
+    def broken(_request):
+        return {"operations": [{"op": "item.remove"}]}
+
+    def own_line(request):
+        own = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"строка-{side_of(request)}"))
+        return {"logEvents": [{"log_type": "action_text", "text": "свой id", "id": own}]}
+
+    damage = {"stageKey": "perform_move.damage_roll"}
+    terrify = {"stageKey": "gumshoe.terrify.roll"}
+    manifest = {"stageKey": "свой", "stageData": {"wizard": {"currentKey": "perform_move.change_manifest"}}}
+    initiative = {"stageKey": "initiative.roll"}
+    rolled = {"stageKey": "perform_move.roll", "context": {"entry": {"roll": {"dice": [1, 2]}}}}
+    attack = {"stageKey": "свой", "stageData": {"wizard": {"currentKey": "gumshoe.attack.roll"}}}
+    free = {"stageKey": "common.free_dice_roll.roll"}
+    use = {"usePreparedSeed": True}
+    # (что, ход, вход, правила): «start» начинает ход. Отдать Python Go должен только отмеченные шаги.
+    steps = [
+        ("start", "D", None, rules(damage)),
+        ("submit_action_step", "D", {**use, "rollsById": {"z": {"committed": True}, "a": {"committed": True, "roll_seed": "есть"},
+                                                          "m": {"committed": 1}, "q": {"committed": False}, "s": "строка"}},
+         rules(damage)),
+        ("start", "T", None, rules(terrify)),
+        ("submit_action_step", "T", {**use, "seeds": {"b": "", "a": None, "c": "x", "d": 0}}, rules(terrify, refusing)),
+        ("submit_action_step", "T", {**use, "seeds": {"b": "", "a": None}}, "down"),
+        ("patch_action_step", "T", {**use, "seeds": {"b": "", "a": None}}, rules(terrify, refusing)),
+        ("patch_action_step", "T", {**use, "seeds": {"b": "", "a": None}}, rules(terrify)),
+        ("start", "M", None, rules(manifest)),
+        ("submit_action_step", "M", {**use, "_stageKey": "другая", "commit_roll": {"id": "r0"}}, rules(manifest)),
+        ("submit_action_step", "M", {**use, "_stageKey": "perform_move.change_manifest", "commit_roll": {"id": "r1"}},
+         rules(manifest)),
+        ("submit_action_step", "M", {**use, "commit_roll": {"id": "", "roll_seed": ""}}, rules(manifest)),
+        ("start", "I", None, rules(initiative)),
+        ("submit_action_step", "I", {**use, "op": "wait"}, rules(initiative)),
+        ("submit_action_step", "I", {**use, "op": "roll", "roll_seed": ""}, rules(initiative)),
+        ("start", "R", None, rules(rolled)),
+        ("submit_action_step", "R", {**use}, rules(rolled)),
+        ("start", "A", None, rules(attack)),
+        ("submit_action_step", "A", {**use, "canvas_seed": "своё"}, rules(attack)),
+        ("submit_action_step", "A", {**use}, rules(attack, failing_op)),
+        ("submit_action_step", "A", {**use, "_stageKey": 5}, rules(attack)),
+        ("submit_action_step", "A", {**use}, rules(attack, broken)),
+        ("patch_action_step", "T", {**use, "seeds": {"b": ""}}, rules(terrify, own_line)),
+        ("start", "F", None, rules(free)),
+        ("submit_action_step", "F", {"usePreparedSeed": 0, "x": 1}, rules(free)),
+        ("submit_action_step", "F", {**use}, rules(free)),
+        ("submit_action_step", "F", {**use}, rules(free)),
+        ("submit_action_step", "F", {**use}, rules(free)),
+    ]
+    handed = {19, 20, 21}
+    try:
+        for n, (kind, label, data, answer) in enumerate(steps):
+            answers, stocks = [], []
+            for side in ("go", "py"):
+                t, seat = sides[side]
+                server.rules.down = answer == "down"
+                server.rules.answer = rules({}) if answer == "down" else answer
+                conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+                try:
+                    query = "SELECT body->>'id' AS id FROM session_action WHERE session_id = $1"
+                    if kind == "start":
+                        known = {r["id"] for r in await conn.fetch(query, uuid.UUID(t.session_id))}
+                        ack = await seat.ack(await seat.send("run_scene_action", scene_id=t.village,
+                                                             action_key="common.free_dice_roll"))
+                        labels[side][label] = next((r["id"] for r in await conn.fetch(query, uuid.UUID(t.session_id))
+                                                    if r["id"] not in known), None)
+                        assert labels[side][label], f"{n} {side}: ход не начат, {ack}"
+                    else:
+                        mark = server.log_path.stat().st_size
+                        ack = await seat.ack(await seat.send(kind, action_id=labels[side][label], input=data))
+                        if side == "go":
+                            text = server.log_path.read_bytes()[mark:].decode(errors="replace")
+                            gave = any("действие отдано Python" in line and t.session_id in line
+                                       for line in text.splitlines())
+                            assert gave == (n in handed), f"{n}: Go {'отдал' if gave else 'взял'} шаг"
+                finally:
+                    await conn.close()
+                answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+                stocks.append((await state(t))["stock"])
+            assert answers[0] == answers[1], f"{n}: Go {answers[0]}, Python {answers[1]}"
+            assert stocks[0] == stocks[1], f"{n}: запас Go {stocks[0]}, Python {stocks[1]}"
+    finally:
+        await server.rules.recover()
+
+    def once(requests: list) -> list:
+        return [r for i, r in enumerate(requests) if i == 0 or r != requests[i - 1]]
+
+    assert once(asked["go"]) == once(asked["py"]), differ(once(asked["go"]), once(asked["py"]))
+    go, py = await state(go_t), await state(py_t)
+    assert go == py, differ(go, py)
+    inputs = [r["input"] for r in once(asked["go"]) if r["kind"] != "start"]
+    assert inputs[0]["rollsById"]["z"]["roll_seed"] == "жест0" and inputs[0]["rollsById"]["m"]["roll_seed"] == "жест1", inputs[0]
+    assert "roll_seed" not in inputs[0]["rollsById"]["q"] and "usePreparedSeed" not in inputs[0], inputs[0]
+    assert inputs[1]["seeds"] == {"b": "жест2", "a": "жест3", "c": "x", "d": "жест4"}, inputs[1]
+    assert go["stock"] == [f"жест{n}" for n in range(9 - len(go["stock"]), 9)], go["stock"]
+    await py_a.close()
 
 
 async def test_session_finish_answers_like_python(server):
