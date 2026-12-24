@@ -18,6 +18,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/progress.sh
+source "$ROOT/scripts/progress.sh"
+# Сколько шёл каждый этап в прошлый раз: отсюда оценка, когда всё закончится.
+TIMES_FILE="$ROOT/.git/ship-prod.times"
 
 PROD_HOST="${PROD_HOST:-shurik@2.26.229.198}"
 PROD_DIR="${PROD_DIR:-~/RPGApp}"
@@ -124,6 +128,7 @@ do_push() {
 WORK=""
 REGISTRY=""
 cleanup() {
+  _p_ticker_stop
   [[ -z "$REGISTRY" ]] || docker rm -fv "$REGISTRY" >/dev/null 2>&1 || true
   [[ -z "$WORK" ]] || rm -rf "$WORK"
 }
@@ -135,16 +140,23 @@ build_images() {
   REVISION="$(git rev-parse "origin/$PROD_BRANCH")"
   WORK="$(mktemp -d)"
   git archive "$REVISION" | tar -x -C "$WORK"
-  # Обязательные переменные compose нужны только при запуске, сборке хватит любых.
-  grep -o '\${[A-Z_]*:?' "$WORK/compose.prod.yml" | sort -u | sed 's/^\${\(.*\):?$/\1=build/' > "$WORK/.env"
+  # Переменные compose нужны только при запуске, сборке хватит любых. Без них compose
+  # засыпает вывод предупреждениями, поэтому заглушки — всем, у кого нет своего значения.
+  grep -oE '\$\{[A-Z_]+(:\?|\})' "$WORK/compose.prod.yml" | sed -E 's/^\$\{([A-Z_]+).*/\1=build/' | sort -u > "$WORK/.env"
+  local compose=(docker compose --project-directory "$WORK" -f "$WORK/compose.prod.yml")
 
   log "Building $(git log -1 --oneline "$REVISION")"
   # По одному образу: все сразу (Next, Go, Python) съедают память машины целиком.
-  local service
-  for service in $(docker compose --project-directory "$WORK" -f "$WORK/compose.prod.yml" config --services); do
-    docker compose --project-directory "$WORK" -f "$WORK/compose.prod.yml" build "$service"
+  local services service i=0
+  mapfile -t services < <("${compose[@]}" config --services 2>/dev/null)
+  for service in "${services[@]}"; do
+    i=$((i + 1))
+    part "build:$service" "образ $i/${#services[@]}: $service"
+    if ! "${compose[@]}" build "$service" 2> >(grep -v 'level=warning' >&2); then
+      die "build $service failed"
+    fi
   done
-  mapfile -t IMAGES < <(docker compose --project-directory "$WORK" -f "$WORK/compose.prod.yml" config --images | grep '^rpgzona/' | sort -u)
+  mapfile -t IMAGES < <("${compose[@]}" config --images 2>/dev/null | grep '^rpgzona/' | sort -u)
 }
 
 # Образы едут через временный реестр и SSH: так передаются только слои, которых на проде ещё нет.
@@ -153,13 +165,14 @@ send_images() {
   REGISTRY="$(docker run -d -p 127.0.0.1::5000 registry:2)"
   port="$(docker port "$REGISTRY" 5000/tcp | sed 's/.*://')"
   until curl -sf "http://127.0.0.1:$port/v2/" >/dev/null; do sleep 0.5; done
+  part send:local "образы во временный реестр"
   for image in "${IMAGES[@]}"; do
     docker tag "$image" "127.0.0.1:$port/$image"
     docker push -q "127.0.0.1:$port/$image"
     docker image rm "127.0.0.1:$port/$image" >/dev/null
   done
 
-  log "Sending images to ${PROD_HOST}"
+  part send:remote "прод забирает новые слои (${#IMAGES[@]} образов)"
   ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -R "127.0.0.1:$port:127.0.0.1:$port" "$PROD_HOST" \
     bash -s -- "$port" "${IMAGES[@]}" <<'REMOTE'
 set -euo pipefail
@@ -169,7 +182,12 @@ if pgrep -f '[.]/deploy.sh' >/dev/null; then
 fi
 port="$1"; shift
 # Сначала приезжает всё, потом меняются метки: обрыв связи не оставит половину новых образов.
-for image in "$@"; do docker pull -q "127.0.0.1:$port/$image"; done
+n=0
+for image in "$@"; do
+  n=$((n + 1)); started=$SECONDS
+  docker pull -q "127.0.0.1:$port/$image" >/dev/null
+  echo "[$(date +%H:%M:%S)]      на проде $n/$#: $image ($((SECONDS - started))с)"
+done
 for image in "$@"; do
   docker tag "127.0.0.1:$port/$image" "$image"
   docker image rm "127.0.0.1:$port/$image" >/dev/null
@@ -179,13 +197,23 @@ REMOTE
 
 # deploy.sh идёт под nohup: пропадёт связь — он доработает сам.
 do_remote_deploy() {
+  step build "Сборка образов здесь"
   build_images
+  step send "Отправка образов на прод"
   send_images
-  log "Running deploy.sh on ${PROD_HOST}"
+  step deploy "deploy.sh на проде (у него свои этапы и оценка)"
   ssh -o BatchMode=yes -o ServerAliveInterval=15 "$PROD_HOST" bash -s -- "$PROD_DIR" "$PROD_BRANCH" "$REVISION" <<'REMOTE'
 set -euo pipefail
 cd "${1/#\~/$HOME}"
-git fetch -q origin "$2"
+# 24.12.2026 соединение с GitHub замолчало, и fetch висел 12 минут. Keepalive обрывает
+# мёртвое соединение за полминуты, дальше ещё попытка.
+export GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"
+for attempt in 1 2 3; do
+  git fetch -q origin "$2" && break
+  ((attempt < 3)) || { echo "git fetch не прошёл три раза" >&2; exit 1; }
+  echo "[$(date +%H:%M:%S)] git fetch не ответил, попытка $((attempt + 1))" >&2
+  sleep 5
+done
 git checkout -q "$2"
 git merge -q --ff-only "$3"
 log="$HOME/rpgapp-deploy.log"
@@ -198,17 +226,23 @@ REMOTE
 
 case "$MODE" in
   commit-push-deploy)
+    progress_init "$TIMES_FILE" push build send deploy
+    step push "Коммит и пуш"
     do_commit
     do_push
     do_remote_deploy
     ;;
   push-deploy)
+    progress_init "$TIMES_FILE" push build send deploy
+    step push "Пуш"
     do_push
     do_remote_deploy
     ;;
   deploy-only)
+    progress_init "$TIMES_FILE" build send deploy
     do_remote_deploy
     ;;
 esac
 
+progress_finish
 log "Done"
