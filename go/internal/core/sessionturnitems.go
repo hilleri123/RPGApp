@@ -51,6 +51,31 @@ func planID(node *otree) (uuid.UUID, error, bool) {
 	return uuid.Nil, nil, false
 }
 
+// planQty — количество предмета: Python берёт int(qty), так что годится и целое строкой ("2", " -3 ").
+// Строку, которую int() разбирает сложнее (подчёркивания, не ASCII-цифры), дробь и bool Go не берёт.
+// text — как количество выведет f-строка: у строки — она сама.
+func planQty(node *otree) (*int, string, bool) {
+	if node != nil && node.kind == 0 {
+		if s, ok := strictString(node.raw); ok {
+			digits := strings.TrimSpace(s)
+			body := strings.TrimLeft(digits, "+-")
+			if len(digits)-len(body) > 1 || body == "" || strings.Trim(body, "0123456789") != "" {
+				return nil, "", false
+			}
+			n, err := strconv.Atoi(digits)
+			if err != nil {
+				return nil, "", false
+			}
+			return &n, s, true
+		}
+	}
+	n, ok := planInt(node)
+	if n == nil {
+		return n, "", ok
+	}
+	return n, strconv.Itoa(*n), ok
+}
+
 // planInt — необязательное целое: нет или null — nil. Дробь, строку и bool Go не берёт.
 func planInt(node *otree) (*int, bool) {
 	if node == nil || node.isNull() {
@@ -123,13 +148,13 @@ func planItemOp(op *turnOp, t *otree) (stop, ok bool) {
 		if !ok {
 			return false, false
 		}
-		if op.qty, ok = planInt(t.get("qty")); !ok {
+		if op.qty, _, ok = planQty(t.get("qty")); !ok {
 			return false, false
 		}
 		op.to = to
 		return to.refuses(), true
 	case "item.remove":
-		if op.qty, ok = planInt(t.get("qty")); !ok {
+		if op.qty, op.qtyText, ok = planQty(t.get("qty")); !ok {
 			return false, false
 		}
 		return false, true
@@ -181,7 +206,7 @@ func planItemOp(op *turnOp, t *otree) (stop, ok bool) {
 				item.tags = append(item.tags, s)
 			}
 		}
-		if item.qty, ok = planInt(given.get("qty")); !ok {
+		if item.qty, _, ok = planQty(given.get("qty")); !ok {
 			return false, false
 		}
 		op.item = item
@@ -307,7 +332,7 @@ func (o *turnOps) removeOp(ctx context.Context, op turnOp) error {
 		have = link.qty
 	}
 	if op.qty != nil && (*op.qty <= 0 || *op.qty > have) {
-		return refuseOp("«%s»: есть %d, убрать %d нельзя", name, have, *op.qty)
+		return refuseOp("«%s»: есть %d, убрать %s нельзя", name, have, op.qtyText)
 	}
 	if op.qty != nil && *op.qty < have {
 		_, err := o.tx.Exec(ctx, `UPDATE inventory_item SET qty = $2 WHERE id = $1`, link.id, have-*op.qty)

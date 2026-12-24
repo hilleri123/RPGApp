@@ -47,6 +47,7 @@ type turnOp struct {
 	bad   error // отказ, который Python дал бы на этой операции (после прежних)
 
 	qty              *int       // item.move, item.remove
+	qtyText          string     // item.remove: как количество напишет f-строка Python
 	to               *opTarget  // item.move, item.add
 	item             *newItemOp // item.add
 	currency, reason string     // money.add

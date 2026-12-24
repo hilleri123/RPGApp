@@ -9565,7 +9565,7 @@ async def test_action_item_money_operations_like_python(server):
         finally:
             await conn.close()
 
-    handed = {25}
+    handed: set[int] = set()
     try:
         for n, make in enumerate(cases):
             answers = []

@@ -77,7 +77,8 @@ async def test_scoundrel_sneaks_with_help(score):
         cost = deed.now()["context"]["resist"]["stressCost"]
         await eventually(lambda: sheet(t, "Бран")["stress"] == 2 + cost, what="цена сопротивления")
     await deed.step(t.m, "completed", summary="Прошёл по крыше")
-    assert len(rolls(t.a, deed)) == (2 if deed.now()["context"]["resist"] else 1), "броски в журнале"
+    want = 2 if deed.now()["context"]["resist"] else 1
+    await eventually(lambda: len(rolls(t.a, deed)) == want, what="броски в журнале")
     await t.settle()
 
 
