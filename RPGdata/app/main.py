@@ -32,7 +32,6 @@ async def lifespan(app: FastAPI):
     await asyncio.wait({moving}, timeout=15)
     from app.services import outbox
     from app.services.change_scheduler import scheduler
-    from app.services.table_room import watch_music
 
     from app.managers.lobby_manager import give_lobbies_a_lifetime
 
@@ -47,7 +46,7 @@ async def lifespan(app: FastAPI):
             logger.info("merge_scenes_for_players turned off in %s saved games", count)
     except Exception:
         logger.exception("turning off merge_scenes_for_players failed")
-    music = asyncio.create_task(watch_music())
+    # Музыку из замолчавшей комнаты возвращает в браузеры ядро на Go (tablestate.go).
     events = asyncio.create_task(outbox.publisher())
     from app.services.session_live_sync import listen_core_changes
 
@@ -59,7 +58,6 @@ async def lifespan(app: FastAPI):
         await scheduler.stop()
         listener.cancel()
         moving.cancel()
-        music.cancel()
         events.cancel()
         from_go.cancel()
         await rabbitmq.close()

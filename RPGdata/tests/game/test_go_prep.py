@@ -9613,3 +9613,42 @@ async def test_object_changes_like_python(server):
     assert dropped(py_t) > 0, "сокету Go мимо Python журнал не пришёл бы дважды"
     await py_m.close()
     await py_a.close()
+
+
+async def test_silent_table_gives_music_back(server):
+    """Сервис стола замолчал дольше 15 секунд — Go возвращает музыку в браузеры, как watch_music у Python."""
+    from stand import eventually
+    from test_auth import service_token
+    import time
+    import redis.asyncio as aioredis
+    table = await world.Table(server).gather(extras=True)
+    await table.start()
+    bridge = await service_token(server, "table-bridge", "dev-table-bridge")
+    go_http = httpx.AsyncClient(base_url=server.http, headers=bridge, timeout=30)
+    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+    other, fresh = str(uuid.uuid4()), str(uuid.uuid4())
+    try:
+        m, sid = table.m, table.session_id
+        key = f"launched:{table.launched_id}"
+
+        async def via() -> str:
+            return json.loads(await client.execute_command("JSON.GET", key, "$.audio_player.via"))[0]
+
+        done = await go_http.post("/internal/tables/state", json={"rooms": {f"session:{sid}": {"music": True}}})
+        assert done.status_code == 200 and await via() == "jitsi", done.text
+        await eventually(lambda: m.init["audio_player"].get("via") == "jitsi", what="музыка в комнате")
+        # Сервис молчит: последняя отметка — 20 секунд назад. Рядом — игра, которой нет, кривой id
+        # и свежая отметка: её трогать нельзя.
+        await client.hset("table:heard", mapping={sid: time.time() - 20, other: time.time() - 20,
+                                                   "криво": time.time() - 20, fresh: time.time()})
+        await eventually(lambda: m.init["audio_player"].get("via") == "web", timeout=15,
+                         what="музыка снова в браузерах")
+        assert await via() == "web"
+        heard = await client.hgetall("table:heard")
+        assert sid not in heard and other not in heard and "криво" not in heard, heard
+        assert fresh in heard, heard
+    finally:
+        await client.hdel("table:heard", sid, other, "криво", fresh)
+        await client.aclose()
+        await go_http.aclose()
+        await table.close()

@@ -22,7 +22,7 @@ import (
 // очередь переключается между браузерами и комнатой. Лобби: не стало ли игрой, а ссылка на
 // комнату ложится в лобби.
 //
-// Возврат музыки в браузеры, когда сервис замолчал (watch_music), пока делает Python.
+// Когда сервис замолчал, музыка возвращается в браузеры: watchMusic.
 
 const (
 	tableHeard = "table:heard"
@@ -72,7 +72,6 @@ func tableRooms(raw []byte) ([]tableRoom, bool) {
 	}
 	return out, true
 }
-
 
 func (s *Server) tablesState(w http.ResponseWriter, r *http.Request) {
 	if err := s.requireService(r, "table"); err != nil {
@@ -202,7 +201,7 @@ func (s *Server) showRoom(ctx context.Context, lobby, roomURL, password string) 
 }
 
 // noteMusic — _note_music: слышна ли музыка игры в комнате. Когда это меняется, очередь
-// переключается; пока слышна, отметка времени свежая — по ней Python вернёт музыку в браузеры.
+// переключается; пока слышна, отметка времени свежая — по ней watchMusic вернёт музыку в браузеры.
 func (s *Server) noteMusic(ctx context.Context, sid uuid.UUID, heard bool) error {
 	known, err := s.Redis.HExists(ctx, tableHeard, sid.String()).Result()
 	if err != nil {
@@ -351,4 +350,58 @@ func (s *Server) audioSnapshot(ctx context.Context, sid uuid.UUID) (any, error) 
 		set("playing", player.Playing).
 		set("position_sec", pyFloat(float64(player.PositionSec))).
 		set("position_at", at), nil
+}
+
+const (
+	musicCheck = 5 * time.Second
+	// musicSilence — сколько сервис стола может молчать, пока музыка ещё считается в комнате.
+	musicSilence = 15 * time.Second
+)
+
+// watchMusic — watch_music: раз в 5 секунд.
+func (s *Server) watchMusic(ctx context.Context) {
+	t := time.NewTicker(musicCheck)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if err := s.reclaimMusic(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			s.Log.Warn("не проверить, где слышна музыка", "err", err)
+		}
+	}
+}
+
+// reclaimMusic — reclaim_music: сервис стола замолчал — музыка снова в браузерах, игра идёт дальше.
+func (s *Server) reclaimMusic(ctx context.Context, now time.Time) error {
+	heard, err := s.Redis.HGetAll(ctx, tableHeard).Result()
+	if err != nil {
+		return err
+	}
+	for raw, seen := range heard {
+		at, err := strconv.ParseFloat(seen, 64)
+		if err != nil {
+			// float() у Python упал бы на всём обходе; здесь пропускаем одну игру.
+			s.Log.Warn("отметка музыки не число", "session", raw, "value", seen)
+			continue
+		}
+		if float64(now.UnixMicro())/1e6-at <= musicSilence.Seconds() {
+			continue
+		}
+		s.Log.Warn("сервис стола молчит, музыка сессии снова в браузерах", "session", raw)
+		sid, err := uuid.Parse(raw)
+		if err != nil {
+			// Такой игры нет: Python тоже лишь снял бы отметку.
+			if err := s.Redis.HDel(ctx, tableHeard, raw).Err(); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := s.noteMusic(ctx, sid, false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
