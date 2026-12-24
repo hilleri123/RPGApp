@@ -24,6 +24,12 @@ services:
         condition: service_healthy
 
   app:
+    # Ядро на Python. Ядро на Go работает без него (CORE_PYTHON=off), поэтому сервис
+    # поднимается только с профилем python. Вернуть его: в .env
+    #   COMPOSE_PROFILES=python
+    #   CORE_PYTHON=on
+    # и ./deploy.sh --skip-pull --no-build.
+    profiles: ["python"]
     build:
       context: ./RPGdata
       target: prod
@@ -81,8 +87,8 @@ services:
       - media_data:/app/media
 
   core:
-    # Ядро на Go. Входная дверь: переехавшие ручки обслуживает само, остальное отдаёт app.
-    mem_limit: 128m
+    # Ядро на Go. Без Python ведёт всё само; с CORE_PYTHON=on незнакомое отдаёт app.
+    mem_limit: 256m
     cpus: 1
     build:
       context: ./go
@@ -99,6 +105,7 @@ services:
       SECRET_KEY: ${SECRET_KEY}
       AUTH_URL: http://auth:8091
       AUTH_SECRET_CORE: "${AUTH_SECRET_CORE:?его создаёт deploy.sh}"
+      CORE_PYTHON: ${CORE_PYTHON:-off}
       PYTHON_URL: http://app:8000
       RULES_URL: http://rules:8095
       MEDIA_ROOT: /app/media
@@ -116,8 +123,14 @@ services:
     ports:
       - "6601:8000"
     depends_on:
-      app:
-        condition: service_started
+      migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
       auth:
         condition: service_started
       rules:
@@ -192,8 +205,8 @@ services:
         max-size: "10m"
         max-file: "3"
     depends_on:
-      app:
-        condition: service_healthy
+      core:
+        condition: service_started
 
 
   db:
@@ -295,7 +308,7 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
-      app:
+      core:
         condition: service_started
     logging:
       driver: "json-file"
@@ -316,7 +329,7 @@ services:
       MASTER_API_URL: http://core:8000/v1
       TZ: Europe/Moscow
     depends_on:
-      app:
+      core:
         condition: service_started
     logging:
       driver: "json-file"
@@ -370,7 +383,7 @@ services:
     volumes:
       - transcript_data:/data
     depends_on:
-      app:
+      core:
         condition: service_started
       db:
         condition: service_healthy
