@@ -80,6 +80,7 @@ func run(log *slog.Logger) error {
 		TablePublicURL: strings.TrimRight(env("TABLE_PUBLIC_URL", "/table"), "/"),
 		FeedbackDir:    os.Getenv("DEV_FEEDBACK_DIR"),
 		Python:         python,
+		PythonShell:    strings.EqualFold(os.Getenv("CORE_SESSION_SHELL"), "python"),
 		Rules:          &core.Rules{URL: env("RULES_URL", "http://rules:8095"), HTTP: web, Log: log},
 		Media: &core.Media{Root: env("MEDIA_ROOT", "/app/media"), URLPrefix: env("MEDIA_URL_PREFIX", "/media"),
 			BaseURL: env("BASE_URL", "http://localhost:6602/api")},

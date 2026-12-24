@@ -40,6 +40,8 @@ type Server struct {
 	FeedbackDir string
 	// Python — адрес ядра на Python: всё, что ещё не переехало.
 	Python *url.URL
+	// PythonShell — оболочку и пакеты стола клиенту отдаёт Python, а Go только сверяет (CORE_SESSION_SHELL=python).
+	PythonShell bool
 	// Rules — сервис правил: проверка карточек.
 	Rules *Rules
 	// Media — файлы картинок, общий с Python том /media.

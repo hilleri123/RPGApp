@@ -7,7 +7,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -15,28 +14,13 @@ import (
 
 // session_update — пакет после действия: поля стола, которые не ходят журналом (уведомления,
 // игроки, настройки, плеер, рассылки, ответы, время, показ, рисунки, счётчики, «видел»).
-// Python строит его для каждого за столом. Пока пакеты шлёт он, Go собирает тот же пакет для тех
-// же полей и сверяет, как оболочку session_init.
+// Python строит его для каждого за столом, Go собирает свой пакет для тех же полей и отдаёт клиенту
+// вместо пакета Python, а расхождение пишет в журнал, как у оболочки session_init.
 
 func isSessionUpdate(raw []byte) bool {
 	head := raw[:min(len(raw), 64)]
 	return bytes.Contains(head, []byte(`"msg_type":"session_update"`)) ||
 		bytes.Contains(head, []byte(`"msg_type": "session_update"`))
-}
-
-func (s *Server) shadowSessionUpdate(ctx context.Context, pipe *sessionPipe, seq int, python []byte) {
-	session, user := pipe.session, pipe.user.ID
-	var head struct {
-		Role   string   `json:"role"`
-		Fields []string `json:"fields"`
-	}
-	if json.Unmarshal(python, &head) != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	built, err := s.sessionUpdate(ctx, session, user, head.Role, head.Fields)
-	s.shadowVerdict(pipe.trail, seq, "session_update", session, head.Role, head.Fields, built, err, python)
 }
 
 // masterUpdateFields — поля MasterSessionUpdate, которые не ходят журналом: их и сверяем.

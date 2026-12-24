@@ -9485,6 +9485,48 @@ async def test_prepared_seeds_in_turn_like_python(server):
     await py_a.close()
 
 
+async def test_session_shell_sent_by_go(server):
+    """Оболочку session_init и пакеты session_update клиенту собирает Go: Python по-прежнему шлёт свои,
+    но до клиента доходят сообщения Go, а сверка с Python идёт в журнал (sent=go)."""
+    t = await world.Table(server).gather()
+    await t.start()
+    mark = server.log_path.stat().st_size
+    seats = {"мастер": await t.gm.sit(t.session_id, "master"), "игрок": await t.p1.sit(t.session_id, "player")}
+    await seats["мастер"].act("master_set_player_color", player_id=seats["мастер"].init["players"][0]["id"],
+                              color="#00ff00")
+    for _ in range(100):
+        if all(any('"msg_type":"session_update"' in r for r in seat.shell_raw) for seat in seats.values()):
+            break
+        await asyncio.sleep(0.05)
+    for who, seat in seats.items():
+        kinds = [json.loads(r)["msg_type"] for r in seat.shell_raw]
+        assert kinds[0] == "session_init" and "session_update" in kinds, (who, kinds)
+    sent = sum(len(seat.shell_raw) for seat in seats.values())
+    lines: list[str] = []
+    for _ in range(60):
+        text = server.log_path.read_bytes()[mark:].decode(errors="replace")
+        lines = [line for line in text.splitlines() if t.session_id in line and ("session_init:" in line
+                                                                                  or "session_update:" in line)]
+        if len(lines) >= sent:
+            break
+        await asyncio.sleep(0.1)
+    assert len(lines) >= sent and all("sent=go" in line and "Go совпал с Python" in line for line in lines), lines
+
+    # Python держит снимок сценария в памяти, Go читает базу: имя, сменённое мимо ядра, видно только у Go.
+    # Значит, клиент получил оболочку Go. Расхождение со снимком Python тут ожидаемо.
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        await conn.execute("UPDATE scenario SET name = 'Тракт мимо ядра' WHERE id = $1", uuid.UUID(t.launched_id))
+    finally:
+        await conn.close()
+    late = await t.p2.sit(t.session_id, "player")
+    direct = await stand.Seat(t.gm, t.session_id, "master", python=True).open()
+    assert direct.init["session"]["name"] != "Тракт мимо ядра", direct.init["session"]
+    assert late.init["session"]["name"] == "Тракт мимо ядра", late.init["session"]
+    for seat in (*seats.values(), late, direct):
+        await seat.close()
+
+
 async def test_session_finish_answers_like_python(server):
     """Конец игры ведёт Go: итог персонажа в строке игрока, заявка на ту же строку с историей игр, персонаж
     и цвет на следующий подход, перенос кампании, мир запущенного сценария без игроков. Отказы — как у Python."""

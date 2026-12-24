@@ -75,12 +75,9 @@ func (s *Server) sessionSocket(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			init := kind == websocket.TextMessage && isSessionInit(raw)
-			if init {
-				raw := slices.Clone(raw)
-				go s.shadowSessionInit(ctx, pipe, pipe.trail.push(raw), raw)
-			} else if kind == websocket.TextMessage && isSessionUpdate(raw) {
-				raw := slices.Clone(raw)
-				go s.shadowSessionUpdate(ctx, pipe, pipe.trail.push(raw), raw)
+			if init || kind == websocket.TextMessage && isSessionUpdate(raw) {
+				// Оболочку и пакеты клиенту собирает Go; не собрал — уходит сообщение Python.
+				raw = s.shellFor(ctx, pipe, slices.Clone(raw), init)
 			} else if watch != nil && kind == websocket.TextMessage && isObjectChanges(raw) {
 				// Тот же человек сидит за столом и мимо Go: Python шлёт журнал всем его сокетам.
 				s.Log.Info("Python прислал журнал сокету Go, отброшен", "session", pipe.session, "user", user.ID)
