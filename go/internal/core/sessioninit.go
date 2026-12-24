@@ -33,9 +33,14 @@ func (s *Server) shadowSessionInit(ctx context.Context, session string, user uui
 		return
 	}
 	built, err := s.sessionInit(ctx, session, user, head.Role)
+	s.shadowVerdict("session_init", session, head.Role, nil, built, err, python)
+}
+
+// shadowVerdict — итог сверки в журнал: совпал, собрал не то или не взялся.
+func (s *Server) shadowVerdict(kind, session, role string, fields []string, built []byte, err error, python []byte) {
 	if err != nil {
-		s.Log.Info("session_init: Go не взялся, клиенту ушёл ответ Python", "session", session,
-			"role", head.Role, "reason", err.Error())
+		s.Log.Info(kind+": Go не взялся, клиенту ушёл ответ Python", "session", session,
+			"role", role, "fields", fields, "reason", err.Error())
 		return
 	}
 	var ours, theirs any
@@ -43,11 +48,11 @@ func (s *Server) shadowSessionInit(ctx context.Context, session string, user uui
 		return
 	}
 	if where := firstDiff(ours, theirs, ""); where != "" {
-		s.Log.Warn("session_init: Go собрал не то, что Python", "session", session, "role", head.Role,
+		s.Log.Warn(kind+": Go собрал не то, что Python", "session", session, "role", role, "fields", fields,
 			"where", where)
 		return
 	}
-	s.Log.Info("session_init: Go совпал с Python", "session", session, "role", head.Role)
+	s.Log.Info(kind+": Go совпал с Python", "session", session, "role", role, "fields", fields)
 }
 
 // firstDiff — путь к первому различию двух разобранных JSON; "" — одинаковы.
@@ -151,29 +156,7 @@ type initState struct {
 }
 
 func (s *Server) sessionInit(ctx context.Context, session string, user uuid.UUID, role string) ([]byte, error) {
-	sid, err := uuid.Parse(session)
-	if err != nil || len(session) != 36 {
-		return nil, unsure("id сессии")
-	}
-	w, err := s.loadLive(ctx, sid)
-	if err != nil {
-		return nil, err
-	}
-	switch {
-	case w == nil:
-		return nil, unsure("нет документа стола")
-	case w.launched == nil:
-		return nil, unsure("старая игра без запущенного сценария")
-	case w.docLists || !w.scenesStored:
-		return nil, unsure("списки стола ещё в документе")
-	}
-	master := w.master == user
-	switch {
-	case role == "master" && !master, role == "player" && (master || !w.isPlayer(user)),
-		role != "master" && role != "player":
-		return nil, unsure("роль %q", role)
-	}
-	st, err := s.initState(ctx, w)
+	st, master, err := s.tableFor(ctx, session, user, role)
 	if err != nil {
 		return nil, err
 	}
@@ -181,6 +164,34 @@ func (s *Server) sessionInit(ctx context.Context, session string, user uuid.UUID
 		return s.masterInit(ctx, st)
 	}
 	return s.playerInit(ctx, st, user)
+}
+
+// tableFor — стол глазами человека: мир, документ по моделям и мастер ли он.
+func (s *Server) tableFor(ctx context.Context, session string, user uuid.UUID, role string) (*initState, bool, error) {
+	sid, err := uuid.Parse(session)
+	if err != nil || len(session) != 36 {
+		return nil, false, unsure("id сессии")
+	}
+	w, err := s.loadLive(ctx, sid)
+	if err != nil {
+		return nil, false, err
+	}
+	switch {
+	case w == nil:
+		return nil, false, unsure("нет документа стола")
+	case w.launched == nil:
+		return nil, false, unsure("старая игра без запущенного сценария")
+	case w.docLists || !w.scenesStored:
+		return nil, false, unsure("списки стола ещё в документе")
+	}
+	master := w.master == user
+	switch {
+	case role == "master" && !master, role == "player" && (master || !w.isPlayer(user)),
+		role != "master" && role != "player":
+		return nil, false, unsure("роль %q", role)
+	}
+	st, err := s.initState(ctx, w)
+	return st, master, err
 }
 
 func (s *Server) initState(ctx context.Context, w *liveWorld) (*initState, error) {
@@ -533,60 +544,89 @@ func (s *Server) initFactories(ctx context.Context, scenario uuid.UUID) ([]facto
 	return out, nil
 }
 
-func (s *Server) masterInit(ctx context.Context, st *initState) ([]byte, error) {
+// masterPart — поле оболочки или пакета мастеру, как build_master_init и build_master_update.
+func (s *Server) masterPart(ctx context.Context, st *initState, field string) (json.RawMessage, error) {
 	w := st.w
-	factories, err := s.initFactories(ctx, w.scenario)
-	if err != nil {
-		return nil, err
+	switch field {
+	case "factories":
+		v, err := s.initFactories(ctx, w.scenario)
+		return mustJSON(v), err
+	case "counters":
+		v, err := s.initCounters(ctx, w.scenario)
+		return mustJSON(v), err
+	case "map_overlays":
+		v, err := s.initOverlays(ctx, st)
+		return mustJSON(v), err
+	case "observers":
+		v, err := convOr(listOf(mObserver), st.doc["observers"], "[]")
+		if err != nil {
+			return nil, unsure("наблюдатели: %v", err)
+		}
+		return v, nil
+	case "audio":
+		v, err := s.initAudio(ctx, w.scenario)
+		return mustJSON(v), err
+	case "session":
+		v, err := s.sessionMeta(ctx, st)
+		return mustJSON(v), err
+	case "timeline":
+		v, err := s.initTimeline(st)
+		return mustJSON(v), err
+	case "audio_player":
+		v, err := convOr(mAudioPlayer, st.doc["audio_player"], "{}")
+		if err != nil {
+			return nil, unsure("плеер: %v", err)
+		}
+		return v, nil
+	case "data_revealed_entities":
+		v, err := s.revealedData(ctx, *w.launched)
+		return mustJSON(v), err
+	case "message_replies":
+		replies := []ordered{}
+		for _, r := range st.replies {
+			if rawIsNull(r.get("deleted_at")) {
+				replies = append(replies, r)
+			}
+		}
+		return mustJSON(replies), nil
+	case "dispatches":
+		return mustJSON(orEmptyRaw(st.dispatchRaw)), nil
+	case "notifications":
+		return mustJSON(orEmptyRaw(st.notifications)), nil
+	case "players":
+		return st.playersRaw, nil
+	case "settings":
+		return st.settings, nil
+	case "presented_entity":
+		return st.presented, nil
 	}
-	counters, err := s.initCounters(ctx, w.scenario)
-	if err != nil {
-		return nil, err
-	}
-	overlays, err := s.initOverlays(ctx, st)
-	if err != nil {
-		return nil, err
-	}
-	observers, err := convOr(listOf(mObserver), st.doc["observers"], "[]")
-	if err != nil {
-		return nil, unsure("наблюдатели: %v", err)
-	}
-	audio, err := s.initAudio(ctx, w.scenario)
-	if err != nil {
-		return nil, err
-	}
-	meta, err := s.sessionMeta(ctx, st)
-	if err != nil {
-		return nil, err
-	}
-	timeline, err := s.initTimeline(st)
-	if err != nil {
-		return nil, err
-	}
-	player, err := convOr(mAudioPlayer, st.doc["audio_player"], "{}")
-	if err != nil {
-		return nil, unsure("плеер: %v", err)
-	}
-	revealed, err := s.revealedData(ctx, *w.launched)
-	if err != nil {
-		return nil, err
-	}
-	replies := []ordered{}
-	for _, r := range st.replies {
-		if rawIsNull(r.get("deleted_at")) {
-			replies = append(replies, r)
+	return nil, unsure("поле %q", field)
+}
+
+var (
+	emptyList = json.RawMessage("[]")
+	nullValue = json.RawMessage("null")
+)
+
+func (s *Server) masterInit(ctx context.Context, st *initState) ([]byte, error) {
+	msg := ordered{}.set("msg_type", "session_init").set("role", "master")
+	for _, f := range []string{"locations", "story_beats", "factories", "notes", "counters", "items", "characters",
+		"npcs", "scenes", "map_overlays", "dispatches", "message_replies", "notifications", "logs", "actions",
+		"observers", "players", "settings", "audio", "session", "timeline", "audio_queue", "audio_player",
+		"presented_entity", "data_revealed_entities"} {
+		switch f {
+		case "locations", "story_beats", "notes", "items", "characters", "npcs", "scenes", "logs", "audio_queue":
+			msg = msg.with(f, emptyList)
+		case "actions":
+			msg = msg.with(f, nullValue)
+		default:
+			v, err := s.masterPart(ctx, st, f)
+			if err != nil {
+				return nil, err
+			}
+			msg = msg.with(f, v)
 		}
 	}
-	empty := json.RawMessage("[]")
-	msg := ordered{}.set("msg_type", "session_init").set("role", "master").
-		with("locations", empty).with("story_beats", empty).set("factories", factories).
-		with("notes", empty).set("counters", counters).with("items", empty).with("characters", empty).
-		with("npcs", empty).with("scenes", empty).set("map_overlays", overlays).
-		set("dispatches", orEmptyRaw(st.dispatchRaw)).set("message_replies", replies).
-		set("notifications", orEmptyRaw(st.notifications)).with("logs", empty).with("actions", json.RawMessage("null")).
-		with("observers", observers).with("players", st.playersRaw).with("settings", st.settings).
-		set("audio", audio).set("session", meta).set("timeline", timeline).with("audio_queue", empty).
-		with("audio_player", player).with("presented_entity", st.presented).set("data_revealed_entities", revealed)
 	return json.Marshal(msg)
 }
 
@@ -671,123 +711,144 @@ func dispatchFor(d ordered, user string) bool {
 	return len(recipients) == 0 || slices.Contains(recipients, user)
 }
 
-func (s *Server) playerInit(ctx context.Context, st *initState, userID uuid.UUID) ([]byte, error) {
+// playerPart — поле оболочки или пакета игроку, как build_player_init и build_player_update.
+func (s *Server) playerPart(ctx context.Context, st *initState, userID uuid.UUID, field string) (json.RawMessage, error) {
 	w, user := st.w, userID.String()
-	scenes, err := st.playerScenes(user)
-	if err != nil {
-		return nil, err
-	}
-	allowed := map[string]bool{}
-	for _, sc := range scenes {
-		for _, c := range asList(sc["canvases"]) {
-			for _, m := range asList(asMap(c)["mask_ids"]) {
-				if id := uidOf(m); id != nil {
-					allowed[id.String()] = true
-				}
-			}
-		}
-	}
-	overlays, err := s.initOverlays(ctx, st)
-	if err != nil {
-		return nil, err
-	}
-	mine := []json.RawMessage{}
-	for _, o := range overlays {
-		if allowed[rawText(parseOrderedRaw(o).get("id"))] {
-			mine = append(mine, o)
-		}
-	}
-
-	active := map[string]bool{}
-	for _, p := range st.players {
-		if p.user != "" {
-			active[p.user] = true
-		}
-	}
-	dispatches := []ordered{}
-	for _, d := range st.dispatches {
-		if rawText(d.get("sender_role")) == "player" && !active[rawText(d.get("sender_id"))] {
-			continue
-		}
-		if !rawIsNull(d.get("revoked_at")) {
-			continue
-		}
-		if dispatchFor(d, user) {
-			dispatches = append(dispatches, d)
-		}
-	}
-	replies := []ordered{}
-	for _, r := range st.replies {
-		if rawIsNull(r.get("deleted_at")) && st.canSee(user, rawText(r.get("note_id"))) {
-			replies = append(replies, r)
-		}
-	}
-	notifications := []json.RawMessage{}
-	for _, n := range st.notifications {
-		var recipients []string
-		_ = json.Unmarshal(parseOrderedRaw(n).get("recipients"), &recipients)
-		if slices.Contains(recipients, user) {
-			notifications = append(notifications, n)
-		}
-	}
-
-	players := []json.RawMessage{}
-	var self json.RawMessage = json.RawMessage("null")
-	for _, p := range st.players {
-		if p.user != user {
-			players = append(players, mustJSON(p.body.with("character", json.RawMessage("null"))))
-			continue
-		}
-		rec, err := s.ownRecord(ctx, w, p)
+	switch field {
+	case "map_overlays":
+		scenes, err := st.playerScenes(user)
 		if err != nil {
 			return nil, err
 		}
-		players = append(players, rec)
-		if string(self) == "null" {
-			self = rec
+		allowed := map[string]bool{}
+		for _, sc := range scenes {
+			for _, c := range asList(sc["canvases"]) {
+				for _, m := range asList(asMap(c)["mask_ids"]) {
+					if id := uidOf(m); id != nil {
+						allowed[id.String()] = true
+					}
+				}
+			}
 		}
-	}
-
-	meta, err := s.sessionMeta(ctx, st)
-	if err != nil {
-		return nil, err
-	}
-	player, err := convOr(mAudioPlayer, st.doc["audio_player"], "{}")
-	if err != nil {
-		return nil, unsure("плеер: %v", err)
-	}
-	seen, _, err := s.playerSeen(ctx, *w.launched, userID)
-	if err != nil {
-		return nil, err
-	}
-	presented := json.RawMessage("null")
-	if !rawIsNull(st.presented) {
+		overlays, err := s.initOverlays(ctx, st)
+		if err != nil {
+			return nil, err
+		}
+		mine := []json.RawMessage{}
+		for _, o := range overlays {
+			if allowed[rawText(parseOrderedRaw(o).get("id"))] {
+				mine = append(mine, o)
+			}
+		}
+		return mustJSON(mine), nil
+	case "dispatches":
+		active := map[string]bool{}
+		for _, p := range st.players {
+			if p.user != "" {
+				active[p.user] = true
+			}
+		}
+		dispatches := []ordered{}
+		for _, d := range st.dispatches {
+			if rawText(d.get("sender_role")) == "player" && !active[rawText(d.get("sender_id"))] {
+				continue
+			}
+			if !rawIsNull(d.get("revoked_at")) {
+				continue
+			}
+			if dispatchFor(d, user) {
+				dispatches = append(dispatches, d)
+			}
+		}
+		return mustJSON(dispatches), nil
+	case "message_replies":
+		replies := []ordered{}
+		for _, r := range st.replies {
+			if rawIsNull(r.get("deleted_at")) && st.canSee(user, rawText(r.get("note_id"))) {
+				replies = append(replies, r)
+			}
+		}
+		return mustJSON(replies), nil
+	case "notifications":
+		notifications := []json.RawMessage{}
+		for _, n := range st.notifications {
+			var recipients []string
+			_ = json.Unmarshal(parseOrderedRaw(n).get("recipients"), &recipients)
+			if slices.Contains(recipients, user) {
+				notifications = append(notifications, n)
+			}
+		}
+		return mustJSON(notifications), nil
+	case "players", "self_player":
+		players := []json.RawMessage{}
+		self := nullValue
+		for _, p := range st.players {
+			if p.user != user {
+				players = append(players, mustJSON(p.body.with("character", nullValue)))
+				continue
+			}
+			rec, err := s.ownRecord(ctx, w, p)
+			if err != nil {
+				return nil, err
+			}
+			players = append(players, rec)
+			if string(self) == "null" {
+				self = rec
+			}
+		}
+		if field == "self_player" {
+			return self, nil
+		}
+		return mustJSON(players), nil
+	case "player_seen":
+		seen, _, err := s.playerSeen(ctx, *w.launched, userID)
+		return mustJSON(seen), err
+	case "presented_entity":
+		if rawIsNull(st.presented) {
+			return nullValue, nil
+		}
 		scene := rawText(parseOrderedRaw(st.presented).get("scene_id"))
 		for _, sc := range st.scenes {
 			if id := uidOf(sc["id"]); id != nil && id.String() == scene {
 				if st.sceneHas(sc, user) {
-					presented = st.presented
+					return st.presented, nil
 				}
 				break
 			}
 		}
+		return nullValue, nil
+	case "npcs", "items":
+		return s.playerEntities(ctx, st, userID, field)
+	case "session", "settings", "audio_player":
+		return s.masterPart(ctx, st, field)
 	}
+	return nil, unsure("поле %q", field)
+}
 
-	empty := json.RawMessage("[]")
-	msg := ordered{}.set("msg_type", "session_init").set("role", "player").
-		with("locations", empty).with("characters", empty).with("npcs", empty).with("items", empty).
-		with("scenes", empty).set("map_overlays", mine).set("dispatches", dispatches).with("notes", empty).
-		set("message_replies", replies).set("notifications", notifications).with("logs", empty).
-		with("actions", json.RawMessage("null")).set("players", players).set("session", meta).
-		with("self_player", self).with("settings", st.settings).with("audio_queue", empty).
-		with("audio_player", player).set("player_seen", seen).with("presented_entity", presented)
+func (s *Server) playerInit(ctx context.Context, st *initState, userID uuid.UUID) ([]byte, error) {
+	msg := ordered{}.set("msg_type", "session_init").set("role", "player")
+	for _, f := range []string{"locations", "characters", "npcs", "items", "scenes", "map_overlays", "dispatches",
+		"notes", "message_replies", "notifications", "logs", "actions", "players", "session", "self_player",
+		"settings", "audio_queue", "audio_player", "player_seen", "presented_entity"} {
+		switch f {
+		case "locations", "characters", "npcs", "items", "scenes", "notes", "logs", "audio_queue":
+			msg = msg.with(f, emptyList)
+		case "actions":
+			msg = msg.with(f, nullValue)
+		default:
+			v, err := s.playerPart(ctx, st, userID, f)
+			if err != nil {
+				return nil, err
+			}
+			msg = msg.with(f, v)
+		}
+	}
 	raw, err := json.Marshal(msg)
 	if err != nil {
 		return nil, err
 	}
 	return hidePrivateRaw(raw), nil
 }
-
 
 // ownRecord — _enrich_player_record со своим персонажем целиком: персонаж сценария вместо
 // копии из документа, теги — пометки мастера — пустые.
@@ -806,4 +867,3 @@ func (s *Server) ownRecord(ctx context.Context, w *liveWorld, p initPlayer) (jso
 	hero := parseOrderedRaw(mustJSON(innerCharacterOf(c))).with("tags", json.RawMessage("[]"))
 	return mustJSON(p.body.with("character", mustJSON(hero)).set("character_id", id)), nil
 }
-

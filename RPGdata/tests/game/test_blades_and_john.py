@@ -123,5 +123,5 @@ async def test_voices_fight_for_john(mind):
         assert charge() == winner["entityId"]
     else:
         await eventually(lambda: not charge(), what="Джон свободен")
-    assert len(rolls(leader, act)) == 1
+    await eventually(lambda: len(rolls(leader, act)) == 1, what="бросок в журнале")
     await t.settle()

@@ -9343,6 +9343,10 @@ async def test_session_init_matches_python(server):
         text = server.log_path.read_bytes()[since:].decode(errors="replace")
         return [line for line in text.splitlines() if "session_init:" in line and t.session_id in line]
 
+    def update_verdicts(since: int) -> list[str]:
+        text = server.log_path.read_bytes()[since:].decode(errors="replace")
+        return [line for line in text.splitlines() if "session_update:" in line and t.session_id in line]
+
     async def wait_verdicts(since: int, count: int) -> list[str]:
         for _ in range(100):
             got = verdicts(since)
@@ -9399,6 +9403,9 @@ async def test_session_init_matches_python(server):
     try:
         await conn.execute("UPDATE player_character SET tags = $2 WHERE id = $1", uuid.UUID(t.hero("Бран")),
                            json.dumps(["секрет"]))
+        # Волк — чужой партии: игрок не видит его, даже открытым в своей сцене.
+        await conn.execute("UPDATE npc SET tags = $2 WHERE id = $1", uuid.UUID(t.npc("Волк")),
+                           json.dumps(["party:other", "enemy"]))
         await conn.execute("INSERT INTO counter (id, scenario_id, name, value) VALUES ($1, $2, 'Тревога', 2)",
                            uuid.uuid4(), uuid.UUID(t.launched_id))
     finally:
@@ -9406,7 +9413,7 @@ async def test_session_init_matches_python(server):
     client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
     try:
         await client.publish("core:scenario_changed", json.dumps(
-            {"scenario_id": t.launched_id, "fields": ["characters", "counters"], "deleted_id": None}))
+            {"scenario_id": t.launched_id, "fields": ["characters", "counters", "npcs"], "deleted_id": None}))
     finally:
         await client.aclose()
     steps = [
@@ -9414,6 +9421,8 @@ async def test_session_init_matches_python(server):
         ("m", "add_scene", {"location_id": "place:Лес"}),
         ("m", "move_to_scene", {"scene_id": s1, "npc_id": "npc:Гоблин"}),
         ("m", "make_element_public", {"scene_id": s1, "npc_id": "npc:Гоблин", "public": True}),
+        ("m", "move_to_scene", {"scene_id": s1, "npc_id": "npc:Волк"}),
+        ("m", "make_element_public", {"scene_id": s1, "npc_id": "npc:Волк", "public": True}),
         ("m", "move_character_to_scene", {"scene_id": s1, "character_id": "hero:Бран"}),
         ("m", "move_character_to_scene", {"scene_id": s2, "character_id": "hero:Искра"}),
         ("m", "present_entity", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин", "data_access": "full"}),
@@ -9441,11 +9450,20 @@ async def test_session_init_matches_python(server):
         ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0, "mask_ids": ["overlay:дым"]}),
     ]
     refused = []
+    steps_mark = server.log_path.stat().st_size
     for i, (who, kind, raw) in enumerate(steps):
         seat = seats[who]
         ack = await seat.ack(await seat.send(kind, **await resolve(raw)))
         if ack.get("ok") is False:
             refused.append((i, kind))
+        # Пакеты session_update Go сверяет, получив их от Python: следующее действие ждёт сверки.
+        await asyncio.sleep(0.3)
+    updates = update_verdicts(steps_mark)
+    assert updates and all("Go совпал с Python" in line for line in updates), \
+        [line for line in updates if "Go совпал" not in line]
+    for field in ("map_overlays", "dispatches", "message_replies", "presented_entity", "audio_player", "settings",
+                  "observers", "timeline", "player_seen", "npcs"):
+        assert any(field in line for line in updates), (field, updates)
 
     # То, что сокет не пишет, но pydantic принимает: лишние ключи, целое вместо float, событие времени.
     client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
