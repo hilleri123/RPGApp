@@ -9675,3 +9675,152 @@ async def test_outbox_is_sent_by_go(server):
         await conn.execute("DELETE FROM outbox_event WHERE id = ANY($1)", ids)
         await client.aclose()
         await conn.close()
+
+
+async def test_observer_matches_python(server):
+    """Сокет наблюдателя держит Go и пропускает к Python как есть, а observer_init и observer_update
+    собирает рядом и сверяет: без сцены, со сценой, показом, скрытым НПС, объединёнными сценами,
+    своей локацией и после того, как код удалили."""
+    import websockets
+    import redis.asyncio as aioredis
+
+    t = await world.Table(server).gather(extras=True)
+    sockets: list[Any] = []
+    readers: list[asyncio.Task] = []
+    try:
+        await t.start()
+        m = t.m
+        await m.act("create_observer")
+        await stand.eventually(lambda: m.init.get("observers"), what="наблюдатель")
+        code = m.init["observers"][0]["code"]
+
+        def verdicts(since: int) -> list[str]:
+            text = server.log_path.read_bytes()[since:].decode(errors="replace")
+            return [line for line in text.splitlines() if "role=observer" in line
+                    and (t.session_id in line or 'session=""' in line)]
+
+        async def settle(since: int, at_least: int) -> list[str]:
+            last, calm = -1, 0
+            # Расхождение Go откладывает на 1.5 с: вдруг совпадёт со следующим пакетом.
+            for _ in range(150):
+                got = verdicts(since)
+                calm = calm + 1 if len(got) == last else 0
+                last = len(got)
+                if last >= at_least and calm >= 20:
+                    break
+                await asyncio.sleep(0.1)
+            return verdicts(since)
+
+        def good(line: str) -> bool:
+            return "Go совпал с Python" in line or "совпал со следующим пакетом" in line
+
+        got: dict[str, list[dict]] = {"go": [], "py": []}
+
+        async def read(side: str, ws: Any) -> None:
+            try:
+                async for raw in ws:
+                    got[side].append(json.loads(raw))
+            except websockets.ConnectionClosed:
+                pass
+
+        mark = server.log_path.stat().st_size
+        go = await websockets.connect(f"{server.ws}/session-obs/ws/{code}", max_size=None)
+        sockets.append(go)
+        readers.append(asyncio.create_task(read("go", go)))
+        def inits(side: str) -> list[dict]:
+            return [msg for msg in got[side] if msg["msg_type"] == "observer_init"]
+
+        await stand.eventually(lambda: len(inits("go")) == 1, what="оболочка через Go")
+        py = await websockets.connect(f"ws://127.0.0.1:{server.python_port}/session-obs/ws/{code}", max_size=None)
+        sockets.append(py)
+        readers.append(asyncio.create_task(read("py", py)))
+        # Python рассылает оболочку всем сокетам кода: второй вход приходит и первому.
+        await stand.eventually(lambda: len(inits("py")) == 1 and len(inits("go")) == 2, what="оболочка второго входа")
+        assert inits("go")[0]["scenes"] == []
+        lines = await settle(mark, 2)
+        assert all(good(line) for line in lines), lines
+        assert sum("observer_init: Go совпал с Python" in line for line in lines) == 2, lines
+
+        async def step(what: str, *acts: tuple[str, dict], racy: bool = False) -> list[str]:
+            """racy — несколько действий подряд: Go может прочесть стол уже после следующего."""
+            since = server.log_path.stat().st_size
+            for kind, body in acts:
+                await m.act(kind, **body)
+            await go.send(json.dumps({"msg_type": "request_sync"}))
+            lines = await settle(since, 1)
+            bad = [line for line in lines if not (good(line) if racy else "Go совпал с Python" in line)]
+            assert not bad, f"{what}: {bad}"
+            return lines
+
+        forest = await t.open_scene("Лес")
+        await step("наблюдатель в сцене", ("update_observer", {"observer": {"code": code, "scene_id": forest}}))
+        lines = await step(
+            "сцена наполнилась",
+            ("move_character_to_scene", {"scene_id": forest, "character_id": t.hero("Бран")}),
+            ("move_to_scene", {"scene_id": forest, "npc_id": t.npc("Гоблин")}),
+            ("make_element_public", {"scene_id": forest, "npc_id": t.npc("Гоблин"), "public": True}),
+            ("move_to_scene", {"scene_id": forest, "npc_id": t.npc("Волк")}),
+            ("move_to_scene", {"scene_id": forest, "item_id": t.item("Факел")}),
+            ("make_element_public", {"scene_id": forest, "item_id": t.item("Факел"), "public": True}),
+            ("present_entity", {"scene_id": forest, "entity_type": "npc", "entity_id": t.npc("Гоблин"),
+                                "data_access": "full"}),
+            racy=True,
+        )
+        assert any("observer_update: Go совпал" in line for line in lines), lines
+        view = inits("go")[-1]
+        assert view["presented_entity"], view.keys()
+        public = view["scenes"][0]["public"]
+        assert [n["name"] for n in public["npcs"]] == ["Гоблин"] and [i["name"] for i in public["items"]] == ["Факел"]
+
+        # Скрытый НПС открытой стороны наблюдателю не виден.
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            await conn.execute("UPDATE npc SET tags = $2 WHERE id = $1", uuid.UUID(t.npc("Гоблин")),
+                               json.dumps(["hidden"]))
+        finally:
+            await conn.close()
+        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+        try:
+            await client.publish("core:scenario_changed", json.dumps(
+                {"scenario_id": t.launched_id, "fields": ["npcs"], "deleted_id": None}))
+        finally:
+            await client.aclose()
+        await asyncio.sleep(0.5)
+        await step("скрытый НПС")
+        assert inits("go")[-1]["scenes"][0]["public"]["npcs"] == []
+
+        village = await t.open_scene("Деревня")
+        await step("объединённые сцены", ("set_settings", {"settings": {"merge_scenes_for_players": True}}))
+        assert len(inits("go")[-1]["scenes"]) == 2
+        await step("своя локация", ("update_observer", {"observer": {"code": code, "scene_id": village,
+                                                                    "location_id": t.place("Лес")}}))
+        assert inits("go")[-1]["presented_entity"] is None and inits("go")[-1]["location"][0]["name"] == "Лес"
+        await step("музыка у наблюдателя", ("set_settings", {"settings": {"audio_mode": "observer"}}),
+                   ("audio_command_enqueue_track", {"audio_track_id": t.prep.track, "play": True}))
+        await stand.eventually(lambda: any(msg["msg_type"] == "observer_update" and msg["audio_queue"]
+                                           for msg in got["py"]), what="наблюдатель слышит трек")
+        await step("трек играет", ("set_settings", {"settings": {"show_action_to_everyone": False}}))
+
+        since = server.log_path.stat().st_size
+        await m.act("delete_observer", code=code)
+        await m.act("set_settings", settings={"show_action_to_everyone": True})
+        await go.send(json.dumps({"msg_type": "request_sync"}))
+        await asyncio.sleep(2)
+        lines = verdicts(since)
+        assert all(good(line) or "не взялся" in line for line in lines), lines
+        lines = verdicts(mark)
+        assert not [line for line in lines if "level=WARN" in line], lines
+        assert sum("observer_update: Go совпал с Python" in line for line in lines) >= 5, lines
+
+        # Клиенту Go отдаёт ровно то, что прислал Python: рассылка коду — та же, что у прямого сокета,
+        # а между ними — ответы на request_sync сокету Go.
+        await asyncio.sleep(0.5)
+        rest = iter(got["go"][1:])
+        missed = [msg for msg in got["py"] if not any(msg == mine for mine in rest)]
+        assert not missed and len(got["py"]) > 5, (len(got["py"]), missed[:1])
+    finally:
+        for ws in sockets:
+            await ws.close()
+        for task in readers:
+            task.cancel()
+        await t.close()

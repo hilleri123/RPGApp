@@ -48,7 +48,7 @@ func (s *Server) sessionSocket(w http.ResponseWriter, r *http.Request) {
 	if watch != nil {
 		defer s.changes.remove(watch)
 	}
-	up, code := s.dialPython(r, header, watch != nil)
+	up, code := s.dialPython(r, "/session/ws/"+url.PathEscape(r.PathValue("session_id")), header, watch != nil)
 	if up == nil {
 		client.close(code)
 		return
@@ -118,7 +118,7 @@ func (s *Server) sessionSocket(w http.ResponseWriter, r *http.Request) {
 
 // dialPython открывает тот же сокет у ядра на Python. Вход идёт свежими куками: если Go
 // только что продлил его, старая кука у Python уже не сработает.
-func (s *Server) dialPython(r *http.Request, renewed http.Header, changes bool) (*websocket.Conn, int) {
+func (s *Server) dialPython(r *http.Request, path string, renewed http.Header, changes bool) (*websocket.Conn, int) {
 	target := *s.Python
 	switch target.Scheme {
 	case "https":
@@ -126,7 +126,7 @@ func (s *Server) dialPython(r *http.Request, renewed http.Header, changes bool) 
 	default:
 		target.Scheme = "ws"
 	}
-	target.Path = strings.TrimSuffix(target.Path, "/") + "/session/ws/" + url.PathEscape(r.PathValue("session_id"))
+	target.Path = strings.TrimSuffix(target.Path, "/") + path
 	target.RawQuery = r.URL.RawQuery
 
 	cookies := map[string]string{}
