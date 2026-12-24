@@ -48,6 +48,8 @@ func (s *Server) shadowVerdict(trail *shadowTrail, seq int, kind, session, role 
 	if json.Unmarshal(built, &ours) != nil || json.Unmarshal(python, &theirs) != nil {
 		return
 	}
+	unorderedSeen(ours)
+	unorderedSeen(theirs)
 	if where := firstDiff(ours, theirs, ""); where != "" {
 		o, _ := ours.(map[string]any)
 		p, _ := theirs.(map[string]any)
@@ -65,6 +67,22 @@ func (s *Server) shadowVerdict(trail *shadowTrail, seq int, kind, session, role 
 		return
 	}
 	s.Log.Info(kind+": Go совпал с Python", "session", session, "role", role, "fields", fields)
+}
+
+// unorderedSeen — player_seen обе стороны читают без ORDER BY: порядок строк не определён, и клиенту
+// он не нужен. Сверяется список, упорядоченный по объекту.
+func unorderedSeen(msg any) {
+	list, ok := asMap(msg)["player_seen"].([]any)
+	if !ok {
+		return
+	}
+	key := func(v any) string {
+		m := asMap(v)
+		kind, _ := m["entity_type"].(string)
+		id, _ := m["entity_id"].(string)
+		return kind + "/" + id
+	}
+	sort.SliceStable(list, func(i, j int) bool { return key(list[i]) < key(list[j]) })
 }
 
 // firstDiff — путь к первому различию двух разобранных JSON; "" — одинаковы.

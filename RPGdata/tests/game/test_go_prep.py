@@ -7787,9 +7787,9 @@ async def test_factory_socket_answer_like_python(server):
     sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a}), "py": (py_t, {"m": py_m, "a": py_a})}
     stray = str(uuid.uuid4())
 
-    # Шаблоны общие для обоих столов: включённый набор, выключенный и шаблон с предметом (его копирует Python).
+    # Шаблоны общие для обоих столов: включённый набор, выключенный и шаблон с вещью в сумке.
     on, off = uuid.uuid4(), uuid.uuid4()
-    tpl = {k: uuid.uuid4() for k in ("Огр", "Канат", "Наёмник", "Тролль", "Скрытый", "Верёвка")}
+    tpl = {k: uuid.uuid4() for k in ("Огр", "Канат", "Наёмник", "Тролль", "Скрытый", "Верёвка", "Рыцарь", "Щит")}
     conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
     try:
         await conn.execute("INSERT INTO entity_pack (id, rule_id_str, name) VALUES ($1, 'dungeon_world', 'Звери'), "
@@ -7810,7 +7810,15 @@ async def test_factory_socket_answer_like_python(server):
             ($5, $7, 'npc', $12)""", *[uuid.uuid4() for _ in range(5)], on, off,
                            tpl["Огр"], tpl["Канат"], tpl["Наёмник"], tpl["Тролль"], tpl["Скрытый"])
         await conn.execute("""INSERT INTO item_ownership (id, item_id, npc_id, character_id, qty, equipped)
-            VALUES ($1, $2, $3, NULL, 1, false)""", uuid.uuid4(), tpl["Верёвка"], tpl["Тролль"])
+            VALUES ($1, $2, $3, NULL, 3, true)""", uuid.uuid4(), tpl["Верёвка"], tpl["Тролль"])
+        # Персонаж-шаблон с вещью: тоже копируется вместе с ней.
+        await conn.execute("""INSERT INTO player_character (id, name, data, tags) VALUES ($1, 'Рыцарь', '{"hp": 5}', '[]')""",
+                           tpl["Рыцарь"])
+        await conn.execute("INSERT INTO game_item (id, name, data, tags) VALUES ($1, 'Щит', '{}', '[]')", tpl["Щит"])
+        await conn.execute("INSERT INTO entity_pack_member (id, pack_id, entity_kind, entity_id) VALUES ($1, $2, 'player_character', $3)",
+                           uuid.uuid4(), on, tpl["Рыцарь"])
+        await conn.execute("""INSERT INTO item_ownership (id, item_id, npc_id, character_id, qty, equipped)
+            VALUES ($1, $2, NULL, $3, 1, false)""", uuid.uuid4(), tpl["Щит"], tpl["Рыцарь"])
         for t in (go_t, py_t):
             s = uuid.UUID(t.launched_id)
             await conn.execute("""INSERT INTO scenario_entity_pack_link (id, scenario_id, pack_id, enabled, order_num)
@@ -7866,7 +7874,6 @@ async def test_factory_socket_answer_like_python(server):
         ("m", "create_factory_object", {"kind": "x", "object_id": "tpl:Огр"}),
         ("m", "create_factory_object", {"kind": "npc", "object_id": "tpl:Скрытый"}),
         ("m", "create_factory_object", {"kind": "npc", "object_id": stray}),
-        ("m", "create_factory_object", {"kind": "npc", "object_id": "tpl:Тролль"}),
         ("m", "create_factory_object", {"object_id": "tpl:Огр"}),
         ("m", "create_factory_object", {"kind": "npc", "object_id": "xyz"}),
         ("a", "create_factory_object", {"kind": "npc", "object_id": "tpl:Огр"}),
@@ -7933,6 +7940,39 @@ async def test_factory_socket_answer_like_python(server):
     scene = next(s for s in go["scenes"] if s.get("name") == "Сцена 1")
     assert scene["private"]["npc_ids"] == ["npc:Огр"] and scene["private"]["item_ids"] == ["game_item:Канат"] * 2, scene
     assert scene["character_ids"][-1:] == ["hero:Наёмник"], scene
+
+    # Шаблон с вещью в сумке Python не копирует: вещи клона не проходят его модель, мастер получает
+    # ошибку. Go копирует НПС вместе с вещью — нарочно иначе.
+    for kind, name in (("npc", "Тролль"), ("character", "Рыцарь")):
+        answers = {}
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            ack = await seats["m"].ack(await seats["m"].send("create_factory_object", kind=kind, object_id=str(tpl[name]),
+                                                           scene_id=await scene_id(t, "Сцена 1")))
+            answers[side] = ack["ok"]
+        assert answers == {"go": True, "py": False}, (name, answers)
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        troll = await conn.fetchrow("SELECT id, tags::text FROM npc WHERE scenario_id = $1 AND copied_from = $2",
+                                    uuid.UUID(go_t.launched_id), tpl["Тролль"])
+        held = await conn.fetch("""SELECT i.id, i.name, i.tags::text, i.copied_from, i.scenario_id, o.qty, o.equipped
+            FROM item_ownership o JOIN game_item i ON i.id = o.item_id WHERE o.npc_id = $1""", troll["id"])
+        template = await conn.fetchval("SELECT count(*) FROM item_ownership WHERE npc_id = $1", tpl["Тролль"])
+        knight = await conn.fetchval("""SELECT pc.id FROM player_character pc JOIN character_scenario cs ON cs.character_id = pc.id
+            WHERE cs.scenario_id = $1 AND pc.copied_from = $2""", uuid.UUID(go_t.launched_id), tpl["Рыцарь"])
+        shield = await conn.fetch("""SELECT i.name, i.copied_from FROM item_ownership o JOIN game_item i ON i.id = o.item_id
+            WHERE o.character_id = $1""", knight)
+    finally:
+        await conn.close()
+    assert troll and "вечер" in json.loads(troll["tags"]), troll
+    assert [(r["name"], r["copied_from"], r["scenario_id"], r["qty"], r["equipped"]) for r in held] == [
+        ("Верёвка", tpl["Верёвка"], uuid.UUID(go_t.launched_id), 3, True)], held
+    assert held[0]["id"] != tpl["Верёвка"] and "вечер" in json.loads(held[0]["tags"]) and template == 1, held
+    assert [(r["name"], r["copied_from"]) for r in shield] == [("Щит", tpl["Щит"])], shield
+    # Мастер видит копию с вещью: журнал довёз и НПС, и его сумку.
+    await go_t.settle()
+    copy = next(n for n in go_t.m.all("npc") if n["id"] == str(troll["id"]))
+    assert [i["name"] for i in copy["owned_items"]] == ["Верёвка"], copy
     for seat in (py_m, py_a):
         await seat.close()
 
@@ -7973,7 +8013,7 @@ async def test_exposition_socket_answer_like_python(server):
                 VALUES ($1, $2, $3, 1)""", uuid.uuid4(), ids["Эхо"], uuid.UUID(t.prep.templates["npc"]))
             await conn.execute("""INSERT INTO scene_exposure_template_item (id, scene_exposure_id, template_item_id, qty)
                 VALUES ($1, $2, $3, 2)""", uuid.uuid4(), ids["Гонец"], uuid.UUID(t.prep.templates["item"]))
-            # Шаблон НПС с предметом: такую заготовку Go отдаёт Python (тот отвечает ошибкой).
+            # Шаблон НПС с вещью в сумке: Python его не копирует, Go — да (проверка в конце).
             pack = await conn.fetchval("SELECT pack_id FROM scenario_entity_pack_link WHERE scenario_id = $1 LIMIT 1", s)
             ogre, club, lair = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
             await conn.execute("INSERT INTO npc (id, name, data, tags) VALUES ($1, 'Огр', '{}', '[]')", ogre)
@@ -8063,7 +8103,6 @@ async def test_exposition_socket_answer_like_python(server):
         ("m", "apply_exposition", {"scene_id": s1, "from_location_id": "place:Лес", "exposition_id": "xyz"}),
         ("a", "apply_exposition", {"scene_id": s1, "from_location_id": "place:Лес", "exposition_id": "ex:Засада"}),
         ("m", "apply_exposition", {"scene_id": s2, "from_location_id": "place:Деревня", "exposition_id": "ex:Тишина"}),
-        ("m", "apply_exposition", {"scene_id": s2, "from_location_id": "place:Деревня", "exposition_id": "ex:Логово"}),
     ]
     for i, (who, kind, raw) in enumerate(steps):
         answers = []
@@ -8129,6 +8168,26 @@ async def test_exposition_socket_answer_like_python(server):
     assert second["private"]["item_ids"][-2:] == ["game_item:Верёвка", "game_item:Верёвка"], second["private"]
     assert [q[1]["reason"]["source_type"] for q in go["queue"]][-2:] == ["story_beat", "location"], go["queue"]
     assert go["queue"][-1][1]["start_sec"] == 1.5 and go["queue"][-1][1]["volume"] == 0.25, go["queue"][-1]
+
+    # Шаблон НПС с вещью в сумке Python не копирует и отвечает ошибкой. Go копирует НПС вместе с вещью.
+    answers = {}
+    for side in ("go", "py"):
+        t, seats = sides[side]
+        body = await resolve(t, {"scene_id": s2, "from_location_id": "place:Деревня", "exposition_id": "ex:Логово"})
+        answers[side] = (await seats["m"].ack(await seats["m"].send("apply_exposition", **body)))["ok"]
+    assert answers == {"go": True, "py": False}, answers
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        ogre = await conn.fetchrow("""SELECT n.id FROM npc n JOIN npc t ON t.id = n.copied_from
+            WHERE n.scenario_id = $1 AND t.name = 'Огр'""", uuid.UUID(go_t.launched_id))
+        held = await conn.fetch("""SELECT i.name, t.name AS template FROM item_ownership o JOIN game_item i ON i.id = o.item_id
+            JOIN game_item t ON t.id = i.copied_from WHERE o.npc_id = $1""", ogre["id"])
+        lair = await conn.fetchval("SELECT body::text FROM session_scene WHERE session_id = $1 AND body->>'name' = 'Сцена 2'",
+                                   uuid.UUID(go_t.session_id))
+    finally:
+        await conn.close()
+    assert [(r["name"], r["template"]) for r in held] == [("Дубина", "Дубина")], held
+    assert str(ogre["id"]) in json.loads(lair)["private"]["npc_ids"], lair
     for seat in (py_m, py_a):
         await seat.close()
 
@@ -9741,21 +9800,21 @@ async def test_observer_matches_python(server):
         assert all(good(line) for line in lines), lines
         assert sum("observer_init: Go совпал с Python" in line for line in lines) == 2, lines
 
-        async def step(what: str, *acts: tuple[str, dict], racy: bool = False) -> list[str]:
-            """racy — несколько действий подряд: Go может прочесть стол уже после следующего."""
+        async def step(what: str, *acts: tuple[str, dict]) -> list[str]:
+            # После каждого шага сверки затихают: Go не может прочесть стол уже после следующего, и сверка строгая.
             since = server.log_path.stat().st_size
             for kind, body in acts:
                 await m.act(kind, **body)
             await go.send(json.dumps({"msg_type": "request_sync"}))
             lines = await settle(since, 1)
-            bad = [line for line in lines if not (good(line) if racy else "Go совпал с Python" in line)]
+            bad = [line for line in lines if "Go совпал с Python" not in line]
             assert not bad, f"{what}: {bad}"
             return lines
 
         forest = await t.open_scene("Лес")
         await step("наблюдатель в сцене", ("update_observer", {"observer": {"code": code, "scene_id": forest}}))
-        lines = await step(
-            "сцена наполнилась",
+        lines = []
+        for act in (
             ("move_character_to_scene", {"scene_id": forest, "character_id": t.hero("Бран")}),
             ("move_to_scene", {"scene_id": forest, "npc_id": t.npc("Гоблин")}),
             ("make_element_public", {"scene_id": forest, "npc_id": t.npc("Гоблин"), "public": True}),
@@ -9764,8 +9823,8 @@ async def test_observer_matches_python(server):
             ("make_element_public", {"scene_id": forest, "item_id": t.item("Факел"), "public": True}),
             ("present_entity", {"scene_id": forest, "entity_type": "npc", "entity_id": t.npc("Гоблин"),
                                 "data_access": "full"}),
-            racy=True,
-        )
+        ):
+            lines += await step(f"сцена наполняется: {act[0]}", act)
         assert any("observer_update: Go совпал" in line for line in lines), lines
         view = inits("go")[-1]
         assert view["presented_entity"], view.keys()
