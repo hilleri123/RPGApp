@@ -26,7 +26,7 @@ func parseReplaceAction(b *Body) (wsAction, bool) {
 		return wsAction{}, false
 	}
 	extra := &[]string{}
-	return wsAction{role: "player", kind: kind, fields: []string{}, scenes: true, extra: extra, ready: playersCanonical,
+	return wsAction{role: "player", kind: kind, fields: []string{}, scenes: true, extra: extra, ready: playersReady,
 		run: func(ctx context.Context, s *Server, w *liveWorld, u User) (bool, error) {
 			return s.replaceCharacter(ctx, w, u.ID, character, app, extra)
 		}}, true
@@ -155,6 +155,9 @@ func (s *Server) replaceCharacter(ctx context.Context, w *liveWorld, user, chara
 	hero, err := mPlayerCharacter.conv(snapText)
 	if err != nil {
 		return false, fmt.Errorf("снимок персонажа не по модели: %w", err)
+	}
+	if err := s.canonPlayers(ctx, w); err != nil {
+		return false, err
 	}
 	key, path := sessionKey(w.session, w.launched), fmt.Sprintf(".players[%d]", at)
 	id, _ := json.Marshal(character.String())

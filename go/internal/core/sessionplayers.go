@@ -32,21 +32,21 @@ func parsePlayerAction(b *Body) (wsAction, bool) {
 		if !okC {
 			return wsAction{}, false
 		}
-		act = wsAction{role: "master", kind: kind, fields: []string{"players", "self_player"}, ready: playersCanonical,
+		act = wsAction{role: "master", kind: kind, fields: []string{"players", "self_player"}, ready: playersReady,
 			run: func(ctx context.Context, s *Server, w *liveWorld, _ User) (bool, error) {
 				return s.setPlayerColor(ctx, w, player, color)
 			}}
 	case "master_deselect_character":
 		extra := &[]string{}
 		act = wsAction{role: "master", kind: kind, fields: []string{"players", "scenes", "self_player"}, scenes: true,
-			extra: extra, ready: playersCanonical,
+			extra: extra, ready: playersReady,
 			run: func(ctx context.Context, s *Server, w *liveWorld, _ User) (bool, error) {
 				return s.deselectCharacter(ctx, w, player, extra)
 			}}
 	case "kick_player":
 		var gone []uuid.UUID
 		session := ""
-		act = wsAction{role: "master", kind: kind, fields: []string{"players"}, ready: playersCanonical,
+		act = wsAction{role: "master", kind: kind, fields: []string{"players"}, ready: playersReady,
 			run: func(ctx context.Context, s *Server, w *liveWorld, _ User) (bool, error) {
 				session = w.session.String()
 				return s.kickSessionPlayer(ctx, w, player, &gone)
@@ -63,7 +63,7 @@ func parsePlayerAction(b *Body) (wsAction, bool) {
 		}
 		extra := &[]string{}
 		act = wsAction{role: "master", kind: kind, fields: []string{"players", "characters", "scenes", "self_player"},
-			scenes: true, extra: extra, ready: playersCanonical,
+			scenes: true, extra: extra, ready: playersReady,
 			run: func(ctx context.Context, s *Server, w *liveWorld, _ User) (bool, error) {
 				return s.assignSessionCharacter(ctx, w, player, character, extra)
 			}}
@@ -162,6 +162,9 @@ func (s *Server) setPlayerColor(ctx context.Context, w *liveWorld, player uuid.U
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
+	if err := s.canonPlayers(ctx, w); err != nil {
+		return false, err
+	}
 	value, _ := json.Marshal(color)
 	return true, s.Redis.Do(ctx, "JSON.SET", sessionKey(w.session, w.launched), fmt.Sprintf(".players[%d].color", i),
 		string(value)).Err()
@@ -192,6 +195,9 @@ func (s *Server) deselectCharacter(ctx context.Context, w *liveWorld, player uui
 			character_source_type = NULL WHERE id = $1`, player); err != nil {
 		return false, err
 	}
+	if err := s.canonPlayers(ctx, w); err != nil {
+		return false, err
+	}
 	key, at := sessionKey(w.session, w.launched), fmt.Sprintf(".players[%d]", i)
 	for _, field := range []string{"character_id", "character", "character_snapshot"} {
 		if err := s.Redis.Do(ctx, "JSON.SET", key, at+"."+field, "null").Err(); err != nil {
@@ -209,4 +215,100 @@ func (s *Server) deselectCharacter(ctx context.Context, w *liveWorld, player uui
 		return err == nil, err
 	})
 	return true, err
+}
+
+// playerExtras — ключи, которые Python дописывает игроку мимо модели (снять и выдать персонажа):
+// при следующем чтении PlayerWithCharacter их отбрасывает.
+var playerExtras = map[string]bool{"character_snapshot": true, "character_source_type": true}
+
+// canonicalPlayers — список игроков так, как его запишет Python после model_validate и model_dump.
+// false — Go не уверен, что пересоберёт его так же: значение, которое модель меняет, а не отбрасывает.
+func canonicalPlayers(text string) ([]byte, bool) {
+	var list []json.RawMessage
+	if json.Unmarshal([]byte(text), &list) != nil {
+		return nil, false
+	}
+	out := make([]seatedPlayer, 0, len(list))
+	for _, raw := range list {
+		var plain map[string]any
+		if json.Unmarshal(raw, &plain) != nil || plain == nil {
+			return nil, false
+		}
+		p, err := normPlayer(raw)
+		if err != nil {
+			return nil, false
+		}
+		seat := seatedPlayer{lobbyPlayer: p}
+		// Сырые байты персонажа: json.Marshal из map переставил бы ключи контейнеров по алфавиту.
+		var rawFields map[string]json.RawMessage
+		_ = json.Unmarshal(raw, &rawFields)
+		if ch, ok := plain["character"]; ok && ch != nil {
+			c, err := normCharacter(rawFields["character"])
+			if err != nil {
+				return nil, false
+			}
+			seat.Character = &c
+			// Персонаж — снимок со своими полями: те, что есть и в модели, должны дойти как были.
+			var back map[string]any
+			cRaw, _ := json.Marshal(c)
+			_ = json.Unmarshal(cRaw, &back)
+			for k, v := range asMap(ch) {
+				if bv, in := back[k]; in && !sameJSON(v, bv) {
+					return nil, false
+				}
+			}
+		}
+		var back map[string]any
+		pRaw, _ := json.Marshal(seat)
+		_ = json.Unmarshal(pRaw, &back)
+		for k, v := range plain {
+			if k == "character" {
+				continue
+			}
+			bv, in := back[k]
+			if !in && !playerExtras[k] || in && !sameJSON(v, bv) {
+				return nil, false
+			}
+		}
+		out = append(out, seat)
+	}
+	raw, err := json.Marshal(out)
+	return raw, err == nil
+}
+
+// playersReady — список игроков в виде модели или Go пересоберёт его так же, как Python.
+func playersReady(ctx context.Context, s *Server, w *liveWorld) bool {
+	if playersCanonical(ctx, s, w) {
+		return true
+	}
+	text, err := s.Redis.Do(ctx, "JSON.GET", sessionKey(w.session, w.launched), ".players").Text()
+	if err != nil {
+		return false
+	}
+	_, ok := canonicalPlayers(text)
+	return ok
+}
+
+// canonPlayers — в очереди стола, перед первой записью игроков: переписать список видом модели,
+// как это делает Python, читая и записывая его целиком. Действие без записи списка не трогает.
+func (s *Server) canonPlayers(ctx context.Context, w *liveWorld) error {
+	if playersCanonical(ctx, s, w) {
+		return nil
+	}
+	key := sessionKey(w.session, w.launched)
+	text, err := s.Redis.Do(ctx, "JSON.GET", key, ".players").Text()
+	if err != nil {
+		return err
+	}
+	raw, ok := canonicalPlayers(text)
+	if !ok {
+		return errHandOff
+	}
+	if err := s.Redis.Do(ctx, "JSON.SET", key, ".players", string(raw)).Err(); err != nil {
+		return err
+	}
+	if !playersCanonical(ctx, s, w) {
+		return fmt.Errorf("список игроков не стал видом модели")
+	}
+	return nil
 }

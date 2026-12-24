@@ -8,7 +8,7 @@ logs=$(mktemp -d)
 (cd go && CGO_ENABLED=0 nice -n 10 go build -trimpath -o ../RPGdata/.core/core ./cmd/core) || { echo "ядро на Go не собралось"; exit 1; }
 run() { # run <имя> <номер части> <аргументы pytest…>
   local name=$1 part=$2; shift 2
-  docker compose -f compose.dev.yml exec -T -e GAME_TESTS_PART="$part" app \
+  docker compose -f compose.dev.yml exec -T -e GAME_TESTS_PART="$part" -e CORE_PYTHON="${CORE_PYTHON:-}" app \
     nice -n 10 python -m pytest -q -p no:warnings -p no:cacheprovider --show-capture=no --tb=short "$@" >"$logs/$name" 2>&1 </dev/null
   local code=$?
   echo "== $name: $(tail -n 1 "$logs/$name")"

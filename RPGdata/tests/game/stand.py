@@ -35,6 +35,8 @@ APP_ROOT = Path(__file__).resolve().parents[2]
 # Схемы auth-test и transcript-test общие, чистит их часть 0, и тесты transcript живут только в ней.
 PART = int(os.getenv("GAME_TESTS_PART") or 0)
 TEST_DB = f"rpg_test_{PART}" if PART else "rpg_test"
+# Go без Python (CORE_PYTHON=off): ручку, которой у Go нет, он не отдаёт дальше, а отвечает 501.
+NO_PYTHON = os.getenv("CORE_PYTHON", "").lower() == "off"
 REDIS_DB = 9 + PART
 PG_USER = os.getenv("POSTGRES_USER", "postgres")
 PG_PASSWORD = os.getenv("POSTGRES_PASSWORD") or "postgres"
@@ -276,9 +278,15 @@ class Server:
                 break
             try:
                 urllib.request.urlopen(f"{self.http}/health", timeout=1).close()
+                # Без Python (CORE_PYTHON=off) Go отвечает сам, не дожидаясь его: сверочным тестам
+                # Python нужен поднятым.
+                if self.python_port != self.port:
+                    urllib.request.urlopen(f"http://127.0.0.1:{self.python_port}/health", timeout=1).close()
                 return
             except (urllib.error.URLError, OSError):
                 time.sleep(0.2)
+        # Не поднялся — гасим, что успели запустить: иначе следующий прогон наткнётся на занятые порты.
+        self.stop(front=True)
         raise RuntimeError("сервер стенда не поднялся:\n" + self.log_tail())
 
     def stop(self, *, front: bool = False) -> None:

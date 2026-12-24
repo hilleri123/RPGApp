@@ -42,6 +42,9 @@ type Server struct {
 	Python *url.URL
 	// PythonShell — оболочку и пакеты стола клиенту отдаёт Python, а Go только сверяет (CORE_SESSION_SHELL=python).
 	PythonShell bool
+	// NoPython — ядро без Python: Go никуда его не зовёт, оболочку и пакеты стола шлёт сам,
+	// а чего не умеет — отказывает и пишет в журнал «нет у Go» (CORE_PYTHON=off).
+	NoPython bool
 	// Rules — сервис правил: проверка карточек.
 	Rules *Rules
 	// Media — файлы картинок, общий с Python том /media.
@@ -57,6 +60,8 @@ type Server struct {
 	lobbies lobbyHub
 	// sessions — сокеты столов: выгнанного Go закрывает сам.
 	sessions sessionHub
+	// observers — сокеты наблюдателей; нужны, только когда Go держит их без Python.
+	observers observerHub
 	// changes — доставка журнала стола сокетам Go.
 	changes changeHub
 
@@ -90,7 +95,7 @@ func (s *Server) Handler() http.Handler {
 			h.ServeHTTP(w, r)
 			return
 		}
-		s.rest.ServeHTTP(w, r)
+		s.toPython(w, r)
 	})
 }
 
@@ -115,12 +120,20 @@ func (s *Server) ownHandler(r *http.Request) http.Handler {
 // toPython отдаёт запрос ядру на Python как есть: так переехавшая ручка поступает с тем, что
 // требует живого стола (идущая игра хранит своё состояние у Python). Тело ещё не прочитано.
 func (s *Server) toPython(w http.ResponseWriter, r *http.Request) {
+	if s.NoPython {
+		// Без Python: что Go не умеет, видно по журналу.
+		s.Log.Warn("нет у Go", "method", r.Method, "path", r.URL.Path)
+		fail(w, http.StatusNotImplemented, "Эта ручка ещё не на Go")
+		return
+	}
 	s.rest.ServeHTTP(w, r)
 }
 
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/me", s.me)
+	mux.HandleFunc("GET /health", s.health)
 	s.signInRoutes(mux)
+	s.mediaRoutes(mux)
 	s.userEditRoutes(mux)
 	s.tableTicketRoutes(mux)
 	s.reportRoutes(mux)
@@ -229,4 +242,13 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body any, err er
 		s.Log.Error("ручка упала", "path", r.URL.Path, "err", err)
 		fail(w, http.StatusInternalServerError, "Внутренняя ошибка сервера")
 	}
+}
+
+// health — жив ли сервер. Пока Python в строю, отвечает он: так видно, что живы оба.
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	if !s.NoPython {
+		s.rest.ServeHTTP(w, r)
+		return
+	}
+	write(w, http.StatusOK, map[string]string{"status": "ok"})
 }

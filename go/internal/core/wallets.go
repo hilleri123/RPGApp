@@ -193,6 +193,9 @@ func anyTruthy(v any) bool {
 		return x != ""
 	case float64:
 		return x != 0
+	case json.Number:
+		f, err := x.Float64()
+		return err != nil || f != 0
 	case bool:
 		return x
 	case []any:

@@ -353,33 +353,43 @@ func (b *Body) LaxBool(name string) *bool {
 	if !ok || isNull(raw) {
 		return nil
 	}
+	v, kind := laxBool(raw)
+	switch kind {
+	case "":
+		return &v
+	case "bool_parsing":
+		b.bad(name, kind, "Input should be a valid boolean, unable to interpret input")
+	default:
+		b.bad(name, kind, "Input should be a valid boolean")
+	}
+	return nil
+}
+
+// laxBool — значение JSON как bool у pydantic в нестрогом режиме; kind — вид ошибки или "".
+func laxBool(raw json.RawMessage) (bool, string) {
 	var v any
 	_ = json.Unmarshal(raw, &v)
-	yes, no := true, false
 	switch x := v.(type) {
 	case bool:
-		return &x
+		return x, ""
 	case float64:
 		switch x {
 		case 1:
-			return &yes
+			return true, ""
 		case 0:
-			return &no
+			return false, ""
 		}
-		b.bad(name, "bool_parsing", "Input should be a valid boolean, unable to interpret input")
-		return nil
+		return false, "bool_parsing"
 	case string:
 		switch strings.ToLower(x) {
 		case "1", "on", "t", "true", "y", "yes":
-			return &yes
+			return true, ""
 		case "0", "off", "f", "false", "n", "no":
-			return &no
+			return false, ""
 		}
-		b.bad(name, "bool_parsing", "Input should be a valid boolean, unable to interpret input")
-		return nil
+		return false, "bool_parsing"
 	}
-	b.bad(name, "bool_type", "Input should be a valid boolean")
-	return nil
+	return false, "bool_type"
 }
 
 // Choice — одно из значений или null.

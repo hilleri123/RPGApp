@@ -533,6 +533,8 @@ func (s *Server) patchChronicle(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
+	// Стол сначала отпускаем: оповещение без Python само встаёт в его очередь.
+	e.Release()
 	if moved {
 		s.notify(ctx, e.Scenario, []string{"characters"}, nil)
 	}

@@ -2,7 +2,11 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"math"
+	"math/big"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -35,13 +39,32 @@ func seedStage(stage string) bool {
 	return false
 }
 
-// pyStrOr — str(value or ""). Не строку Go не берёт: её str() он не повторит.
+// pyStrOr — str(value or ""): строка, число и True — как у Python; список и словарь Go не берёт.
 func pyStrOr(v any) (string, bool) {
 	if !truthy(v) {
 		return "", true
 	}
-	s, ok := v.(string)
-	return s, ok
+	switch x := v.(type) {
+	case string:
+		return x, true
+	case bool:
+		return "True", true // False сюда не дойдёт: он ложен
+	case json.Number:
+		return pyNumStr(x)
+	}
+	return "", false // str() списка и словаря — repr, его Go не повторяет
+}
+
+// pyNumStr — str() числа, прочитанного json у Python: целое как есть, дробь — repr(float).
+func pyNumStr(x json.Number) (string, bool) {
+	if n, ok := new(big.Int).SetString(x.String(), 10); ok {
+		return n.String(), true // -0 у Python — просто 0
+	}
+	f, err := strconv.ParseFloat(x.String(), 64)
+	if err != nil || math.IsInf(f, 0) {
+		return "", false
+	}
+	return pyFloatRepr(f), true
 }
 
 func dictOf(v any) map[string]any {

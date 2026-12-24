@@ -338,10 +338,15 @@ func (s *Server) scenarioSchema(entity string) http.HandlerFunc {
 		if err == nil {
 			_, err = s.RequireScenario(ctx, u, sc, PermRead, true)
 		}
-		if errors.Is(err, noAccess) {
-			// Игроку в лобби схема нужна до игры; лобби пока знает только Python.
-			s.toPython(w, r)
-			return
+		var denied failure
+		if errors.As(err, &denied) && denied.status == http.StatusForbidden {
+			// Схема — только поля правил. Игроку в лобби она нужна, чтобы показать карточки до игры.
+			member, lerr := s.userLobbyHasScenario(ctx, u.ID, sc.ID)
+			if lerr != nil {
+				err = lerr
+			} else if member {
+				err = nil
+			}
 		}
 		if err != nil {
 			s.answer(w, r, nil, err)

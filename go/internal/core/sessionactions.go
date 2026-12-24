@@ -58,7 +58,7 @@ type wsAction struct {
 
 // wsParsers — разбор сообщений, которые Go выполняет сам.
 var wsParsers = []func(*Body) (wsAction, bool){parseWallet, parseSceneAction, parseCanvasAction, parseMapAction,
-	parseEntityAction, parseObstacleAction, parseContainerAction, parseItemAction, parseTimelineAction, parseNotificationAction, parseSettingsAction, parsePlayerAction, parseObserverAction, parseAudioAction, parseNoteAction, parsePresentAction, parseFactoryAction, parseExpositionAction, parseCueAction, parseTurnAction, parseReplaceAction}
+	parseEntityAction, parseObstacleAction, parseContainerAction, parseItemAction, parseTimelineAction, parseNotificationAction, parseSettingsAction, parsePlayerAction, parseObserverAction, parseAudioAction, parseNoteAction, parsePresentAction, parseFactoryAction, parseExpositionAction, parseCueAction, parseTurnAction, parseReplaceAction, parseNoopAction}
 
 func parseAction(b *Body) (wsAction, bool) {
 	for _, parse := range wsParsers {
@@ -71,28 +71,40 @@ func parseAction(b *Body) (wsAction, bool) {
 
 // sessionAction выполняет сообщение, если Go его умеет. false — сообщение уходит Python как есть.
 func (s *Server) sessionAction(ctx context.Context, p *sessionPipe, raw []byte) bool {
+	done, _ := s.trySessionAction(ctx, p, raw)
+	return done
+}
+
+// trySessionAction — то же и почему Go сообщение не взял: без Python это и есть «нет у Go».
+func (s *Server) trySessionAction(ctx context.Context, p *sessionPipe, raw []byte) (bool, string) {
 	sid, err := uuid.Parse(p.session)
 	if err != nil || p.session != sid.String() {
-		return false
+		return false, "id стола"
 	}
 	b, err := parseBody(raw)
 	if err != nil {
-		return false
+		return false, "не JSON"
 	}
 	act, ok := parseAction(b)
 	if !ok {
-		return false
+		return false, "не разобрано"
 	}
 	w, err := s.loadLive(ctx, sid)
 	if err != nil || w == nil {
-		return false
+		return false, "нет стола"
 	}
 	master := w.master == p.user.ID
-	if !master && !w.isPlayer(p.user.ID) || act.scenes && !w.scenesStored || act.logs && !w.logsStored || act.runtime && w.docLists {
-		return false
-	}
-	if act.ready != nil && !act.ready(ctx, s, w) {
-		return false
+	switch {
+	case !master && !w.isPlayer(p.user.ID):
+		return false, "не за столом"
+	case act.scenes && !w.scenesStored:
+		return false, "сцены в документе"
+	case act.logs && !w.logsStored:
+		return false, "журнал в документе"
+	case act.runtime && w.docLists:
+		return false, "списки в документе"
+	case act.ready != nil && !act.ready(ctx, s, w):
+		return false, "мир не готов"
 	}
 	msgID := clientMsgID(b.Raw("client_msg_id"))
 
@@ -101,7 +113,7 @@ func (s *Server) sessionAction(ctx context.Context, p *sessionPipe, raw []byte) 
 		// Сбой Redis игру не держит: выполняем, как Python.
 		if err == nil && !first {
 			s.ack(p, msgID, true, true, false)
-			return true
+			return true, ""
 		}
 	}
 
@@ -114,7 +126,7 @@ func (s *Server) sessionAction(ctx context.Context, p *sessionPipe, raw []byte) 
 			if msgID != "" {
 				_ = s.Redis.Del(context.WithoutCancel(ctx), idemKey(p.session, p.user.ID, msgID)).Err()
 			}
-			return false
+			return false, "отдано Python"
 		}
 		if err != nil {
 			if errors.Is(err, tableBusy) {
@@ -138,14 +150,14 @@ func (s *Server) sessionAction(ctx context.Context, p *sessionPipe, raw []byte) 
 			// Знак игрока стола не меняет: и Python тогда ничего не пересобирает.
 			s.sessionChanged(ctx, p.session, fields)
 		}
-		return true
+		return true, ""
 	}
 	if msgID != "" {
 		// Отказ не менял состояние: повтор с тем же id разрешён.
 		_ = s.Redis.Del(context.WithoutCancel(ctx), idemKey(p.session, p.user.ID, msgID)).Err()
 	}
 	s.ack(p, msgID, false, false, failed)
-	return true
+	return true, ""
 }
 
 func idemKey(session string, user uuid.UUID, msgID string) string {
@@ -184,6 +196,10 @@ func (s *Server) sessionChanged(ctx context.Context, session string, fields []st
 	if id, err := uuid.Parse(session); err == nil {
 		s.changes.markDirty(id)
 	}
+	if s.NoPython {
+		s.pushSession(ctx, session, fields)
+		return
+	}
 	body, _ := json.Marshal(map[string]any{"session_id": session, "fields": fields})
 	if err := s.Redis.Publish(context.WithoutCancel(ctx), SessionChanged, body).Err(); err != nil {
 		s.Log.Warn("не удалось оповестить стол о действии", "session", session, "err", err)
@@ -203,7 +219,15 @@ func actionBase(b *Body) (role, kind string, ok bool) {
 		}
 	}
 	if raw := b.Raw("created_at"); raw != nil && !isNull(raw) {
-		return "", "", false
+		// Время клиента ни одно действие не читает: важно только, примет ли его pydantic.
+		// Строку ISO он примет; прочее (числа, даты без времени) пусть разбирает Python.
+		var v string
+		if json.Unmarshal(raw, &v) != nil {
+			return "", "", false
+		}
+		if _, ok := pyDatetime(v); !ok {
+			return "", "", false
+		}
 	}
 	return *r, *k, b.Err() == nil
 }

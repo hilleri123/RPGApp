@@ -56,12 +56,15 @@ func plainBool(b *Body, name string) (bool, bool) {
 	if !b.Has(name) {
 		return false, true
 	}
-	raw := b.Raw(name)
-	var v bool
-	if raw == nil || json.Unmarshal(raw, &v) != nil {
+	// bool у pydantic нестрогий: "yes", 1 — тоже да; null полю без Optional не годится.
+	if raw := b.Raw(name); raw == nil || isNull(raw) {
 		return false, false
 	}
-	return v, true
+	v := b.LaxBool(name)
+	if v == nil {
+		return false, false
+	}
+	return *v, true
 }
 
 func parseCreateContainer(m sceneMsg) (wsAction, bool) {
@@ -116,11 +119,9 @@ func parseUpdateContainer(m sceneMsg) (wsAction, bool) {
 	name := m.b.Str("name", true)
 	open := (*bool)(nil)
 	if raw := m.b.Raw("open_to_players"); raw != nil && !isNull(raw) {
-		var v bool
-		if json.Unmarshal(raw, &v) != nil {
-			return wsAction{}, false // "yes", 1 — пусть разбирает Python
+		if open = m.b.LaxBool("open_to_players"); open == nil {
+			return wsAction{}, false
 		}
-		open = &v
 	}
 	var data json.RawMessage
 	if raw := m.b.Raw("data"); raw != nil && !isNull(raw) {

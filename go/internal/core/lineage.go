@@ -288,6 +288,8 @@ func (s *Server) lineageWrite(ctx context.Context, u User, targets []*uuid.UUID,
 	if k, ok := lineageKinds[kind]; ok && k.session != "" {
 		fields = []string{k.session}
 	}
+	// Стол сначала отпускаем: оповещение без Python само встаёт в его очередь.
+	release()
 	for _, sc := range touched {
 		s.notify(ctx, sc, fields, nil)
 	}

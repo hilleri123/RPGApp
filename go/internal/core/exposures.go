@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -19,23 +20,47 @@ import (
 type pyFloat float64
 
 func (f pyFloat) MarshalJSON() ([]byte, error) {
-	out := strconv.FormatFloat(float64(f), 'g', -1, 64)
-	if e := strings.IndexAny(out, "e"); e >= 0 {
-		// Python: 1e+16, 1e-05 — показатель не короче двух знаков.
-		mant, exp := out[:e], out[e+1:]
-		sign := "+"
-		if exp[0] == '-' || exp[0] == '+' {
-			sign, exp = exp[:1], exp[1:]
-		}
-		if len(exp) < 2 {
-			exp = "0" + exp
-		}
-		return []byte(mant + "e" + sign + exp), nil
+	if math.IsInf(float64(f), 0) || math.IsNaN(float64(f)) {
+		return nil, fmt.Errorf("число %v Python записал бы как Infinity или NaN", float64(f))
 	}
-	if !strings.Contains(out, ".") {
-		out += ".0"
+	return []byte(pyFloatRepr(float64(f))), nil
+}
+
+// pyFloatRepr — repr(float) у Python: кратчайшие цифры; показатель — только при 10^16 и больше
+// или меньше 10^-4, и не короче двух знаков (1e+16, 1e-05); целое — с .0.
+func pyFloatRepr(f float64) string {
+	if f == 0 {
+		if math.Signbit(f) {
+			return "-0.0"
+		}
+		return "0.0"
 	}
-	return []byte(out), nil
+	s := strconv.FormatFloat(f, 'e', -1, 64)
+	sign := ""
+	if s[0] == '-' {
+		sign, s = "-", s[1:]
+	}
+	mant, expText, _ := strings.Cut(s, "e")
+	exp, _ := strconv.Atoi(expText)
+	digits := strings.Replace(mant, ".", "", 1)
+	switch {
+	case exp < -4 || exp >= 16:
+		out := digits[:1]
+		if len(digits) > 1 {
+			out += "." + digits[1:]
+		}
+		expSign := "+"
+		if exp < 0 {
+			expSign, exp = "-", -exp
+		}
+		return sign + out + fmt.Sprintf("e%s%02d", expSign, exp)
+	case exp < 0:
+		return sign + "0." + strings.Repeat("0", -exp-1) + digits
+	case len(digits) <= exp+1:
+		return sign + digits + strings.Repeat("0", exp+1-len(digits)) + ".0"
+	default:
+		return sign + digits[:exp+1] + "." + digits[exp+1:]
+	}
 }
 
 type templateNPCLink struct {

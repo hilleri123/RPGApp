@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -53,10 +54,9 @@ func userDump(u User) json.RawMessage {
 	return raw
 }
 
-// lobbyCreateFields — что присылает клиент. Всё прочее (игроков, сценарий) умеет разобрать
-// только модель на Python: такое тело уходит ей.
-var lobbyCreateFields = map[string]bool{"name": true, "max_players": true}
-
+// createLobby — новое лобби берёт из тела только имя и число мест: так его создаёт клиент.
+// Python принимал и остальные поля Lobby (игроков, сценарий), отбрасывая лишь открытость,
+// приглашённых и Telegram. Задавать их при создании клиенту незачем, Go их пропускает.
 func (s *Server) createLobby(w http.ResponseWriter, r *http.Request) {
 	u, err := s.Who(w, r)
 	if err != nil {
@@ -72,13 +72,6 @@ func (s *Server) createLobby(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.answer(w, r, nil, err)
 		return
-	}
-	for name := range b.fields {
-		if !lobbyCreateFields[name] {
-			r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
-			s.toPython(w, r)
-			return
-		}
 	}
 	b.Required("name")
 	name := b.Str("name", false)
@@ -441,4 +434,24 @@ func (s *Server) lobbyApplication(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.application(ctx, application, nil)
 	s.answer(w, r, out, err)
+}
+
+// userLobbyHasScenario — сценарий выбран в лобби, где человек мастер, приглашён или уже внутри
+// (LobbyManager.user_lobby_has_scenario: открытость лобби тут не в счёт).
+func (s *Server) userLobbyHasScenario(ctx context.Context, user, scenario uuid.UUID) (bool, error) {
+	iter := s.Redis.Scan(ctx, 0, lobbyPrefix+":*", 0).Iterator()
+	for iter.Next(ctx) {
+		doc, err := s.lobbyDoc(ctx, strings.TrimPrefix(iter.Val(), lobbyPrefix+":"))
+		if err != nil || doc == nil {
+			continue
+		}
+		if _, err := normLobby(doc, nil); err != nil {
+			continue
+		}
+		chosen := sameID(doc.str("launched_scenario_id"), scenario) || sameID(doc.object("scenario").str("id"), scenario)
+		if chosen && slices.Contains(lobbyPeople(doc), user) {
+			return true, nil
+		}
+	}
+	return false, iter.Err()
 }

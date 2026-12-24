@@ -27,8 +27,8 @@ func defaultSettings() tableSettings {
 	return tableSettings{AudioMode: "local", HideAudioName: true, MasterFilterTags: []string{}, SessionTags: []string{}}
 }
 
-// readSettings — Settings из сообщения. Go берёт только простые значения: true/false, строки и
-// списки строк; что pydantic разбирал бы нестрого, решает Python. tags — прислан ли session_tags.
+// readSettings — Settings из сообщения: флаги нестрого, как bool у pydantic, строки и списки
+// строк — строго; что pydantic разбирал бы нестрого, решает Python. tags — прислан ли session_tags.
 func readSettings(raw json.RawMessage) (out tableSettings, tags bool, ok bool) {
 	out = defaultSettings()
 	var fields map[string]json.RawMessage
@@ -41,9 +41,11 @@ func readSettings(raw json.RawMessage) (out tableSettings, tags bool, ok bool) {
 	}
 	for key, target := range flags {
 		if v, has := fields[key]; has {
-			if isNull(v) || json.Unmarshal(v, target) != nil {
+			flag, bad := laxBool(v) // "yes" и 1 pydantic тоже примет и запишет true
+			if bad != "" {
 				return out, false, false
 			}
+			*target = flag
 		}
 	}
 	if v, has := fields["audio_mode"]; has {

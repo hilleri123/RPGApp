@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -627,9 +626,8 @@ func (s *Server) validateApplication(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if *rule == "" {
-		// Пустые правила Python ищет у сценария, которого нет, — пусть отвечает сам.
-		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
-		s.toPython(w, r)
+		// Пустые правила validate_entity_data ищет у сценария, а сценария нет (rule_of).
+		s.answer(w, r, nil, failure{status: http.StatusNotFound, detail: "Сценарий не найден"})
 		return
 	}
 	system, err := checkedRule(rule)

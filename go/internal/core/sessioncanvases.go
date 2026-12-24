@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 )
@@ -355,7 +357,23 @@ func validToken(raw json.RawMessage) (sceneToken, error) {
 
 var errBadToken = failure{status: 422, detail: "фишка холста не разобрана"}
 
+// errBadOverlay — MapOverlay.model_validate упал в самом действии: у Python это исключение, failed=true.
+var errBadOverlay = errors.New("рисунок не по модели MapOverlay")
+
+// parseSaveOverlay — SaveMapOverlay: overlay — словарь, модель рисунка проверяется уже в действии.
+// Поэтому игрок с этим сообщением получает отказ, а мастер с кривым рисунком — сбой.
 func parseSaveOverlay(m sceneMsg) (wsAction, bool) {
+	if act, ok := parseSaveOverlayModel(m); ok {
+		return act, true
+	}
+	if raw := m.b.Raw("overlay"); raw == nil || !strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
+		return wsAction{}, false
+	}
+	return wsAction{role: "master", kind: "save_map_overlay", fields: []string{},
+		run: func(context.Context, *Server, *liveWorld, User) (bool, error) { return false, errBadOverlay }}, true
+}
+
+func parseSaveOverlayModel(m sceneMsg) (wsAction, bool) {
 	raw := m.b.Raw("overlay")
 	if raw == nil || isNull(raw) {
 		return wsAction{}, false

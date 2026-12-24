@@ -82,15 +82,19 @@ func parseTimelineAction(b *Body) (wsAction, bool) {
 		return wsAction{}, false
 	}
 	var at gameTime
-	if when != "" {
+	known := when != ""
+	if known {
 		if at, ok = parseGameTime(when); !ok {
-			return wsAction{}, false
+			if pyFromISO(strings.ReplaceAll(when, "Z", "+00:00")) {
+				return wsAction{}, false // fromisoformat примет, а Go такой вид не пишет: пусть ведёт Python
+			}
+			known = false // ValueError — parse_game_time вернёт None, и Python откажет
 		}
 	}
 	return wsAction{role: "master", kind: kind, fields: []string{"timeline"}, runtime: true,
 		run: func(ctx context.Context, s *Server, w *liveWorld, _ User) (bool, error) {
-			if when == "" {
-				return false, nil // parse_game_time("") — None
+			if !known {
+				return false, nil // parse_game_time — None
 			}
 			value, _ := json.Marshal(at.dump)
 			if err := s.Redis.Do(ctx, "JSON.SET", sessionKey(w.session, w.launched), ".timeline.current_time",

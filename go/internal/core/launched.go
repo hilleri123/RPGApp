@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -127,7 +126,7 @@ func (s *Server) listLaunched(w http.ResponseWriter, r *http.Request) {
 }
 
 // launchedFromPath — запущенный сценарий из пути. Нет такого или он закрыт — Python отвечает 500
-// (ValueError без обработчика); ok=false — пусть отвечает он сам.
+// (ValueError без обработчика); ok=false — так же отвечает и Go.
 func (s *Server) launchedFromPath(w http.ResponseWriter, r *http.Request) (User, launchedOut, bool, error) {
 	u, err := s.Who(w, r)
 	if err != nil {
@@ -144,11 +143,11 @@ func (s *Server) launchedFromPath(w http.ResponseWriter, r *http.Request) (User,
 	return u, l, true, err
 }
 
-// ownLaunched — запущенный сценарий своего владельца; handled=false — запрос уже у Python.
+// ownLaunched — запущенный сценарий своего владельца; handled=false — ответ уже ушёл.
 func (s *Server) ownLaunched(w http.ResponseWriter, r *http.Request) (launchedOut, bool, error) {
 	u, l, ok, err := s.launchedFromPath(w, r)
 	if !ok {
-		s.toPython(w, r)
+		pythonCrash(w)
 		return l, false, nil
 	}
 	if err == nil && (l.userID == nil || *l.userID != u.ID) {
@@ -248,8 +247,7 @@ func (s *Server) createParty(w http.ResponseWriter, r *http.Request) {
 	}
 	u, l, ok, err := s.launchedFromPath(w, r)
 	if !ok {
-		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
-		s.toPython(w, r)
+		pythonCrash(w)
 		return
 	}
 	if err == nil && (l.userID == nil || *l.userID != u.ID) {
@@ -320,7 +318,7 @@ func orDefault(s *string, fallback string) string {
 func (s *Server) launchedPlayers(w http.ResponseWriter, r *http.Request) {
 	u, l, ok, err := s.launchedFromPath(w, r)
 	if !ok {
-		s.toPython(w, r)
+		pythonCrash(w)
 		return
 	}
 	ctx := r.Context()
@@ -485,8 +483,7 @@ func (s *Server) assignLaunchedPlayer(w http.ResponseWriter, r *http.Request) {
 	}
 	_, l, ok, err := s.launchedFromPath(w, r)
 	if !ok {
-		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
-		s.toPython(w, r)
+		pythonCrash(w)
 		return
 	}
 	ctx := r.Context()
@@ -709,4 +706,11 @@ func (s *Server) closeLaunched(w http.ResponseWriter, r *http.Request) {
 		err = s.Redis.Del(ctx, "launched:"+id.String()).Err()
 	}
 	s.answer(w, r, map[string]bool{"ok": true}, err)
+}
+
+// pythonCrash — ответ Starlette на исключение без обработчика: 500 простым текстом.
+func pythonCrash(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusInternalServerError)
+	_, _ = w.Write([]byte("Internal Server Error"))
 }

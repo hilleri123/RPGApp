@@ -26,7 +26,7 @@ func readNoteCreate(raw json.RawMessage) (noteOut, bool) {
 		return noteOut{}, false
 	}
 	in := readNoteFields(b)
-	if b.Err() != nil || in.n.ParentNoteID != nil {
+	if b.Err() != nil {
 		return noteOut{}, false
 	}
 	return in.n, true
@@ -43,9 +43,9 @@ func (s *Server) insertSessionNote(ctx context.Context, tx pgx.Tx, w *liveWorld,
 	_, err = tx.Exec(ctx, `
 		INSERT INTO note (id, scenario_id, name, text, allowed_character_shown_json, icon_url, img_url, tags,
 			owner_user_id, owner_role, parent_note_id, sort_order)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULL, $11)`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 		id, w.scenario, n.Name, n.Text, jsonOrNull(n.AllowedCharacterShownJSON), n.IconURL, n.ImgURL,
-		jsonOrNull(tags), owner, role, n.SortOrder)
+		jsonOrNull(tags), owner, role, n.ParentNoteID, n.SortOrder)
 	return id, err
 }
 
@@ -173,7 +173,7 @@ func snapFingerprint(n ordered) (noteFingerprint, bool) {
 
 // syncDispatchesAfterEdit — sync_dispatches_after_notes_change: снимки, разошедшиеся с базой,
 // получают свежую заметку, рассылка снова непрочитанная.
-func (s *Server) syncDispatchesAfterEdit(ctx context.Context, w *liveWorld, doc *notesDoc, editor uuid.UUID, now time.Time) error {
+func (s *Server) syncDispatchesAfterEdit(ctx context.Context, w *liveWorld, doc *notesDoc, editor *uuid.UUID, now time.Time) error {
 	ids := []uuid.UUID{}
 	for _, d := range doc.dispatches {
 		if !d.revoked && !slices.Contains(ids, d.noid) {
@@ -223,7 +223,10 @@ func (s *Server) syncDispatchesAfterEdit(ctx context.Context, w *liveWorld, doc 
 		d.tags = ensureKindTags(d.tags, n.Tags, d.role)
 		d.readBy = []uuid.UUID{}
 		d.raw = d.raw.with("tags", jsonRaw(d.tags)).with("read_by", json.RawMessage("[]")).
-			with("read_at_by", json.RawMessage("{}")).with("edited_at", jsonRaw(pyTime(now))).with("edited_by", jsonRaw(editor))
+			with("read_at_by", json.RawMessage("{}"))
+		if editor != nil {
+			d.raw = d.raw.with("edited_at", jsonRaw(pyTime(now))).with("edited_by", jsonRaw(*editor))
+		}
 		if err := resetDispatchNotifications(doc, *d, now); err != nil {
 			return err
 		}
@@ -247,13 +250,14 @@ func (s *Server) editNote(ctx context.Context, w *liveWorld, u User, doc *notesD
 	}
 	tag, err := s.DB.Exec(ctx, `
 		UPDATE note SET name = $2, text = $3, allowed_character_shown_json = $4, icon_url = $5, img_url = $6,
-			tags = $7, parent_note_id = NULL, sort_order = $8
+			tags = $7, parent_note_id = $9, sort_order = $8
 		WHERE id = $1`,
-		id, in.Name, in.Text, jsonOrNull(in.AllowedCharacterShownJSON), in.IconURL, in.ImgURL, jsonOrNull(in.Tags), in.SortOrder)
+		id, in.Name, in.Text, jsonOrNull(in.AllowedCharacterShownJSON), in.IconURL, in.ImgURL, jsonOrNull(in.Tags), in.SortOrder,
+		in.ParentNoteID)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
-	return true, s.syncDispatchesAfterEdit(ctx, w, doc, u.ID, now)
+	return true, s.syncDispatchesAfterEdit(ctx, w, doc, &u.ID, now)
 }
 
 // playerDispatchNote — player_dispatch_note: игрок заводит послание и сразу рассылает его.
