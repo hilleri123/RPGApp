@@ -204,6 +204,8 @@ async def websocket_endpoint(
             current_user.id,
             ws_role,
             change_cursor,
+            # Сокет за клиентом ядра на Go: зону и журнал ему ведёт Go (sessionchanges.go).
+            relayed=websocket.headers.get("x-core-changes") == "go",
         )
 
         rpc = SessionWsRpcHandler(

@@ -179,6 +179,9 @@ func (s *Server) ack(p *sessionPipe, msgID string, duplicate, ok, failed bool) {
 
 // sessionChanged — сигнал ядру на Python: стол изменился, зоны пересобрать.
 func (s *Server) sessionChanged(ctx context.Context, session string, fields []string) {
+	if id, err := uuid.Parse(session); err == nil {
+		s.changes.markDirty(id)
+	}
 	body, _ := json.Marshal(map[string]any{"session_id": session, "fields": fields})
 	if err := s.Redis.Publish(context.WithoutCancel(ctx), SessionChanged, body).Err(); err != nil {
 		s.Log.Warn("не удалось оповестить стол о действии", "session", session, "err", err)
