@@ -21,7 +21,9 @@ func TestItemOpsHandOffWhatPythonReadsWithException(t *testing.T) {
 	for _, ops := range []string{
 		`[{"op": "item.move", "id": "` + someID + `"}]`,
 		`[{"op": "item.move", "id": "` + someID + `", "to": "сумка"}]`,
-		`[{"op": "item.move", "id": "` + someID + `", "to": {"kind": "npc", "id": "` + someID + `"}, "qty": "2"}]`,
+		`[{"op": "item.move", "id": "` + someID + `", "to": {"kind": "npc", "id": "` + someID + `"}, "qty": "1_0"}]`,
+		`[{"op": "item.move", "id": "` + someID + `", "to": {"kind": "npc", "id": "` + someID + `"}, "qty": "2.0"}]`,
+		`[{"op": "item.remove", "id": "` + someID + `", "qty": "+-2"}]`,
 		`[{"op": "item.move", "id": "` + someID + `", "to": {"kind": "npc", "id": "` + someID + `"}, "qty": 1.5}]`,
 		`[{"op": "item.remove", "id": "` + someID + `", "qty": true}]`,
 		`[{"op": "item.add", "to": {"kind": "npc", "id": "` + someID + `"}, "item": {"name": "a", "data": [1]}}]`,
@@ -87,5 +89,15 @@ func TestItemAddReadsLikePython(t *testing.T) {
 	}
 	if raw, _ := it.data.MarshalJSON(); string(raw) != "{}" || len(it.tags) != 0 || it.tags == nil {
 		t.Fatalf("%s %v", raw, it.tags)
+	}
+}
+
+// Количество строкой Python читает через int(): Go берёт целое, а в отказе пишет строку как есть.
+func TestItemQtyAsTextLikePython(t *testing.T) {
+	ops, ok := planText(t, `[{"op": "item.move", "id": "`+someID+`", "to": {"kind": "npc", "id": "`+someID+`"}, "qty": "2"},
+		{"op": "item.remove", "id": "`+someID+`", "qty": " -3 "},
+		{"op": "item.add", "to": {"kind": "npc", "id": "`+someID+`"}, "item": {"name": "a", "qty": "+4"}}]`)
+	if !ok || len(ops) != 3 || *ops[0].qty != 2 || *ops[1].qty != -3 || ops[1].qtyText != " -3 " || *ops[2].item.qty != 4 {
+		t.Fatalf("%v %+v", ok, ops)
 	}
 }
