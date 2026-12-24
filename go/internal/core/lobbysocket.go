@@ -187,9 +187,14 @@ func (s *Server) lobbyPayload(room *lobbyRoom, doc ordered) json.RawMessage {
 func (s *Server) Run(ctx context.Context) {
 	go s.changeLoop(ctx)
 	go s.watchMusic(ctx)
-	sub := s.Redis.Subscribe(ctx, LobbyChanged, ZonesDirty)
+	go s.outboxLoop(ctx)
+	sub := s.Redis.Subscribe(ctx, LobbyChanged, ZonesDirty, OutboxWake)
 	defer sub.Close()
 	for msg := range sub.Channel() {
+		if msg.Channel == OutboxWake {
+			s.Outbox.Wake()
+			continue
+		}
 		if msg.Channel == ZonesDirty {
 			if id, err := uuid.Parse(msg.Payload); err == nil {
 				s.changes.markDirty(id)

@@ -30,7 +30,6 @@ async def lifespan(app: FastAPI):
     # Обычно это доли секунды. Если auth лежит, игра поднимается без него, а перенос продолжается.
     moving = asyncio.create_task(push_accounts())
     await asyncio.wait({moving}, timeout=15)
-    from app.services import outbox
     from app.services.change_scheduler import scheduler
 
     from app.managers.lobby_manager import give_lobbies_a_lifetime
@@ -47,7 +46,7 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("turning off merge_scenes_for_players failed")
     # Музыку из замолчавшей комнаты возвращает в браузеры ядро на Go (tablestate.go).
-    events = asyncio.create_task(outbox.publisher())
+    # События outbox_event в RabbitMQ отправляет ядро на Go (outbox.go).
     from app.services.session_live_sync import listen_core_changes
 
     from_go = asyncio.create_task(listen_core_changes())
@@ -58,7 +57,6 @@ async def lifespan(app: FastAPI):
         await scheduler.stop()
         listener.cancel()
         moving.cancel()
-        events.cancel()
         from_go.cancel()
         await rabbitmq.close()
 

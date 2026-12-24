@@ -83,8 +83,9 @@ func run(log *slog.Logger) error {
 		Rules:          &core.Rules{URL: env("RULES_URL", "http://rules:8095"), HTTP: web, Log: log},
 		Media: &core.Media{Root: env("MEDIA_ROOT", "/app/media"), URLPrefix: env("MEDIA_URL_PREFIX", "/media"),
 			BaseURL: env("BASE_URL", "http://localhost:6602/api")},
-		Log: log,
-		Bot: &core.Bot{URL: env("RABBIT_URL", "amqp://rpg:rpg@rabbitmq:5672/"), Log: log},
+		Log:    log,
+		Bot:    &core.Bot{URL: env("RABBIT_URL", "amqp://rpg:rpg@rabbitmq:5672/"), Log: log},
+		Outbox: &core.Outbox{URL: env("RABBIT_URL", "amqp://rpg:rpg@rabbitmq:5672/"), Log: log},
 	}
 	go server.Run(ctx)
 	front := &http.Server{

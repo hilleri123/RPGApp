@@ -9652,3 +9652,26 @@ async def test_silent_table_gives_music_back(server):
         await client.aclose()
         await go_http.aclose()
         await table.close()
+
+
+async def test_outbox_is_sent_by_go(server):
+    """События outbox_event в RabbitMQ отправляет Go: по сигналу Python после commit — сразу, а не через 5 секунд."""
+    import time
+    import redis.asyncio as aioredis
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+    ids: list[int] = []
+    try:
+        # Чужая игра, которой нет: transcript сотрёт пустое, это ему не вредит.
+        await asyncio.sleep(6)  # дождаться проверки по таймеру: дальше пробуждает только сигнал
+        ids += [await conn.fetchval("INSERT INTO outbox_event (event, session_id) VALUES ('session.deleted', $1)"
+                                   " RETURNING id", uuid.uuid4()) for _ in range(3)]
+        started = time.monotonic()
+        await client.publish("core:outbox", "1")
+        while await conn.fetchval("SELECT count(*) FROM outbox_event WHERE id = ANY($1)", ids):
+            assert time.monotonic() - started < 2, "события не ушли по сигналу"
+            await asyncio.sleep(0.05)
+    finally:
+        await conn.execute("DELETE FROM outbox_event WHERE id = ANY($1)", ids)
+        await client.aclose()
+        await conn.close()
