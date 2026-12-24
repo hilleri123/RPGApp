@@ -74,8 +74,9 @@ async def test_player_shoots_monster(cellar):
     body = t.m.one("npc", ghoul)
     assert body["data"]["skills"]["health"] == 2 - entry["damage_total"] and "dead" in body["tags"]
     assert entry["canvas_seed"].startswith("rolls/") or not entry["canvas_seed"].startswith("data:")
-    rolls = [x for x in t.a.all("log") if x.get("log_type") == "roll" and x.get("action_id") == attack.id]
-    assert len(rolls) == 2, "оба броска в журнале"
+    # Строки журнала доходят журналом стола, следом за ходом.
+    rolls = lambda: [x for x in t.a.all("log") if x.get("log_type") == "roll" and x.get("action_id") == attack.id]
+    await eventually(lambda: len(rolls()) == 2, what="оба броска в журнале")
     await t.settle()
 
 

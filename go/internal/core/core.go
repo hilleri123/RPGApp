@@ -173,6 +173,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.templateListRoutes(mux)
 	s.profileRoutes(mux)
 	s.apiTokenRoutes(mux)
+	s.masterAPIRoutes(mux)
 	s.accessGroupRoutes(mux)
 	s.campaignRoutes(mux)
 	s.applicationRoutes(mux)

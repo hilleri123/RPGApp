@@ -1,0 +1,366 @@
+[
+[
+"",
+""
+],
+[
+"просто текст",
+"<p>просто текст</p>"
+],
+[
+"  отступ  ",
+"<p>отступ</p>"
+],
+[
+"a\nb",
+"<p>a<br>b</p>"
+],
+[
+"a\n\nb",
+"<p>a</p><p>b</p>"
+],
+[
+"a\n \n\tb\n\n\n c ",
+"<p>a</p><p>b</p><p>c</p>"
+],
+[
+"x < y > z",
+"<p>x &lt; y &gt; z</p>"
+],
+[
+"1 < 2",
+"<p>1 &lt; 2</p>"
+],
+[
+"<3 love",
+"<p>&lt;3 love</p>"
+],
+[
+"a & b",
+"<p>a &amp; b</p>"
+],
+[
+"a &amp; b",
+"<p>a &amp;amp; b</p>"
+],
+[
+"<p>a</p>",
+"<p>a</p>"
+],
+[
+"<p>a</p><p>b",
+"<p>a</p><p>b</p>"
+],
+[
+"</i>x<b>y",
+"x<b>y</b>"
+],
+[
+"<b><i>x</b>y</i>",
+"<b><i>x</i></b>y"
+],
+[
+"<ul><li>a<li>b</ul>",
+"<ul><li>a<li>b</li></li></ul>"
+],
+[
+"<ol><li>1</li></ol></ol>",
+"<ol><li>1</li></ol>"
+],
+[
+"<A HREF='HTTP://x' title=t>s</A>",
+"<a href=\"HTTP://x\">s</a>"
+],
+[
+"<a href='javascript:x()'>s</a>",
+"<a>s</a>"
+],
+[
+"<a href='//evil'>e</a>",
+"<a>e</a>"
+],
+[
+"<a href='/'>r</a>",
+"<a href=\"/\">r</a>"
+],
+[
+"<a href=' /ok '>o</a>",
+"<a href=\"/ok\">o</a>"
+],
+[
+"<a href='#top'>t</a>",
+"<a href=\"#top\">t</a>"
+],
+[
+"<a href=\"/ok?a=1&amp;b=2\">q</a>",
+"<a href=\"/ok?a=1&amp;b=2\">q</a>"
+],
+[
+"<a href=\"/x?a=1&b=2\">q</a>",
+"<a href=\"/x?a=1&amp;b=2\">q</a>"
+],
+[
+"<a href='https://x.y/\"q\"'>w</a>",
+"<a href=\"https://x.y/&quot;q&quot;\">w</a>"
+],
+[
+"<a href>n</a>",
+"<a>n</a>"
+],
+[
+"<a name=x href=/y>m</a>",
+"<a href=\"/y\">m</a>"
+],
+[
+"<a href='mailto:x@y'>m</a>",
+"<a>m</a>"
+],
+[
+"<br/><hr><p/>",
+"<br><hr><p></p>"
+],
+[
+"<br>",
+"<br>"
+],
+[
+"<hr/>x",
+"<hr>x"
+],
+[
+"<b/>x",
+"<b></b>x"
+],
+[
+"<!-- c --><p>a</p>",
+"<p>a</p>"
+],
+[
+"<!DOCTYPE html><p>d</p>",
+"<p>d</p>"
+],
+[
+"<?php x ?><p>p</p>",
+"<p>p</p>"
+],
+[
+"<iframe><p>x</p></iframe>y",
+"y"
+],
+[
+"<style>p{}</style><p>z</p>",
+"<p>z</p>"
+],
+[
+"<script>alert(1)</script>ok",
+"ok"
+],
+[
+"<script><p>x</p></script>y",
+"y"
+],
+[
+"<textarea><b>t</b></textarea>",
+"&lt;b&gt;t&lt;/b&gt;"
+],
+[
+"<textarea>&amp;</textarea>",
+"&amp;"
+],
+[
+"<title>&lt;t&gt;</title>",
+"&lt;t&gt;"
+],
+[
+"<xmp><b>x</b></xmp>",
+"&lt;b&gt;x&lt;/b&gt;"
+],
+[
+"<noscript><b>n</b></noscript>m",
+"m"
+],
+[
+"<noscript>a</noscript></noscript>b",
+"b"
+],
+[
+"<template><p>t</p></template>u",
+"u"
+],
+[
+"<object><p>o</p></object>v",
+"v"
+],
+[
+"<scr<script>ipt>x</script>",
+"ipt&gt;x"
+],
+[
+"<SCRIPT>x</SCRIPT>y",
+"y"
+],
+[
+"<script>a</script >b",
+"b"
+],
+[
+"<script>a</scriptx>b</script>c",
+"c"
+],
+[
+"<p onclick=\"x()\">Иди <strong>в лес</strong></p><script>alert(1)</script><a href=\"javascript:x()\">тут</a><img src=x onerror=x()>",
+"<p>Иди <strong>в лес</strong></p><a>тут</a>"
+],
+[
+"<p>\"кавычки\" и 'апострофы'</p>",
+"<p>\"кавычки\" и 'апострофы'</p>"
+],
+[
+"<p>&nbsp;&copy;&#169;&#xA9;&notit;</p>",
+"<p> ©©©¬it;</p>"
+],
+[
+"<p>&amp</p>",
+"<p>&amp;</p>"
+],
+[
+"&lt;b&gt;",
+"<p>&amp;lt;b&amp;gt;</p>"
+],
+[
+"<p> nbsp</p>",
+"<p> nbsp</p>"
+],
+[
+"<h1>a</h1><h5>b</h5><h4>c</h4>",
+"<h1>a</h1>b<h4>c</h4>"
+],
+[
+"<blockquote><code><pre>k</code></pre></blockquote>",
+"<blockquote><code><pre>k</pre></code></blockquote>"
+],
+[
+"<div><span>x</span></div>",
+"x"
+],
+[
+"<P>Верх</P>",
+"<p>Верх</p>"
+],
+[
+"<p\n>перенос</p\n>",
+"<p>перенос</p>"
+],
+[
+"<p class=\"a\"\nid=b>attr</p>",
+"<p>attr</p>"
+],
+[
+"<p>незакрыт",
+"<p>незакрыт</p>"
+],
+[
+"<b>bold",
+"<b>bold</b>"
+],
+[
+"<p><b>x</p>y</b>",
+"<p><b>x</b></p>y"
+],
+[
+"<img src=x>",
+""
+],
+[
+"<svg><p>s</p></svg>",
+"<p>s</p>"
+],
+[
+"<math><mi>x</mi></math>",
+"x"
+],
+[
+"<p>a<br>b</p>",
+"<p>a<br>b</p>"
+],
+[
+"<p>a<br/>b<br />c</p>",
+"<p>a<br>b<br>c</p>"
+],
+[
+"</br>",
+""
+],
+[
+"</p>",
+""
+],
+[
+"<p>tail <",
+"<p>tail &lt;</p>"
+],
+[
+"<p>tail <b",
+"<p>tail </p>"
+],
+[
+"a <b c",
+"<p>a &lt;b c</p>"
+],
+[
+"<>",
+"<p>&lt;&gt;</p>"
+],
+[
+"< p>x</p>",
+"&lt; p&gt;x"
+],
+[
+"<p>x</ p>",
+"<p>x</p>"
+],
+[
+"<1>",
+"<p>&lt;1&gt;</p>"
+],
+[
+"<aé>x</aé>",
+"<p>&lt;aé&gt;x&lt;/aé&gt;</p>"
+],
+[
+"<plaintext><b>x</b>",
+"&lt;b&gt;x&lt;/b&gt;"
+],
+[
+"<p>\r\nr\rn</p>",
+"<p>\r\nr\rn</p>"
+],
+[
+"текст\r\n\r\nещё",
+"<p>текст</p><p>ещё</p>"
+],
+[
+"<p>\u0000nul</p>",
+"<p>\u0000nul</p>"
+],
+[
+"<em>em</em><i>i</i><u>u</u><s>s</s>",
+"<em>em</em><i>i</i><u>u</u><s>s</s>"
+],
+[
+"<a href=\"/x\"><a href=\"/y\">n</a></a>",
+"<a href=\"/x\"><a href=\"/y\">n</a></a>"
+],
+[
+"<li>a</li></ul>",
+"<li>a</li>"
+],
+[
+"<p>&#0;&#x110000;&#65;</p>",
+"<p>��A</p>"
+],
+[
+"<p>&unknown; &AMP; &Amp;</p>",
+"<p>&amp;unknown; &amp; &amp;Amp;</p>"
+]
+]

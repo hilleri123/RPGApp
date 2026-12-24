@@ -262,7 +262,7 @@ func (b *Body) Strs(name string) []string {
 	out, ok := make([]string, 0, len(items)), true
 	for i, item := range items {
 		var s string
-		if json.Unmarshal(item, &s) != nil {
+		if isNull(item) || json.Unmarshal(item, &s) != nil {
 			root := b.top()
 			root.problems = append(root.problems, problem{Type: "string_type",
 				Loc: append(slices.Clone(b.path()), name, i), Msg: "Input should be a valid string"})

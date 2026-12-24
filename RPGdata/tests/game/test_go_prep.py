@@ -2108,6 +2108,344 @@ async def test_api_tokens_answer_like_python(server):
             await p.close()
 
 
+class Helper2:
+    """Помощник мастера с токеном: через Go и мимо него, к Python."""
+
+    def __init__(self, server, token: str) -> None:
+        auth = {"Authorization": f"Bearer {token}"}
+        self.go = httpx.AsyncClient(base_url=server.http + "/v1", headers=auth, timeout=30)
+        self.py = httpx.AsyncClient(base_url=f"http://127.0.0.1:{server.python_port}/v1", headers=auth, timeout=30)
+
+    async def both(self, method: str, path: str, **kwargs: Any) -> tuple[httpx.Response, httpx.Response]:
+        return await self.go.request(method, path, **kwargs), await self.py.request(method, path, **kwargs)
+
+    async def close(self) -> None:
+        await self.go.aclose()
+        await self.py.aclose()
+
+
+class Labels:
+    """id и версии у двойников свои: в ответах они заменяются метками."""
+
+    def __init__(self) -> None:
+        self.names: dict[str, str] = {}
+
+    def pair(self, a: str, b: str, label: str) -> None:
+        self.names[a], self.names[b] = label, label
+
+    def __call__(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            out = {}
+            for k, v in value.items():
+                if k in ("version", "created_at", "done_at") and v is not None:
+                    out[k] = "…"
+                elif k.endswith("_url") and isinstance(v, str):
+                    out[k] = re.sub(r"[0-9a-f-]{36}_\d+", "…", v)
+                elif k in ("npc_ids", "item_ids") and isinstance(v, list):
+                    out[k] = sorted(self(v), key=str)  # у двойников id свои, порядок по ним тоже
+                else:
+                    out[k] = self(v)
+            return out
+        if isinstance(value, list):
+            return [self(v) for v in value]
+        if isinstance(value, str):
+            for k, v in self.names.items():
+                value = value.replace(k, v)
+            return re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "?", value)
+        return value
+
+
+def labelled(done: httpx.Response, labels: Labels) -> tuple[int, Any]:
+    status, body = shape(done)
+    return status, labels(body)
+
+
+async def test_master_api_answers_like_python(server):
+    """API мастера по токену (/v1): чтение одного сценария — точь-в-точь, запись — на двух двойниках."""
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    labels = Labels()
+    helpers: list[Helper2] = []
+
+    async def helper(**body: Any) -> Helper2:
+        issued = await gm.post("/api-tokens", {"name": "Клод", **body})
+        helpers.append(Helper2(server, issued["token"]))
+        helpers[-1].id = issued["id"]  # type: ignore[attr-defined]
+        return helpers[-1]
+
+    def alike(go: httpx.Response, py: httpx.Response, what: str) -> None:
+        a, b = labelled(go, labels), labelled(py, labels)
+        assert a == b, f"{what}:\n{differ(a, b)}"
+
+    try:
+        twin_name = name("Двойник")
+        sides = [(await gm.post("/scenarios", {"name": twin_name, "rule_id_str": "dungeon_world", "data": {}}))["id"]
+                 for _ in range(2)]
+        labels.pair(*sides, "S")
+        other = (await gm.post("/scenarios", {"name": name("Другой"), "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        ai = await helper(scopes=["read", "write", "comments"])
+        reader = await helper(scopes=["read"], scenario_ids=[sides[0], sides[1]])
+
+        # Вход: без токена, чужой токен, не тот вид, куки мастера.
+        for what, headers in {"без токена": {"Authorization": ""}, "не bearer": {"Authorization": "Basic rpg_x"},
+                              "без rpg_": {"Authorization": "Bearer abc"}, "нет такого": {"Authorization": "Bearer rpg_" + "нет".encode().hex()}}.items():
+            go = await ai.go.get("/me", headers=headers)
+            py = await ai.py.get("/me", headers=headers)
+            same(go, py, what)
+            assert go.headers.get("www-authenticate") == py.headers.get("www-authenticate") == "Bearer", what
+        go, py = await ai.both("GET", "/me")
+        same(go, py, "кто я")
+        go, py = await reader.both("GET", "/me")
+        same(go, py, "кто я: узкий")
+
+        # Двойники наполняются через API: Go пишет в первый, Python — во второй. @метка@ — id у своей стороны.
+        made: dict[str, tuple[str, str]] = {}
+
+        def fill(value: Any, side: int) -> Any:
+            if isinstance(value, str):
+                for label, ids in made.items():
+                    value = value.replace("@" + label + "@", ids[side])
+                return value.replace("@S@", sides[side])
+            if isinstance(value, dict):
+                return {k: fill(v, side) for k, v in value.items()}
+            if isinstance(value, list):
+                return [fill(v, side) for v in value]
+            return value
+
+        async def each(method: str, path: str, client: Helper2 | None = None, what: str = "",
+                       **kwargs: Any) -> tuple[httpx.Response, httpx.Response]:
+            client = client or ai
+            go = await client.go.request(method, fill(path, 0), **{k: fill(v, 0) for k, v in kwargs.items()})
+            py = await client.py.request(method, fill(path, 1), **{k: fill(v, 1) for k, v in kwargs.items()})
+            alike(go, py, what or f"{method} {path} {kwargs}")
+            return go, py
+
+        async def create(kind: str, label: str, body: dict) -> None:
+            go = await ai.go.post(fill(f"/scenarios/@S@/{kind}", 0), json=fill(body, 0))
+            py = await ai.py.post(fill(f"/scenarios/@S@/{kind}", 1), json=fill(body, 1))
+            assert go.status_code == py.status_code == 201, f"{label}: {go.text[:400]} / {py.text[:400]}"
+            labels.pair(go.json()["id"], py.json()["id"], label)
+            made[label] = (go.json()["id"], py.json()["id"])
+            alike(go, py, f"создать {label}")
+
+        orc = {"hp": 8, "max_hp": 8, "instinct": "Грабить"}
+        await create("locations", "лес", {"name": "Лес", "description_for_players": "Тёмный\n\nи густой", "tags": ["т"]})
+        await create("locations", "поляна", {"name": " Поляна ", "parent_location_id": "@лес@", "is_start": "yes",
+                                             "data": {"map_grid": {"size": 5}}})
+        await create("locations", "пещера", {"name": "Пещера", "parent_location_id": "@поляна@"})
+        await create("npcs", "орк", {"name": "Орк", "data": orc, "tags": ["враг", "враг"]})
+        await create("npcs", "гоблин", {"name": "Гоблин", "data": {**orc, "hp": 3},
+                                        "description_for_master": "<p onclick='x()'>Хитрый <b>и <i>злой</p>"})
+        await create("characters", "бран", {"name": "Бран", "data": world.HERO, "short_desc": "Воин", "story": "Жил-был"})
+        await create("items", "меч", {"name": "Меч", "owner": {"kind": "characters", "id": "@бран@"}})
+        await create("items", "факел", {"name": "Факел", "tags": []})
+        await create("notes", "письмо", {"name": "Письмо", "text": "Иди <strong>в лес</strong><script>x()</script>",
+                                         "sort_order": "2"})
+        await create("notes", "ответ", {"name": "Ответ", "parent_note_id": "@письмо@", "text": None})
+        await create("expositions", "засада", {"name": "Засада", "location_id": "@лес@", "order_num": 1.0,
+                                               "npc_ids": ["@орк@", "@гоблин@", "@орк@"], "item_ids": ["@факел@"]})
+        await create("expositions", "встреча", {"name": "Встреча", "location_id": "@поляна@",
+                                                "npc_ids": ["@гоблин@", "@орк@"], "item_ids": ["@меч@", "@факел@"]})
+
+        # Чтение.
+        go, py = await ai.both("GET", "/scenarios")
+        a, b = (sorted(x.json(), key=lambda s: s["id"]) for x in (go, py))
+        assert go.status_code == py.status_code == 200 and a == b and {s["id"] for s in a} >= {*sides, other}, differ(a, b)
+        go, py = await reader.both("GET", "/scenarios")
+        same(go, py, "узкий: сценарии")
+        for path in ("/scenarios/@S@", "/scenarios/" + str(uuid.uuid4()), "/scenarios/abc"):
+            await each("GET", path)
+        for kind in ("locations", "npcs", "items", "characters", "notes", "expositions", "dragons", "comments", "schema"):
+            await each("GET", f"/scenarios/@S@/{kind}")
+            await each("GET", f"/scenarios/@S@/{kind}", params={"full": "true"})
+            await each("GET", f"/scenarios/@S@/schema/{kind}")
+        for params in ({"q": "о"}, {"q": " ЛЕ "}, {"q": "%"}, {"q": "_"}, {"tag": "враг"}, {"tag": "т", "full": "1"},
+                       {"limit": "1", "offset": "1"}, {"limit": "0"}, {"limit": "201"}, {"limit": "x"}, {"offset": "-1"},
+                       {"full": "может"}, {"limit": "2.0"}, {"offset": "9"}):
+            await each("GET", "/scenarios/@S@/npcs", params=params)
+            await each("GET", "/scenarios/@S@/locations", params=params)
+        for label in made:
+            kind = {"лес": "locations", "поляна": "locations", "пещера": "locations", "орк": "npcs", "гоблин": "npcs",
+                    "бран": "characters", "меч": "items", "факел": "items", "письмо": "notes", "ответ": "notes",
+                    "засада": "expositions", "встреча": "expositions"}[label]
+            await each("GET", f"/scenarios/@S@/{kind}/@{label}@")
+            await each("GET", f"/scenarios/@S@/npcs/@{label}@", what=f"{label} не того вида")
+        for path in (f"/scenarios/@S@/npcs/{uuid.uuid4()}", "/scenarios/@S@/npcs/abc", "/scenarios/abc/dragons/abc",
+                     f"/scenarios/{other}/npcs", f"/scenarios/{other}/npcs/@орк@"):
+            await each("GET", path)
+        await each("GET", "/scenarios/@S@/npcs", client=reader)
+
+        # Права токена: без права, чужой сценарий, игрок.
+        await each("POST", "/scenarios/@S@/npcs", client=reader, json={"name": "x"})
+        await each("GET", "/scenarios/@S@/comments", client=reader)
+        await each("GET", f"/scenarios/{other}", client=reader)
+
+        # Разбор тела.
+        for body in ({}, [], "x", None, {"tags": []}, {"name": "  "}, {"name": None}, {"name": 5}, {"name": "я" * 301},
+                     {"name": "Орк", "story": "не для NPC"}, {"name": "Орк", "выдумка": 1, "text": "x"},
+                     {"name": "Орк", "data": []}, {"name": "Орк", "data": {"hp": 1}}, {"name": "Орк", "tags": "враг"},
+                     {"name": "Орк", "tags": ["a", 1, None]}, {"name": "Орк-2", "data": orc, "tags": None},
+                     {"name": "Орк", "owner": None}):
+            await each("POST", "/scenarios/@S@/npcs", json=body, what=f"нпс: {body}")
+        await each("POST", "/scenarios/@S@/npcs", content=b"{bad json", headers={"Content-Type": "application/json"})
+        for body in ({"name": "Щит", "owner": {"kind": "npcs"}}, {"name": "Щит", "owner": {"kind": "кто", "id": "x"}},
+                     {"name": "Щит", "owner": "бран"}, {"name": "Щит", "owner": {"kind": "npcs", "id": str(uuid.uuid4())}},
+                     {"name": "Щит", "owner": {"kind": "characters", "id": None}}):
+            await each("POST", "/scenarios/@S@/items", json=body, what=f"предмет: {body}")
+        for body in ({"name": "Сцена"}, {"location_id": "@лес@"}, {"name": "С", "location_id": str(uuid.uuid4())},
+                     {"name": "С", "location_id": "@лес@", "npc_ids": ["x", 1]}, {"name": "С", "location_id": "@лес@", "npc_ids": "x"},
+                     {"name": "С", "location_id": "@лес@", "item_ids": [str(uuid.uuid4())]},
+                     {"name": "С", "location_id": "@лес@", "order_num": 1.5}, {"name": "С", "location_id": None}):
+            await each("POST", "/scenarios/@S@/expositions", json=body, what=f"сцена: {body}")
+        for body in ({"name": "З", "parent_note_id": str(uuid.uuid4())}, {"name": "З", "sort_order": "x"},
+                     {"name": "З", "is_start": True}, {"name": "З", "data": {}}):
+            await each("POST", "/scenarios/@S@/notes", json=body, what=f"заметка: {body}")
+        await each("POST", "/scenarios/@S@/locations", json={"name": "Л", "is_start": "может"})
+        await each("POST", "/scenarios/@S@/dragons", json={"name": "x"})
+
+        # Правка.
+        for label, kind, body in (
+            ("орк", "npcs", {"description_for_players": "Злой\nи большой", "add_tags": ["враг", "вожак", "вожак"]}),
+            ("орк", "npcs", {"remove_tags": ["враг"], "data": {"hp": 6}}),
+            ("орк", "npcs", {"data": {"instinct": None}}),
+            ("орк", "npcs", {"data": {"hp": None, "новое": 1.5}}),
+            ("орк", "npcs", {"name": "Орк"}),
+            ("орк", "npcs", {"name": "Вожак", "tags": None}),
+            ("орк", "npcs", {"version": "старая", "name": "x"}),
+            ("орк", "npcs", {"add_tags": None}),
+            ("орк", "npcs", {"version": 5}),
+            ("лес", "locations", {"parent_location_id": "@пещера@"}),
+            ("лес", "locations", {"parent_location_id": "@лес@"}),
+            ("лес", "locations", {"parent_location_id": str(uuid.uuid4())}),
+            ("поляна", "locations", {"parent_location_id": None, "is_start": 0, "data": {"note": 1}}),
+            ("поляна", "locations", {"data": {"map_grid": None}}),
+            ("меч", "items", {"owner": {"kind": "npcs", "id": "@гоблин@"}}),
+            ("меч", "items", {"name": "Острый меч"}),
+            ("меч", "items", {"owner": None}),
+            ("меч", "items", {"owner": {"kind": "npcs", "id": "@меч@"}}),
+            ("засада", "expositions", {"npc_ids": ["@гоблин@"], "order_num": "3"}),
+            ("засада", "expositions", {"location_id": None}),
+            ("засада", "expositions", {"item_ids": [], "location_id": "@поляна@"}),
+            ("засада", "expositions", {"npc_ids": [str(uuid.uuid4())]}),
+            ("засада", "expositions", {"data": {}}),
+            ("бран", "characters", {"data": {"xp": 3}, "story": "Был воином\n\nстал героем"}),
+            ("бран", "characters", {"data": {"stats": None}}),
+            ("письмо", "notes", {"parent_note_id": "@ответ@"}),
+            ("письмо", "notes", {"text": "<ul><li>раз<li>два</ul><a href='//x'>a</a><a href=\" /ok \">b</a>"}),
+            ("ответ", "notes", {"sort_order": True, "text": ""}),
+        ):
+            await each("PATCH", f"/scenarios/@S@/{kind}/@{label}@", json=body, what=f"правка {label}: {body}")
+            await each("GET", f"/scenarios/@S@/{kind}/@{label}@", what=f"после правки {label}: {body}")
+        await each("PATCH", f"/scenarios/@S@/npcs/{uuid.uuid4()}", json={"name": "x"})
+        await each("PATCH", "/scenarios/@S@/npcs/@орк@", json={"name": "x"}, client=reader)
+        # Версия своя у каждого двойника: свежая проходит.
+        for side, client in ((0, ai.go), (1, ai.py)):
+            path = fill("/scenarios/@S@/npcs/@гоблин@", side)
+            seen = (await client.get(path)).json()
+            done = await client.patch(path, json={"version": seen["version"], "name": "Гоблин-вор"})
+            assert done.status_code == 200, done.text
+
+        # Чистка текста.
+        for text in ("<p>a</p><p>b", "</i>x<b>y", "<A HREF='HTTP://x' title=t>s</A>", "<a href='javascript:x()'>s</a>",
+                     "a &amp; b &lt;c&gt; &nbsp;", "x < y > z", "<br/><hr><p/>", "<!-- c --><p>a</p>",
+                     "<iframe><p>x</p></iframe>y", "<style>p{}</style><p>z</p>", "<textarea><b>t</b></textarea>",
+                     "<scr<script>ipt>x</script>", "<p>\"кавычки\" и 'апострофы'</p>", "строка\nвторая\n\n\nтретья",
+                     "<ol><li>1</li></ol></ol>", "<a href=\"/ok?a=1&b=2\">q</a>", "<code><pre>k</code></pre>"):
+            await each("PATCH", "/scenarios/@S@/notes/@ответ@", json={"text": text}, what=f"текст {text!r}")
+
+        # Картинки.
+        pixel = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+        for path, files in (("/scenarios/@S@/npcs/@орк@/images/icon", {"file": ("a.png", pixel, "image/png")}),
+                            ("/scenarios/@S@/locations/@лес@/images/map", {"file": ("a.png", pixel, "image/png")}),
+                            ("/scenarios/@S@/npcs/@орк@/images/map", {"file": ("a.png", pixel, "image/png")}),
+                            ("/scenarios/@S@/expositions/@засада@/images/icon", {"file": ("a.png", pixel, "image/png")}),
+                            ("/scenarios/@S@/npcs/@орк@/images/img", {"file": ("a.png", b"<script>", "image/png")}),
+                            ("/scenarios/@S@/npcs/@орк@/images/face", {"file": ("a.png", pixel, "image/png")}),
+                            (f"/scenarios/@S@/npcs/{uuid.uuid4()}/images/img", {"file": ("a.png", pixel, "image/png")})):
+            go = await ai.go.put(fill(path, 0), files=files)
+            py = await ai.py.put(fill(path, 1), files=files)
+            alike(go, py, f"картинка {path}")
+        await each("PUT", "/scenarios/@S@/npcs/@орк@/images/icon", data={"a": "1"})
+        await each("GET", "/scenarios/@S@/npcs/@орк@")
+
+        # Комментарии мастера.
+        todos: list[tuple[str, str]] = []
+        for text, priority in (("Добавь орка", "low"), ("Сделай страшнее", "high"), ("Ещё сцену", "medium")):
+            pair = []
+            for side in (0, 1):
+                pair.append((await gm.post(f"/scenarios/{sides[side]}/todos", {
+                    "text": text, "priority": priority, "element_type": "npc", "element_id": made["орк"][side],
+                    "element_name": "Орк", "page_url": "/x"}))["id"])
+            labels.pair(*pair, f"к{len(todos)}")
+            made[f"к{len(todos)}"] = (pair[0], pair[1])
+            todos.append((pair[0], pair[1]))
+        for side in (0, 1):
+            done = await gm.http.post(f"/scenarios/{sides[side]}/todos/{todos[0][side]}/screenshot",
+                                      files={"file": ("s.png", pixel, "image/png")})
+            assert done.status_code == 200, done.text
+        await each("GET", "/scenarios/@S@/comments")
+        await each("GET", "/scenarios/@S@/comments", params={"done": "x"})
+        for path in ("/scenarios/@S@/comments/@к0@/screenshot", "/scenarios/@S@/comments/@к1@/screenshot",
+                     f"/scenarios/@S@/comments/{uuid.uuid4()}/screenshot", "/scenarios/@S@/comments/abc/screenshot"):
+            go = await ai.go.get(fill(path, 0))
+            py = await ai.py.get(fill(path, 1))
+            assert go.status_code == py.status_code, f"{path}: {go.status_code} {py.status_code}"
+            if go.status_code == 200:
+                assert go.content == py.content == pixel and go.headers["content-type"] == py.headers["content-type"]
+            else:
+                alike(go, py, path)
+        for body in ({}, {"answer": ""}, {"answer": " Кого? "}, {"answer": None}, {"answer": "я" * 4001}):
+            await each("POST", "/scenarios/@S@/comments/@к1@/answer", json=body, what=f"ответ {body}")
+        for body in ({"links": [{"kind": "npcs", "id": str(uuid.uuid4())}]}, {"links": None}, {"links": [{"kind": "x"}]},
+                     {"links": ["x"]}, {"answer": None}, {"links": [{"kind": "notes", "id": "@орк@"}]},
+                     {"answer": " Сделал ", "links": [{"kind": "npcs", "id": "@орк@"}, {"kind": "expositions", "id": "@засада@"},
+                                                      {"kind": "npcs", "id": "@орк@"}]},
+                     {"answer": "  "}):
+            await each("POST", "/scenarios/@S@/comments/@к2@/done", json=body, what=f"закрыть {body}")
+        await each("POST", f"/scenarios/@S@/comments/{uuid.uuid4()}/done", json={})
+        await each("GET", "/scenarios/@S@/comments")
+        await each("GET", "/scenarios/@S@/comments", params={"done": "true"})
+        await each("GET", "/scenarios/@S@")
+
+        # Один и тот же сценарий через Go и через Python: тела совпадают точь-в-точь, с версиями.
+        for kind in ("locations", "npcs", "items", "characters", "notes", "expositions"):
+            for side in sides:
+                go, py = await ai.both("GET", f"/scenarios/{side}/{kind}", params={"full": "1"})
+                same(go, py, f"тот же сценарий: {kind}")
+        for side in sides:
+            go, py = await ai.both("GET", f"/scenarios/{side}/comments", params={"done": "yes"})
+            same(go, py, "тот же сценарий: закрытые комментарии")
+
+        # Свой OpenAPI и его страница: Go отдаёт сохранённые копии, они не должны отстать от FastAPI.
+        for path in ("/openapi.json", "/docs"):
+            go = await ai.go.get(path)
+            py = await ai.py.get(path)
+            assert go.status_code == py.status_code == 200, path
+            fresh = go.json() == py.json() if path.endswith(".json") else go.text == py.text
+            assert fresh, f"{path}: пересохраните go/internal/core/masterapi_openapi.json и masterapi_docs.html"
+
+        # Журнал правок по токену: у двойников одни и те же строки.
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            rows = await conn.fetch("""SELECT scenario_id, entity_kind, entity_id, entity_name, action, before::text AS before,
+                                       after::text AS after FROM api_change WHERE token_id = $1 ORDER BY created_at""",
+                                    uuid.UUID(ai.id))  # type: ignore[attr-defined]
+        finally:
+            await conn.close()
+        journal: dict[str, list] = {sides[0]: [], sides[1]: []}
+        for row in rows:
+            journal[str(row["scenario_id"])].append(labels({
+                "kind": row["entity_kind"], "id": str(row["entity_id"]), "name": row["entity_name"], "action": row["action"],
+                "before": json.loads(row["before"]) if row["before"] else None,
+                "after": json.loads(row["after"]) if row["after"] else None}))
+        assert journal[sides[0]] and journal[sides[0]] == journal[sides[1]], differ(journal[sides[0]], journal[sides[1]])
+    finally:
+        for h in helpers:
+            await h.close()
+        await gm.close()
+        await player.close()
+
+
 def alike(go: httpx.Response, py: httpx.Response, what: str) -> None:
     """same без порядка участников: состав группы Python читает без ORDER BY."""
     (sa, a), (sb, b) = shape(go), shape(py)
