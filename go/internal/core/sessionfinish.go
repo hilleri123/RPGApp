@@ -426,6 +426,7 @@ func (s *Server) finishGame(ctx context.Context, sid uuid.UUID, u User, forced, 
 	if err != nil {
 		return false, nil, err
 	}
+	s.Outbox.Wake()
 	if w.launched != nil && closeLaunched {
 		return true, out, s.closeLaunchedAfterFinish(ctx, *w.launched)
 	}

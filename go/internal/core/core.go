@@ -47,6 +47,8 @@ type Server struct {
 	Log   *slog.Logger
 	// Bot — уведомления бота Telegram через RabbitMQ.
 	Bot *Bot
+	// Outbox — события outbox_event сервису transcript через RabbitMQ.
+	Outbox *Outbox
 
 	lobbies lobbyHub
 	// sessions — сокеты столов: выгнанного Go закрывает сам.

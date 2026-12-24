@@ -29,9 +29,29 @@ def emit(db: AsyncSession, event: str, session_id: UUID) -> None:
     db.add(models.OutboxEvent(event=event, session_id=session_id))
 
 
+# Отправляет события ядро на Go (outbox.go): после commit будим его там.
+CORE_OUTBOX = "core:outbox"
+_waking: set[asyncio.Task] = set()
+
+
+async def _wake_go() -> None:
+    from app.infrastructure.redis_service import redis_client
+
+    try:
+        await redis_client.publish(CORE_OUTBOX, "1")
+    except Exception:
+        logger.exception("ядро на Go не разбужено: событие уйдёт со следующей проверкой")
+
+
 def wake() -> None:
     """Звать после commit: иначе событие подождёт до следующей проверки."""
     _wake.set()
+    try:
+        task = asyncio.get_running_loop().create_task(_wake_go())
+    except RuntimeError:
+        return
+    _waking.add(task)
+    task.add_done_callback(_waking.discard)
 
 
 async def flush() -> int:
