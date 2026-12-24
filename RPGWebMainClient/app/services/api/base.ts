@@ -18,7 +18,7 @@ function resolveApiBaseUrl(): string {
   if (process.env.NEXT_PUBLIC_API_URL) {
     return process.env.NEXT_PUBLIC_API_URL;
   }
-  return 'http://app:8000/api';
+  return 'http://core:8000/api';
 }
 
 export function toWebSocketUrl(httpUrl: string): string {

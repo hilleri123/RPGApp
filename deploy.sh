@@ -103,18 +103,27 @@ build_and_deploy() {
     log "Using the images already here (--no-build)"
   else
     log "Building images"
-    "${COMPOSE[@]}" build app auth rules web-client telegram-bot mcp transcript
+    "${COMPOSE[@]}" build migrate core auth rules web-client telegram-bot mcp transcript
   fi
 
   log "Running Alembic migrations (migrate service)"
-  # migrate uses the same image as app. --no-build keeps compose from compiling it again.
+  # migrate uses the Python image (rpgzona/app). --no-build keeps compose from compiling it again.
   "${COMPOSE[@]}" up -d --no-build --force-recreate --no-deps db
   "${COMPOSE[@]}" up --no-build --force-recreate --abort-on-container-exit migrate
 
   verify_migrate
 
+  local services=(auth rules core web-client telegram-bot mcp transcript)
+  if [[ "${CORE_PYTHON:-off}" == off ]]; then
+    # Ядро на Go ведёт всё само. Старый app держит порт 6601 и сам не уйдёт: профиль его только не поднимает.
+    log "Removing the Python core (CORE_PYTHON=off)"
+    docker rm -f "${PROJECT_NAME}-app-1" >/dev/null 2>&1 || true
+  else
+    services+=(app)
+  fi
+
   log "Starting / recreating application services"
-  "${COMPOSE[@]}" up -d --no-build --force-recreate --remove-orphans auth rules app web-client telegram-bot mcp transcript
+  "${COMPOSE[@]}" up -d --no-build --force-recreate --remove-orphans "${services[@]}"
 
   log "Ensuring infrastructure services are up"
   "${COMPOSE[@]}" up -d --no-build db redis rabbitmq pg-backup
@@ -160,14 +169,12 @@ wait_for_healthy() {
 }
 
 verify_runtime() {
-  log "Waiting for app healthcheck"
-  wait_for_healthy app 45 || warn "app healthcheck not green yet — check logs"
-
-  if docker exec "${PROJECT_NAME}-app-1" alembic current 2>/dev/null | tail -1; then
-    :
-  else
-    warn "Could not read alembic current from app container"
+  # Ядро на Python поднимается только с профилем python (см. compose.prod.yml).
+  if docker inspect "${PROJECT_NAME}-app-1" >/dev/null 2>&1; then
+    log "Waiting for app healthcheck"
+    wait_for_healthy app 45 || warn "app healthcheck not green yet — check logs"
   fi
+  sleep 3
 
   local api_code web_code
   api_code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:6601/health || echo '000')"
@@ -175,7 +182,7 @@ verify_runtime() {
 
   log "HTTP checks: API /health=$api_code, web=$web_code"
   if [[ "$api_code" != "200" ]] || [[ "$web_code" != "200" ]]; then
-    warn "One or more endpoints did not return 200 — inspect: ${COMPOSE[*]} ps && ${COMPOSE[*]} logs app web-client"
+    warn "One or more endpoints did not return 200 — inspect: ${COMPOSE[*]} ps && ${COMPOSE[*]} logs core web-client"
   fi
 
   "${COMPOSE[@]}" ps
