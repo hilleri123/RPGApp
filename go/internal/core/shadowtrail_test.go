@@ -61,3 +61,19 @@ func TestShadowTrailObserverDefaultsAreNotReads(t *testing.T) {
 		t.Fatal("пакет с видом несёт очередь")
 	}
 }
+
+func TestSeenComparedWithoutOrder(t *testing.T) {
+	var a, b any
+	_ = json.Unmarshal([]byte(`{"player_seen":[{"entity_type":"npc","entity_id":"b","data_access":"full"},{"entity_type":"npc","entity_id":"a","data_access":"none"}]}`), &a)
+	_ = json.Unmarshal([]byte(`{"player_seen":[{"entity_type":"npc","entity_id":"a","data_access":"none"},{"entity_type":"npc","entity_id":"b","data_access":"full"}]}`), &b)
+	unorderedSeen(a)
+	unorderedSeen(b)
+	if where := firstDiff(a, b, ""); where != "" {
+		t.Fatal(where)
+	}
+	_ = json.Unmarshal([]byte(`{"player_seen":[{"entity_type":"npc","entity_id":"a","data_access":"full"},{"entity_type":"npc","entity_id":"b","data_access":"full"}]}`), &b)
+	unorderedSeen(b)
+	if firstDiff(a, b, "") == "" {
+		t.Fatal("другой доступ не замечен")
+	}
+}

@@ -36,17 +36,6 @@ func parseFactoryAction(b *Body) (wsAction, bool) {
 	fields := map[string][]string{"npc": {"npcs", "scenes"}, "item": {"items", "scenes"},
 		"character": {"characters", "scenes"}}[objKind]
 	return wsAction{role: "master", kind: kind, fields: fields, scenes: true,
-		// Шаблон с предметами Python копирует с ошибкой (предметы клона не проходят его модель): пусть так и отвечает он.
-		ready: func(ctx context.Context, s *Server, w *liveWorld) bool {
-			column := map[string]string{"npc": "npc_id", "character": "character_id"}[objKind]
-			if column == "" {
-				return true
-			}
-			var owns bool
-			err := s.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM item_ownership o JOIN game_item ON game_item.id = o.item_id
-				WHERE o.`+column+` = $1)`, id).Scan(&owns)
-			return err == nil && !owns
-		},
 		run: func(ctx context.Context, s *Server, w *liveWorld, _ User) (bool, error) {
 			return s.createFactoryObject(ctx, w, objKind, id, scene)
 		}}, true
@@ -62,11 +51,19 @@ type templateCloner struct {
 // clone пишет копию шаблона в tx: новый id, copied_from на шаблон, данные и теги по ответу правил.
 // Шаблона такого вида во включённых наборах нет — false.
 func (t *templateCloner) clone(ctx context.Context, tx pgx.Tx, kind string, template uuid.UUID) (uuid.UUID, bool, error) {
-	s, w := t.s, t.w
 	setKind, known := factoryKinds[kind]
 	if !known {
 		return uuid.Nil, false, nil
 	}
+	return t.copy(ctx, tx, kind, template, inFactory(setKind))
+}
+
+// copy — копия шаблона; where отбирает, какие шаблоны можно копировать. Вместе с НПС или персонажем
+// копируется то, что у шаблона в сумке: каждая вещь — отдельной копией своего шаблона
+// (copied_from на неё), во владении копии, с тем же числом и надетостью. Python тут падал: предметы
+// клона не проходили его модель, и шаблон с вещами в игру не попадал вовсе.
+func (t *templateCloner) copy(ctx context.Context, tx pgx.Tx, kind string, template uuid.UUID, where string) (uuid.UUID, bool, error) {
+	s, w := t.s, t.w
 	if t.sc == nil {
 		sc, err := s.scenario(ctx, s.DB, w.scenario)
 		if err != nil {
@@ -82,13 +79,13 @@ func (t *templateCloner) clone(ctx context.Context, tx pgx.Tx, kind string, temp
 	var err error
 	switch kind {
 	case "npc":
-		npc, err = s.npcIn(ctx, s.DB, inFactory(setKind), w.scenario, template, missing)
+		npc, err = s.npcIn(ctx, s.DB, where, w.scenario, template, missing)
 		f = cardFields{Name: npc.Name, Tags: npc.Tags, Data: npc.Data}
 	case "item":
-		item, err = s.itemIn(ctx, s.DB, inFactory(setKind), w.scenario, template, missing)
+		item, err = s.itemIn(ctx, s.DB, where, w.scenario, template, missing)
 		f = cardFields{Name: item.Name, Tags: item.Tags, Data: item.Data}
 	case "character":
-		hero, err = s.characterIn(ctx, s.DB, inFactory(setKind), w.scenario, template, missing)
+		hero, err = s.characterIn(ctx, s.DB, where, w.scenario, template, missing)
 		f = cardFields{Name: hero.Name, Tags: hero.Tags, Data: hero.Data}
 	}
 	if errors.Is(err, missing) {
@@ -137,7 +134,53 @@ func (t *templateCloner) clone(ctx context.Context, tx pgx.Tx, kind string, temp
 		_, err = tx.Exec(ctx, `INSERT INTO character_scenario (character_id, scenario_id, origin)
 			VALUES ($1, $2, 'native')`, fresh, w.scenario)
 	}
-	return fresh, err == nil, err
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	// Вещи в вещах Python не копировал и для предмета из фабрики: так и остаётся.
+	if column := map[string]string{"npc": "npc_id", "character": "character_id"}[kind]; column != "" {
+		if err := t.copyOwned(ctx, tx, column, template, fresh); err != nil {
+			return uuid.Nil, false, err
+		}
+	}
+	return fresh, true, nil
+}
+
+// anyItem — вещь из сумки шаблона: сама она в наборе может и не лежать.
+const anyItem = `$2::uuid IS NOT NULL`
+
+func (t *templateCloner) copyOwned(ctx context.Context, tx pgx.Tx, column string, template, fresh uuid.UUID) error {
+	type held struct {
+		item     uuid.UUID
+		qty      int
+		equipped bool
+	}
+	rows, err := tx.Query(ctx, `SELECT o.item_id, coalesce(o.qty, 1), coalesce(o.equipped, false) FROM item_ownership o
+		JOIN game_item ON game_item.id = o.item_id WHERE o.`+column+` = $1 ORDER BY o.ctid`, template)
+	if err != nil {
+		return err
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (held, error) {
+		var h held
+		return h, r.Scan(&h.item, &h.qty, &h.equipped)
+	})
+	if err != nil {
+		return err
+	}
+	for _, h := range list {
+		item, found, err := t.copy(ctx, tx, "item", h.item, anyItem)
+		if err != nil {
+			return err
+		}
+		if !found {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO item_ownership (id, item_id, `+column+`, qty, equipped)
+			VALUES ($1, $2, $3, $4, $5)`, uuid.New(), item, fresh, h.qty, h.equipped); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Server) createFactoryObject(ctx context.Context, w *liveWorld, kind string, template uuid.UUID, sceneID *uuid.UUID) (bool, error) {

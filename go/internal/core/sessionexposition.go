@@ -27,14 +27,6 @@ func parseExpositionAction(b *Body) (wsAction, bool) {
 	}
 	extra := &[]string{}
 	return wsAction{role: "master", kind: kind, fields: []string{"scenes"}, scenes: true, runtime: true, extra: extra,
-		// Шаблон НПС с предметами Python копирует с ошибкой (предметы копии не проходят его модель).
-		ready: func(ctx context.Context, s *Server, w *liveWorld) bool {
-			var owns bool
-			err := s.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scene_exposure_template_npc t
-				JOIN item_ownership o ON o.npc_id = t.template_npc_id JOIN game_item ON game_item.id = o.item_id
-				WHERE t.scene_exposure_id = $1)`, exposure).Scan(&owns)
-			return err == nil && !owns
-		},
 		run: func(ctx context.Context, s *Server, w *liveWorld, _ User) (bool, error) {
 			return s.applyExposition(ctx, w, scene, exposure, fromLoc, fromBeat, extra)
 		}}, true
