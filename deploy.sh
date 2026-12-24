@@ -4,6 +4,11 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/progress.sh
+source "$ROOT/scripts/progress.sh"
+trap _p_ticker_stop EXIT
+# Сколько шёл каждый этап в прошлый раз: отсюда оценка в журнале выкатки.
+TIMES_FILE="$HOME/.rpgapp-deploy.times"
 
 COMPOSE_FILE="compose.prod.yml"
 COMPOSE=(docker compose -f "$COMPOSE_FILE")
@@ -86,7 +91,9 @@ check_env_file() {
 
 pull_master() {
   log "Fetching and checking out master"
-  git fetch origin master
+  # Мёртвое соединение с GitHub обрывается за полминуты, а не висит.
+  GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=3" \
+    git fetch origin master
 
   if [[ -n "$(git status --porcelain)" ]]; then
     warn "Working tree has uncommitted changes — pull may fail"
@@ -102,11 +109,11 @@ build_and_deploy() {
   if ((NO_BUILD)); then
     log "Using the images already here (--no-build)"
   else
-    log "Building images"
+    step build "Сборка образов на проде"
     "${COMPOSE[@]}" build migrate core auth rules web-client telegram-bot mcp transcript
   fi
 
-  log "Running Alembic migrations (migrate service)"
+  step migrate "Миграции базы (migrate)"
   # migrate uses the Python image (rpgzona/app). --no-build keeps compose from compiling it again.
   "${COMPOSE[@]}" up -d --no-build --force-recreate --no-deps db
   "${COMPOSE[@]}" up --no-build --force-recreate --abort-on-container-exit migrate
@@ -122,13 +129,13 @@ build_and_deploy() {
     services+=(app)
   fi
 
-  log "Starting / recreating application services"
+  step up "Перезапуск сервисов: ${services[*]}"
   "${COMPOSE[@]}" up -d --no-build --force-recreate --remove-orphans "${services[@]}"
 
-  log "Ensuring infrastructure services are up"
+  step infra "База, Redis, RabbitMQ, бэкапы"
   "${COMPOSE[@]}" up -d --no-build db redis rabbitmq pg-backup
 
-  log "Removing dangling images left by the rebuild"
+  step prune "Уборка старых образов"
   # Сборщик PDF до появления transcript: полтора гигабайта, которые больше никому не нужны.
   docker image rm rpgzona/app-report:latest >/dev/null 2>&1 || true
   docker image prune -f >/dev/null
@@ -169,6 +176,7 @@ wait_for_healthy() {
 }
 
 verify_runtime() {
+  step verify "Проверка: здоровье сервисов и HTTP"
   # Ядро на Python поднимается только с профилем python (см. compose.prod.yml).
   if docker inspect "${PROJECT_NAME}-app-1" >/dev/null 2>&1; then
     log "Waiting for app healthcheck"
@@ -194,9 +202,16 @@ main() {
   require_cmd curl
   require_cmd openssl
 
+  local plan=()
+  ((SKIP_PULL)) || plan+=(pull)
+  ((NO_BUILD)) || plan+=(build)
+  plan+=(migrate up infra prune verify)
+  progress_init "$TIMES_FILE" "${plan[@]}"
+
   check_env_file
 
   if ((SKIP_PULL == 0)); then
+    step pull "git pull"
     pull_master
   else
     log "Skipping git pull (--skip-pull)"
@@ -205,6 +220,7 @@ main() {
   build_and_deploy
   verify_runtime
 
+  progress_finish
   log "Deploy finished"
 }
 
