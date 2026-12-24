@@ -9616,12 +9616,16 @@ async def test_object_changes_like_python(server):
         back = {v: k for k, v in names.items()}
         return {k: back.get(v, v) if isinstance(v, str) else v for k, v in raw.items()}
 
-    async def quiet(seats) -> None:
+    async def quiet(seats, marks=None) -> None:
+        """Журнал затих. Под нагрузкой одна сторона может прислать строки позже другой: тогда ждём её."""
         last, still = None, 0
         for _ in range(100):
             now = [len(seat.change_log) for seat in seats]
             still = still + 1 if now == last else 0
-            if still >= 6:
+            lagging = marks is not None and any(
+                (len(sides["go"][1][w].change_log) > marks["go"][w]) != (len(sides["py"][1][w].change_log) > marks["py"][w])
+                for w in ("m", "a"))
+            if still >= 6 and not lagging:
                 return
             last = now
             await asyncio.sleep(0.1)
@@ -9661,7 +9665,7 @@ async def test_object_changes_like_python(server):
             ack = await seat.ack(await seat.send(kind, **await resolve(t, raw)))
             answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
         assert answers[0] == answers[1] and answers[0]["ok"], f"{i} {kind}: Go {answers[0]}, Python {answers[1]}"
-        await quiet([seat for _, seats in sides.values() for seat in seats.values()])
+        await quiet([seat for _, seats in sides.values() for seat in seats.values()], marks)
         for w in ("m", "a"):
             got = {side: view(sides[side][1][w], marks[side][w], await names_of(sides[side][0])) for side in sides}
             assert got["go"] == got["py"], f"{i} {kind} → {w}:\n" + differ(got["go"], got["py"])
@@ -9883,3 +9887,233 @@ async def test_observer_matches_python(server):
         for task in readers:
             task.cancel()
         await t.close()
+
+
+async def test_player_replace_character_like_python(server):
+    """Замену персонажа игроком ведёт Go: персонаж сценария или своей заявки, прежний — в заявки
+    игрока и из сценария (если стол не разрешает обмен), строки player, список игроков, сцены."""
+    import redis.asyncio as aioredis
+
+    go_t = await world.Table(server).gather()
+    await go_t.start()
+    py_t = await world.Table(server).gather()
+    await py_t.start()
+    py_m = await stand.Seat(py_t.gm, py_t.session_id, "master", python=True).open()
+    py_a = await stand.Seat(py_t.p1, py_t.session_id, "player", python=True).open()
+    py_b = await stand.Seat(py_t.p2, py_t.session_id, "player", python=True).open()
+    sides = {"go": (go_t, {"m": go_t.m, "a": go_t.a, "b": go_t.b}), "py": (py_t, {"m": py_m, "a": py_a, "b": py_b})}
+    stray = str(uuid.uuid4())
+    own: dict[str, dict[str, str]] = {}
+
+    # Свободный персонаж сценария и заявка второй игрочьей с персонажем вне сценария и вещью у него.
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        for t in (go_t, py_t):
+            ids = {k: uuid.uuid4() for k in ("Странник", "Лазутчик", "Кинжал", "заявка")}
+            await conn.execute("""INSERT INTO player_character (id, name, short_desc, data, tags) VALUES
+                ($1, 'Странник', 'бродит', '{"hp": 4}', '["путник"]'), ($2, 'Лазутчик', NULL, '{"hp": 6}', NULL)""",
+                               ids["Странник"], ids["Лазутчик"])
+            await conn.execute("INSERT INTO character_scenario (character_id, scenario_id, origin) VALUES ($1, $2, 'native')",
+                               ids["Странник"], uuid.UUID(t.launched_id))
+            await conn.execute("INSERT INTO game_item (id, name, data, tags) VALUES ($1, 'Кинжал', '{}', '[]')", ids["Кинжал"])
+            await conn.execute("""INSERT INTO item_ownership (id, item_id, character_id, qty, equipped)
+                VALUES ($1, $2, $3, 1, false)""", uuid.uuid4(), ids["Кинжал"], ids["Лазутчик"])
+            await conn.execute("""INSERT INTO character_application (id, user_id, rule_id_str, name, status, created_at,
+                updated_at, is_result_snapshot, player_character_id) VALUES ($1, $2, 'dungeon_world', 'Лазутчик',
+                'approved', now(), now(), false, $3)""", ids["заявка"], uuid.UUID(str(t.p2.id)), ids["Лазутчик"])
+            own[t.session_id] = {k: str(v) for k, v in ids.items()}
+            # Персонаж, ушедший из сценария, теряет и место на карте.
+            await conn.execute("UPDATE player_character SET location_id = $2 WHERE id = $1",
+                               uuid.UUID(t.hero("Бран")), uuid.UUID(t.place("Деревня")))
+    finally:
+        await conn.close()
+    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+    try:
+        for t in (go_t, py_t):
+            await client.publish("core:scenario_changed", json.dumps(
+                {"scenario_id": t.launched_id, "fields": ["characters"], "deleted_id": None}))
+    finally:
+        await client.aclose()
+    await asyncio.sleep(0.5)
+
+    async def doc_players(t) -> list:
+        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
+        try:
+            raw = await client.execute_command("JSON.GET", f"launched:{t.launched_id}", ".players")
+        finally:
+            await client.aclose()
+        return json.loads(raw)
+
+    async def swap_app(t, user: str, hero: str) -> str:
+        """Заявка, которой стал прежний персонаж игрока."""
+        person = {"a": t.p1, "b": t.p2}[user]
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            return await conn.fetchval("""SELECT a.id::text FROM character_application a JOIN player_character pc
+                ON pc.id = a.player_character_id WHERE a.user_id = $1 AND pc.name = $2 ORDER BY a.created_at DESC LIMIT 1""",
+                                       uuid.UUID(str(person.id)), hero)
+        finally:
+            await conn.close()
+
+    async def resolve(t, raw: dict) -> dict:
+        out = {}
+        for k, v in raw.items():
+            if isinstance(v, str) and ":" in v and v.split(":", 1)[0] in ("hero", "own", "scene", "app"):
+                kind, name = v.split(":", 1)
+                if kind == "hero":
+                    # Персонажа, ушедшего из сценария, мастер уже не видит: id запомнены заранее.
+                    v = next(k for k, n in heroes[t.session_id].items() if n == name)
+                elif kind == "own":
+                    v = own[t.session_id][name]
+                elif kind == "app":
+                    user, hero = name.split("/")
+                    v = await swap_app(t, user, hero)
+                else:
+                    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+                    try:
+                        v = await conn.fetchval("SELECT id::text FROM session_scene WHERE session_id = $1"
+                                                " AND body->>'name' = $2", uuid.UUID(t.session_id), name)
+                    finally:
+                        await conn.close()
+                v = v or stray
+            out[k] = v
+        return out
+
+    def masked(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: (bool(v) if k in ("captured_at", "joined_at", "submitted_at") else masked(v))
+                    for k, v in value.items()}
+        if isinstance(value, list):
+            return [masked(v) for v in value]
+        return value
+
+    heroes: dict[str, dict[str, str]] = {}
+    for t in (go_t, py_t):
+        heroes[t.session_id] = {t.hero("Бран"): "Бран", t.hero("Искра"): "Искра",
+                                **{v: k for k, v in own[t.session_id].items()}}
+
+    async def state(t) -> Any:
+        names = await table_names(t)
+        names.update({k: f"hero:{v}" for k, v in heroes[t.session_id].items()})
+        names[own[t.session_id]["заявка"]] = "заявка Лазутчика"
+        launched = uuid.UUID(t.launched_id)
+        people = [uuid.UUID(str(t.p1.id)), uuid.UUID(str(t.p2.id))]
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            rows = []
+            for r in await conn.fetch("SELECT user_id::text, character_id::text, character_source_type,"
+                                      " character_snapshot::text FROM player WHERE game_session_id = $1",
+                                      uuid.UUID(t.session_id)):
+                r = dict(r)
+                snap = json.loads(r["character_snapshot"]) if r["character_snapshot"] else None
+                r["character_snapshot"] = [[k, v] for k, v in snap.items()] if isinstance(snap, dict) else snap
+                rows.append(r)
+            links = sorted(list(r) for r in await conn.fetch(
+                "SELECT character_id::text, origin FROM character_scenario WHERE scenario_id = $1", launched))
+            apps = [dict(r) for r in await conn.fetch(
+                """SELECT user_id::text, rule_id_str, name, short_desc, story, tags::text, data::text, icon_url, img_url,
+                   status::text, submitted_at IS NOT NULL AS submitted, source_kind, source_session_id = $2 AS this_session,
+                   is_result_snapshot, player_character_id::text FROM character_application
+                   WHERE user_id = ANY($1) AND rule_id_str = 'dungeon_world'""", people, uuid.UUID(t.session_id))]
+            for app in apps:
+                # JSON в базе сравнивается по смыслу: Python пишет его json.dumps, Go — как прочитал.
+                app["tags"], app["data"] = [json.loads(app[k]) if app[k] is not None else None for k in ("tags", "data")]
+            chars = [dict(r) for r in await conn.fetch(
+                "SELECT id::text, location_id::text, bound_user_id::text FROM player_character WHERE id = ANY($1::uuid[])",
+                [uuid.UUID(k) for k in heroes[t.session_id]])]
+            dagger = dict(await conn.fetchrow("SELECT scenario_id = $2 AS here, tags::text FROM game_item WHERE id = $1",
+                                              uuid.UUID(own[t.session_id]["Кинжал"]), launched))
+            scenes = [json.loads(r["body"]) for r in await conn.fetch(
+                "SELECT body::text AS body FROM session_scene WHERE session_id = $1", uuid.UUID(t.session_id))]
+            journal = sorted(list(r) for r in await conn.fetch(
+                "SELECT object_type, object_id::text, op, count(*) FROM object_change"
+                " WHERE session_id = $1 AND version = 0 AND op = 'updated' GROUP BY 1, 2, 3", uuid.UUID(t.session_id)))
+        finally:
+            await conn.close()
+        for body in scenes:
+            body.pop("datetime", None)
+        players = []
+        for p in await doc_players(t):
+            p = masked(p)
+            p["name"] = p["name"].rsplit(" ", 1)[0] if isinstance(p.get("name"), str) else p.get("name")
+            if isinstance(p.get("user"), dict):
+                p["user"] = {k: (v.rsplit(" ", 1)[0] if k == "full_name" and isinstance(v, str) else
+                                 None if k == "email" else v) for k, v in p["user"].items()}
+            players.append([list(p.keys()), p])
+        out = by_names(masked({"players": players, "rows": rows, "links": links, "apps": apps, "chars": chars,
+                               "dagger": dagger, "scenes": scenes, "journal": journal}), names)
+        for r in out["rows"]:
+            if isinstance(r["character_snapshot"], list):
+                r["character_snapshot"] = [[k, bool(v) if k == "captured_at" else v] for k, v in r["character_snapshot"]]
+        for k in ("rows", "apps", "chars"):
+            out[k].sort(key=lambda r: json.dumps(r, ensure_ascii=False, sort_keys=True))
+        out["links"].sort()
+        out["journal"].sort()
+        return out
+
+    s1 = "scene:Сцена 1"
+    swap = lambda who, hero, app=None: (who, "player_replace_character",  # noqa: E731
+                                        {"character_id": hero, **({"application_id": app} if app else {})})
+    steps = [
+        ("m", "add_scene", {"location_id": None}),
+        ("m", "move_character_to_scene", {"scene_id": s1, "character_id": "hero:Бран"}),
+        ("m", "move_character_to_scene", {"scene_id": s1, "character_id": "hero:Искра"}),
+        swap("a", "hero:Искра"),
+        swap("a", "hero:Бран"),
+        swap("a", stray),
+        swap("a", "own:Странник"),
+        swap("a", "hero:Бран", "app:a/Бран"),
+        swap("b", "own:Лазутчик", "own:заявка"),
+        swap("a", "hero:Искра", "app:b/Искра"),
+        swap("a", "own:Лазутчик", "own:заявка"),
+        swap("a", "own:Странник", "own:заявка"),
+        swap("a", "own:Странник", stray),
+        swap("m", "own:Странник"),
+        ("m", "set_settings", {"settings": {"allow_character_swap": True}}),
+        swap("a", "own:Странник", "app:a/Странник"),
+        swap("a", "hero:Бран", "app:a/Бран"),
+        ("a", "player_replace_character", {"character_id": "xyz"}),
+    ]
+    def updates(seat) -> list:
+        return [m for m in seat.messages if m.get("msg_type") == "session_update" and "players" in (m.get("fields") or [])]
+
+    marks: list[int] = []
+    for i, (who, kind, raw) in enumerate(steps):
+        answers = []
+        for side in ("go", "py"):
+            t, seats = sides[side]
+            body = await resolve(t, raw)
+            if kind == "add_scene":
+                body["location_id"] = t.place("Деревня")
+            seat = seats[who]
+            seen = len(updates(sides[side][1]["b"]))
+            ack = await seat.ack(await seat.send(kind, **body))
+            answers.append({k: ack[k] for k in ("duplicate", "ok", "failed")})
+            marks.append(seen)
+        assert answers[0] == answers[1], f"{i} {kind} {raw}: Go {answers[0]}, Python {answers[1]}"
+        if kind == "player_replace_character" and answers[0]["ok"] and raw != swap("a", "hero:Бран")[2]:
+            go, py = await state(go_t), await state(py_t)
+            assert go == py, f"{i} {raw}: " + differ(go, py)
+            # Соседи по столу узнают о замене пакетом со списком игроков — и через Go, и у Python.
+            for seat, seen in zip((go_t.b, py_b), marks):
+                await stand.eventually(lambda: len(updates(seat)) > seen, what=f"{i}: пакет игроков соседу")
+        marks.clear()
+
+    go = await state(go_t)
+    assert sorted(r["character_id"] for r in go["rows"]) == ["hero:Бран", "hero:Лазутчик"], go["rows"]
+    assert go["dagger"]["here"] and "application_bound" in go["dagger"]["tags"], go["dagger"]
+    assert {(a["user_id"], a["player_character_id"], a["source_kind"]) for a in go["apps"]} >= {
+        ("первый", "hero:Бран", "session_swap"), ("первый", "hero:Странник", "session_swap"),
+        ("вторая", "hero:Искра", "session_swap")}, go["apps"]
+
+    # Персонажа вне сценария без своей заявки Python привязывает к сценарию по одному id, даже чужого.
+    # Go так не делает — нарочно иначе.
+    answers = {}
+    for side in ("go", "py"):
+        t, seats = sides[side]
+        hero = next(k for k, n in heroes[t.session_id].items() if n == "Искра")
+        ack = await seats["a"].ack(await seats["a"].send("player_replace_character", character_id=hero))
+        answers[side] = ack["ok"]
+    assert answers == {"go": False, "py": True}, answers
+    for seat in (py_m, py_a, py_b):
+        await seat.close()
