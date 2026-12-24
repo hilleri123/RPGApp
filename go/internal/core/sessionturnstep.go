@@ -520,16 +520,32 @@ func workflowLogLines(raw json.RawMessage) ([]string, bool) {
 		return nil, true
 	}
 	var lines []any
-	if len(entry.Lines) == 0 || json.Unmarshal(entry.Lines, &lines) != nil {
+	if len(entry.Lines) == 0 || decodeNumbers(entry.Lines, &lines) != nil {
 		return nil, true
 	}
 	out := []string{}
 	for _, l := range lines {
-		text, ok := l.(string)
-		if !ok {
+		// str(x): число, True и None тоже становятся строкой; repr списка и словаря Go не повторяет.
+		var text string
+		switch x := l.(type) {
+		case string:
+			text = x
+		case nil:
+			text = "None"
+		case bool:
+			text = "False"
+			if x {
+				text = "True"
+			}
+		case json.Number:
+			var ok bool
+			if text, ok = pyNumStr(x); !ok {
+				return nil, false
+			}
+		default:
 			return nil, false
 		}
-		if strings.TrimSpace(text) != "" {
+		if pyStrip(text) != "" {
 			out = append(out, text)
 		}
 	}
@@ -545,6 +561,7 @@ type turnLog struct {
 	actionKey *string
 	tags      []string
 	roll      *turnRoll
+	id        *uuid.UUID // свой id строки от правил; без него — новый
 }
 
 type turnRoll struct {
@@ -571,11 +588,18 @@ func turnLogs(drafts []json.RawMessage, action uuid.UUID, key string, user uuid.
 		if logType != "action_text" && logType != "roll" {
 			continue // неизвестный вид — Python только пишет предупреждение
 		}
-		// id и dt из правил Python взял бы как есть: таких заготовок правила не шлют.
-		if d.get("id") != nil || d.get("dt") != nil {
+		// Время строки pydantic читает по своим правилам: такую заготовку строит Python.
+		if d.get("dt") != nil {
 			return nil, false
 		}
 		l := turnLog{action: action, key: key, actionID: &action, actionKey: &key}
+		if v := d.get("id"); v != nil {
+			id, ok := pyUUIDText(v)
+			if !ok {
+				return nil, false // null и прочее pydantic не примет: падает Python
+			}
+			l.id = &id
+		}
 		if v := d.get("action_id"); v != nil {
 			if isNull(v) {
 				l.actionID = nil
@@ -700,7 +724,11 @@ func (s *Server) writeTurnLogs(ctx context.Context, w *liveWorld, user uuid.UUID
 	lines := make([]ordered, 0, len(logs))
 	for _, l := range logs {
 		raw := func(v any) json.RawMessage { out, _ := json.Marshal(v); return out }
-		body := ordered{}.with("id", raw(uuid.New())).with("dt", raw(pyTime(time.Now()))).with("user_id", raw(user))
+		id := uuid.New()
+		if l.id != nil {
+			id = *l.id
+		}
+		body := ordered{}.with("id", raw(id)).with("dt", raw(pyTime(time.Now()))).with("user_id", raw(user))
 		if l.roll == nil {
 			body = body.with("log_type", raw("action_text")).with("text", raw(*l.text)).
 				with("action_id", raw(l.actionID)).with("action_key", raw(l.actionKey)).with("tags", raw(l.tags))

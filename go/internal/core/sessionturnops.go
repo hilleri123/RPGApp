@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -26,6 +28,11 @@ type opRefusal struct{ msg string }
 func (e opRefusal) Error() string { return e.msg }
 
 func refuseOp(format string, args ...any) error { return opRefusal{fmt.Sprintf(format, args...)} }
+
+// keyMissing — KeyError в обработчике операции: Operations.apply пишет его в отказ хода.
+func keyMissing(op, key string) error {
+	return refuseOp("Операция %s описана неверно: KeyError(%s)", op, pyStrRepr(key))
+}
 
 // turnOp — операция, разобранная заранее: всё, что можно проверить без базы.
 type turnOp struct {
@@ -97,6 +104,11 @@ func planOps(list []json.RawMessage) ([]turnOp, bool) {
 			}
 			continue
 		case "chronicle.add":
+			if t.get("line") == nil {
+				op.bad = keyMissing(op.name, "line")
+				out = append(out, op)
+				return out, true
+			}
 			line, ok := planChronicle(t.get("line"))
 			if !ok {
 				return nil, false
@@ -109,9 +121,8 @@ func planOps(list []json.RawMessage) ([]turnOp, bool) {
 		if strings.HasPrefix(op.name, "data.") {
 			path := t.get("path")
 			if path == nil {
-				return nil, false // KeyError
-			}
-			if path.kind != '[' || len(path.arr) == 0 {
+				op.bad = keyMissing(op.name, "path")
+			} else if path.kind != '[' || len(path.arr) == 0 {
 				op.bad = refuseOp("Не указано поле в data")
 			} else {
 				for _, p := range path.arr {
@@ -127,33 +138,36 @@ func planOps(list []json.RawMessage) ([]turnOp, bool) {
 				switch op.name {
 				case "data.set":
 					if op.value = t.get("value"); op.value == nil {
-						return nil, false
+						op.bad = keyMissing(op.name, "value")
 					}
 				case "data.add":
 					by := t.get("by")
-					if by == nil || by.kind != 0 || !isIntText(by.raw) {
-						return nil, false // не целое: сумму с дробью Go не пишет, как Python
+					if by == nil {
+						op.bad = keyMissing(op.name, "by")
+					} else if by.kind != 0 || !isNumberText(by.raw) {
+						return nil, false // не число: True прибавится как 1, строка упадёт TypeError — пусть решает Python
+					} else {
+						op.by = json.Number(by.raw)
 					}
-					op.by = json.Number(by.raw)
 				}
 			}
 		}
 		if op.bad == nil {
 			kind := t.get("kind")
 			if kind == nil {
+				op.bad = keyMissing(op.name, "kind")
+			} else if k, ok := strictString(kind.raw); !ok {
 				return nil, false
+			} else {
+				op.kind = k
 			}
-			k, ok := strictString(kind.raw)
-			if !ok {
-				return nil, false
-			}
-			op.kind = k
-			if strings.HasPrefix(op.name, "tags.") {
-				if k == "scene" || k == "container" {
+			if op.bad == nil && strings.HasPrefix(op.name, "tags.") {
+				if op.kind == "scene" || op.kind == "container" {
 					op.bad = refuseOp("У сцен и контейнеров тегов нет")
+				} else if tags := t.get("tags"); tags == nil {
+					op.bad = keyMissing(op.name, "tags")
 				} else {
-					tags := t.get("tags")
-					if tags == nil || tags.kind != '[' {
+					if tags.kind != '[' {
 						return nil, false
 					}
 					op.tags = []string{}
@@ -169,11 +183,13 @@ func planOps(list []json.RawMessage) ([]turnOp, bool) {
 		}
 		if op.bad == nil {
 			idNode := t.get("id")
-			if idNode == nil {
-				return nil, false
+			id, ok := uuid.Nil, false
+			if idNode != nil {
+				id, ok = opUUID(idNode)
 			}
-			id, ok := opUUID(idNode)
-			if !ok {
+			if idNode == nil {
+				op.bad = keyMissing(op.name, "id")
+			} else if !ok {
 				if s, isStr := strictString(idNode.raw); isStr && idNode.kind == 0 {
 					op.bad = refuseOp("Неверный id %s", s)
 				} else if idNode.isNull() {
@@ -194,6 +210,12 @@ func planOps(list []json.RawMessage) ([]turnOp, bool) {
 		}
 	}
 	return out, true
+}
+
+// isNumberText — само число JSON, не строка с числом: "5" Python к числу не прибавит.
+func isNumberText(raw json.RawMessage) bool {
+	var n json.Number
+	return len(raw) > 0 && (raw[0] == '-' || raw[0] >= '0' && raw[0] <= '9') && decodeNumbers(raw, &n) == nil
 }
 
 func isIntText(raw json.RawMessage) bool {
@@ -313,21 +335,49 @@ func (op turnOp) change(data, tags *otree) error {
 		}
 		last := op.path[len(op.path)-1]
 		old := holder.get(last)
-		sum := new(big.Int)
+		// old + by как у Python: два целых — целое любой длины, а с дробью — float.
+		sum, oldFloat := new(big.Int), (*float64)(nil)
 		if old != nil && truthy(old.value()) { // holder.get(...) or 0
 			if old.kind != 0 || bytes.Equal(old.raw, []byte("true")) {
 				return refuseOp("В поле %s не число", strings.Join(op.path, "."))
 			}
 			if _, ok := sum.SetString(string(old.raw), 10); !ok {
 				var n json.Number
-				if decodeNumbers(old.raw, &n) == nil {
-					return errHandOff // дробь: float у Python Go пока не складывает
+				if decodeNumbers(old.raw, &n) != nil {
+					return refuseOp("В поле %s не число", strings.Join(op.path, "."))
 				}
-				return refuseOp("В поле %s не число", strings.Join(op.path, "."))
+				f, err := strconv.ParseFloat(n.String(), 64)
+				if err != nil {
+					return errHandOff // за пределами float: json у Python прочёл бы inf
+				}
+				oldFloat = &f
 			}
 		}
-		by, _ := new(big.Int).SetString(op.by.String(), 10)
-		holder.set(last, &otree{raw: json.RawMessage(sum.Add(sum, by).String())})
+		by, byInt := new(big.Int).SetString(op.by.String(), 10)
+		if oldFloat == nil && byInt {
+			holder.set(last, &otree{raw: json.RawMessage(sum.Add(sum, by).String())})
+			break
+		}
+		a, b := 0.0, 0.0
+		if oldFloat != nil {
+			a = *oldFloat
+		} else if a, _ = new(big.Float).SetInt(sum).Float64(); math.IsInf(a, 0) {
+			return errHandOff // OverflowError у Python
+		}
+		if byInt {
+			if b, _ = new(big.Float).SetInt(by).Float64(); math.IsInf(b, 0) {
+				return errHandOff
+			}
+		} else if f, err := strconv.ParseFloat(op.by.String(), 64); err != nil {
+			return errHandOff
+		} else {
+			b = f
+		}
+		total := a + b
+		if math.IsInf(total, 0) || math.IsNaN(total) {
+			return errHandOff // json.dumps записал бы Infinity
+		}
+		holder.set(last, &otree{raw: json.RawMessage(pyFloatRepr(total))})
 	case "data.unset":
 		holder, err := dataParent(data, op.path, false)
 		if err != nil {

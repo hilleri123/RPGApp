@@ -35,6 +35,10 @@ func (s *Server) observerSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	client := &lobbyConn{ws: ws}
 	code := r.PathValue("code")
+	if s.NoPython {
+		s.observerAlone(context.WithoutCancel(r.Context()), code, client, ws)
+		return
+	}
 	up, closeCode := s.dialPython(r, "/session-obs/ws/"+code, nil, false)
 	if up == nil {
 		client.close(closeCode)

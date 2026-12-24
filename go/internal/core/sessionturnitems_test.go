@@ -24,7 +24,6 @@ func TestItemOpsHandOffWhatPythonReadsWithException(t *testing.T) {
 		`[{"op": "item.move", "id": "` + someID + `", "to": {"kind": "npc", "id": "` + someID + `"}, "qty": "2"}]`,
 		`[{"op": "item.move", "id": "` + someID + `", "to": {"kind": "npc", "id": "` + someID + `"}, "qty": 1.5}]`,
 		`[{"op": "item.remove", "id": "` + someID + `", "qty": true}]`,
-		`[{"op": "item.add", "to": {"kind": "npc", "id": "` + someID + `"}, "item": {"description": "x"}}]`,
 		`[{"op": "item.add", "to": {"kind": "npc", "id": "` + someID + `"}, "item": {"name": "a", "data": [1]}}]`,
 		`[{"op": "item.add", "to": {"kind": "npc", "id": "` + someID + `"}, "item": {"name": "a", "tags": ["x", "x"]}}]`,
 		`[{"op": "money.add", "id": "` + someID + `", "currency": "coin"}]`,
@@ -35,6 +34,22 @@ func TestItemOpsHandOffWhatPythonReadsWithException(t *testing.T) {
 		if _, ok := planText(t, ops); ok {
 			t.Errorf("Go взялся за %s", ops)
 		}
+	}
+}
+
+// Предмет без имени: Python сначала ищет адресата и только потом падает на given["name"] —
+// Go отказывает тем же KeyError уже после адресата, а неверный адресат отказывает раньше.
+func TestItemAddWithoutNameRefusesAfterTarget(t *testing.T) {
+	ops, ok := planText(t, `[{"op": "item.add", "to": {"kind": "npc", "id": "`+someID+`"}, "item": {"description": 5}}]`)
+	if !ok || len(ops) != 1 || ops[0].bad != nil || ops[0].item == nil || !ops[0].item.noName {
+		t.Fatalf("%v %+v", ok, ops)
+	}
+	if err := keyMissing("item.add", "name"); err.Error() != "Операция item.add описана неверно: KeyError('name')" {
+		t.Fatal(err)
+	}
+	ops, ok = planText(t, `[{"op": "item.add", "to": {"kind": "location", "id": "`+someID+`"}, "item": {}}, {"x": 1}]`)
+	if !ok || len(ops) != 1 || !ops[0].to.refuses() {
+		t.Fatalf("%v %+v", ok, ops)
 	}
 }
 

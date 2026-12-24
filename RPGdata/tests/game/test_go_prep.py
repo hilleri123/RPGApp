@@ -5405,7 +5405,9 @@ async def test_chronicle_and_seeds_answer_like_python(server):
         go = await twin.person.http.patch(f"{base}/{mine}", json={"payload": {"amount": 5}, "text": "правка"})
         assert await xp() == start + 3
         py = await twin.py.patch(f"{base}/{theirs}", json={"payload": {"amount": 5}, "text": "правка"})
-        assert await xp() == start + 6
+        if not stand.NO_PYTHON:
+            # Без Python Go не сбрасывает его снимок стола, и Python считает от опыта до правки Go.
+            assert await xp() == start + 6
         assert chronicle_view(go) == chronicle_view(py), differ(chronicle_view(go), chronicle_view(py))
         keys = await conn.fetchval("SELECT data::text FROM player_character WHERE id = $1", uuid.UUID(bran))
         assert '"xp"' in keys
@@ -9225,7 +9227,7 @@ async def test_action_item_money_operations_like_python(server):
         finally:
             await conn.close()
 
-    handed = {24, 25}
+    handed = {25}
     try:
         for n, make in enumerate(cases):
             answers = []
@@ -9436,7 +9438,7 @@ async def test_prepared_seeds_in_turn_like_python(server):
         ("submit_action_step", "F", {**use}, rules(free)),
         ("submit_action_step", "F", {**use}, rules(free)),
     ]
-    handed = {19, 20, 21}
+    handed: set[int] = set()  # шаги, которые Go отдал бы Python: таких не осталось
     try:
         for n, (kind, label, data, answer) in enumerate(steps):
             answers, stocks = [], []
@@ -9485,6 +9487,7 @@ async def test_prepared_seeds_in_turn_like_python(server):
     await py_a.close()
 
 
+@pytest.mark.skipif(stand.NO_PYTHON, reason="сверка Go с Python внутри одного сокета: без Python её нет")
 async def test_session_shell_sent_by_go(server):
     """Оболочку session_init и пакеты session_update клиенту собирает Go: Python по-прежнему шлёт свои,
     но до клиента доходят сообщения Go, а сверка с Python идёт в журнал (sent=go)."""
@@ -9604,6 +9607,7 @@ async def test_session_finish_answers_like_python(server):
             "не id": (twin, "POST", "/session/abc/finish", {}),
             "удалить: игрок": (guest, "DELETE", f"/session/{gs}", None),
             "удалить: нет": (twin, "DELETE", f"/session/{unknown}", None),
+            "удалить: не id": (twin, "DELETE", "/session/abc", None),
         }.items():
             kwargs = {} if sent is None else {"json": sent}
             go, py = await client.both(method, path, **kwargs)
@@ -9843,6 +9847,7 @@ async def test_table_state_answers_like_python(server):
         await table.close()
 
 
+@pytest.mark.skipif(stand.NO_PYTHON, reason="сверка Go с Python внутри одного сокета: без Python её нет")
 async def test_session_init_matches_python(server):
     """Оболочку session_init Go собирает рядом с Python и сверяет по смыслу: и у голого стола, и у стола
     с показом, рассылками, ответами, наблюдателями, временем, музыкой и рисунками на карте."""
@@ -10125,7 +10130,9 @@ async def test_object_changes_like_python(server):
     assert {"appeared", "gone", "updated"} <= seen["a"], seen
     assert "appeared" in seen["m"] and "updated" in seen["m"], seen
     assert dropped(go_t) == 0, "Python шлёт журнал сокетам Go"
-    assert dropped(py_t) > 0, "сокету Go мимо Python журнал не пришёл бы дважды"
+    if not stand.NO_PYTHON:
+        # Без Python сокет Go к нему не ходит, и отбрасывать нечего.
+        assert dropped(py_t) > 0, "сокету Go мимо Python журнал не пришёл бы дважды"
     await py_m.close()
     await py_a.close()
 
@@ -10192,6 +10199,7 @@ async def test_outbox_is_sent_by_go(server):
         await conn.close()
 
 
+@pytest.mark.skipif(stand.NO_PYTHON, reason="сверка Go с Python внутри одного сокета: без Python её нет")
 async def test_observer_matches_python(server):
     """Сокет наблюдателя держит Go и пропускает к Python, а observer_init и observer_update отдаёт свои
     (без почты и Telegram) и сверяет с Python: без сцены, со сценой, показом, скрытым НПС, объединёнными сценами,

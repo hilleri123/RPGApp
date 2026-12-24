@@ -145,6 +145,10 @@ func (s *Server) kickSessionPlayer(ctx context.Context, w *liveWorld, player uui
 	if _, err := s.DB.Exec(ctx, `DELETE FROM player WHERE id = $1`, player); err != nil {
 		return false, err
 	}
+	// Список игроков Python пишет целиком видом модели: так и здесь, перед первой записью.
+	if err := s.canonPlayers(ctx, w); err != nil {
+		return false, err
+	}
 	if err := s.Redis.Do(ctx, "JSON.DEL", sessionKey(w.session, w.launched), fmt.Sprintf(".players[%d]", at)).Err(); err != nil {
 		return false, err
 	}
@@ -216,6 +220,9 @@ func (s *Server) assignSessionCharacter(ctx context.Context, w *liveWorld, playe
 	}
 	if _, err := s.DB.Exec(ctx, `UPDATE player SET character_id = $2, character_source_type = 'scenario',
 			character_snapshot = $3::text::json WHERE id = $1`, player, character, string(snapText)); err != nil {
+		return false, err
+	}
+	if err := s.canonPlayers(ctx, w); err != nil {
 		return false, err
 	}
 	key, path := sessionKey(w.session, w.launched), fmt.Sprintf(".players[%d]", at)

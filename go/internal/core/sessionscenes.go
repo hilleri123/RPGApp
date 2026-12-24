@@ -29,6 +29,8 @@ type sceneWork struct {
 	overlays func(list []ordered) ([]ordered, bool)
 	actions  func(list []ordered) ([]ordered, bool)
 	npcJoin  *[2]uuid.UUID // сцена и НПС для строки хроники «в сцене»
+	// goneScenes — сцены, удалённые за эту работу: их ходы уходят вместе с ними.
+	goneScenes map[uuid.UUID]bool
 }
 
 func (sw *sceneWork) find(id uuid.UUID) *sceneInner {
@@ -769,58 +771,159 @@ func parseDelScene(m sceneMsg) (wsAction, bool) {
 		where = *slot
 	}
 	return sceneAction("del_scene", []string{"scenes", "actions"}, func(ctx context.Context, sw *sceneWork) (bool, error) {
-		sc := sw.find(scene)
-		if sc == nil {
-			return false, nil
-		}
-		// Один объект, два виджета: убираем только тот ряд, из которого удалили.
-		if where == "top" && sc.ParentSceneID != nil && sc.InTopRow {
-			sc.InTopRow, sc.Expanded = false, false
-			return true, nil
-		}
-		if where == "subscene" && sc.ParentSceneID != nil && sc.InTopRow {
-			sc.ParentSceneID = nil
-			return true, nil
-		}
-		// Подсцены удалённой сцены: с персонажами — в верхний ряд, пустые уходят следом.
-		gone := map[uuid.UUID]bool{scene: true}
-		for {
-			var orphans []*sceneInner
-			for _, s := range sw.scenes {
-				if s.ParentSceneID != nil && gone[*s.ParentSceneID] && !gone[s.ID] {
-					orphans = append(orphans, s)
-				}
-			}
-			if len(orphans) == 0 {
-				break
-			}
-			for _, child := range orphans {
-				if child.InTopRow || len(child.CharacterIDs) > 0 {
-					child.ParentSceneID, child.InTopRow = nil, true
-				} else {
-					gone[child.ID] = true
-				}
-			}
-		}
-		kept := []*sceneInner{}
+		return sw.delScene(scene, where), nil
+	}), true
+}
+
+// delScene — del_scene: убрать сцену (или только один её ряд) вместе с её ходами.
+func (sw *sceneWork) delScene(scene uuid.UUID, where string) bool {
+	sc := sw.find(scene)
+	if sc == nil {
+		return false
+	}
+	// Один объект, два виджета: убираем только тот ряд, из которого удалили.
+	if where == "top" && sc.ParentSceneID != nil && sc.InTopRow {
+		sc.InTopRow, sc.Expanded = false, false
+		return true
+	}
+	if where == "subscene" && sc.ParentSceneID != nil && sc.InTopRow {
+		sc.ParentSceneID = nil
+		return true
+	}
+	// Подсцены удалённой сцены: с персонажами — в верхний ряд, пустые уходят следом.
+	gone := map[uuid.UUID]bool{scene: true}
+	for {
+		var orphans []*sceneInner
 		for _, s := range sw.scenes {
-			if !gone[s.ID] {
-				kept = append(kept, s)
+			if s.ParentSceneID != nil && gone[*s.ParentSceneID] && !gone[s.ID] {
+				orphans = append(orphans, s)
 			}
 		}
-		sw.scenes = kept
-		sw.actions = func(list []ordered) ([]ordered, bool) {
-			out := []ordered{}
-			for _, a := range list {
-				if id, ok := a.rowID("scene_id"); ok && gone[id] {
+		if len(orphans) == 0 {
+			break
+		}
+		for _, child := range orphans {
+			if child.InTopRow || len(child.CharacterIDs) > 0 {
+				child.ParentSceneID, child.InTopRow = nil, true
+			} else {
+				gone[child.ID] = true
+			}
+		}
+	}
+	kept := []*sceneInner{}
+	for _, s := range sw.scenes {
+		if !gone[s.ID] {
+			kept = append(kept, s)
+		}
+	}
+	sw.scenes = kept
+	if sw.goneScenes == nil {
+		sw.goneScenes = map[uuid.UUID]bool{}
+	}
+	for id := range gone {
+		sw.goneScenes[id] = true
+	}
+	all := sw.goneScenes
+	sw.actions = func(list []ordered) ([]ordered, bool) {
+		out := []ordered{}
+		for _, a := range list {
+			if id, ok := a.rowID("scene_id"); ok && all[id] {
+				continue
+			}
+			out = append(out, a)
+		}
+		return out, true
+	}
+	return true
+}
+
+// forget — forget_object: удалённый объект уходит из всех сцен: сцены его локации, списки,
+// подлокации и фишки на холстах.
+func (sw *sceneWork) forget(object uuid.UUID) bool {
+	changed := false
+	var ids []uuid.UUID
+	for _, sc := range sw.scenes {
+		if sc.LocationID == object {
+			ids = append(ids, sc.ID)
+		}
+	}
+	for _, id := range ids {
+		if sw.delScene(id, "") {
+			changed = true
+		}
+	}
+	drop := func(list []uuid.UUID) []uuid.UUID {
+		kept := list[:0:0]
+		for _, id := range list {
+			if id != object {
+				kept = append(kept, id)
+			}
+		}
+		if len(kept) != len(list) {
+			changed = true
+			return kept
+		}
+		return list
+	}
+	side := func(sd *sceneSide) {
+		if sd == nil {
+			return
+		}
+		sd.NpcIDs, sd.ItemIDs, sd.ObstacleIDs = drop(sd.NpcIDs), drop(sd.ItemIDs), drop(sd.ObstacleIDs)
+		kept := sd.Obstacles[:0:0]
+		for _, raw := range sd.Obstacles {
+			var o struct {
+				ID string `json:"id"`
+			}
+			if json.Unmarshal(raw, &o) == nil {
+				if id, ok := pyUUID(o.ID); ok && id == object {
 					continue
 				}
-				out = append(out, a)
 			}
-			return out, true
+			kept = append(kept, raw)
 		}
-		return true, nil
-	}), true
+		if len(kept) != len(sd.Obstacles) {
+			sd.Obstacles, changed = kept, true
+		}
+	}
+	for _, sc := range sw.scenes {
+		sc.CharacterIDs = drop(sc.CharacterIDs)
+		side(sc.Public)
+		side(sc.Private)
+		for _, c := range sc.Containers {
+			c.CharacterIDs = drop(c.CharacterIDs)
+			side(c.Public)
+			side(c.Private)
+		}
+		for _, cv := range sc.Canvases {
+			kept := cv.Tokens[:0:0]
+			for _, t := range cv.Tokens {
+				if t.EntityID != object {
+					kept = append(kept, t)
+				}
+			}
+			if len(kept) != len(cv.Tokens) {
+				cv.Tokens, changed = kept, true
+			}
+		}
+	}
+	return changed
+}
+
+// syncSubscenes — sync_subscenes_from_locations: у открытых сцен — подсцены новых подлокаций.
+func (sw *sceneWork) syncSubscenes(ctx context.Context) (bool, error) {
+	created := false
+	for _, sc := range slices.Clone(sw.scenes) {
+		made, err := sw.appendChildScenes(ctx, sc)
+		if err != nil {
+			return false, err
+		}
+		for _, c := range made {
+			sw.seen = append(sw.seen, c.LocationID)
+			created = true
+		}
+	}
+	return created, nil
 }
 
 // childLocations — _child_location_ids: прямые подлокации и цели полигонов карты, без повторов.

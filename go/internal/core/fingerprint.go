@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"time"
@@ -98,11 +99,10 @@ func pyNumber(n json.Number) string {
 	if err != nil {
 		return s
 	}
-	out := strconv.FormatFloat(f, 'g', -1, 64)
-	if !bytes.ContainsAny([]byte(out), ".eEn") { // 2e+06 и inf Python пишет иначе, но в карточках их нет
-		out += ".0"
+	if math.IsInf(f, 0) || math.IsNaN(f) {
+		return s // Infinity и NaN в карточках не бывает
 	}
-	return out
+	return pyFloatRepr(f)
 }
 
 func pyString(b *bytes.Buffer, s string) {

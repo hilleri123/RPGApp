@@ -336,11 +336,6 @@ func (s *Server) updateCharacter(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteCharacter(w http.ResponseWriter, r *http.Request) {
-	// В идущей игре нельзя удалить персонажа, за которого играют, а это знает только стол на Python.
-	if sc, err := s.scenarioFromPath(r); err == nil && sc.IsSnapshot {
-		s.toPython(w, r)
-		return
-	}
 	e, err := s.ScenarioEdit(w, r, PermEditPartial)
 	defer e.Release()
 	if err != nil {
@@ -359,6 +354,9 @@ func (s *Server) deleteCharacter(w http.ResponseWriter, r *http.Request) {
 			return struct{}{}, err
 		}
 		if err := launchedDeletable(e.Scenario, cur.SourceEntityID); err != nil {
+			return struct{}{}, err
+		}
+		if err := s.notInPlay(ctx, e.Scenario, nil, &id); err != nil {
 			return struct{}{}, err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM character_scenario WHERE character_id = $1 AND scenario_id = $2`,

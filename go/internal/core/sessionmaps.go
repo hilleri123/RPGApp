@@ -46,11 +46,14 @@ func parseMapGrid(m sceneMsg) (wsAction, bool) {
 		return wsAction{}, false
 	}
 	text := string(raw)
-	grid := parseOrdered(&text)
-	if grid == nil {
+	var gridText []byte
+	if grid := parseOrdered(&text); grid != nil {
+		gridText, _ = json.Marshal(grid)
+	} else if isEmptyObject(raw) {
+		gridText = []byte("{}") // пустую сетку Python пишет как есть
+	} else {
 		return wsAction{}, false
 	}
-	gridText, _ := json.Marshal(grid)
 	return wsAction{role: "master", kind: "set_location_map_grid", fields: []string{"locations"},
 		run: func(ctx context.Context, s *Server, w *liveWorld, _ User) (bool, error) {
 			return inTx(ctx, s, func(tx pgx.Tx) (bool, error) {
@@ -73,6 +76,12 @@ func parseMapGrid(m sceneMsg) (wsAction, bool) {
 				return err == nil, err
 			})
 		}}, true
+}
+
+// isEmptyObject — JSON {}: parseOrdered отвечает на него nil.
+func isEmptyObject(raw json.RawMessage) bool {
+	var empty map[string]json.RawMessage
+	return json.Unmarshal(raw, &empty) == nil && empty != nil && len(empty) == 0
 }
 
 // pyDict — dict(value or {}) для JSON-объекта из базы: пустое — {}, не объект — ошибка.

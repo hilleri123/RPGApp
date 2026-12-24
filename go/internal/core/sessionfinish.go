@@ -40,23 +40,23 @@ func canonicalSession(r *http.Request) (uuid.UUID, bool) {
 	return id, err == nil && id.String() == raw
 }
 
-// finishPayload — FinishSessionPayload: объект, поля только true/false.
-func finishPayload(raw []byte) (forced, closeLaunched, ok bool) {
-	var body map[string]json.RawMessage
-	if json.Unmarshal(raw, &body) != nil || body == nil {
-		return false, false, false
+// finishPayload — FinishSessionPayload: объект, флаги — bool у pydantic в нестрогом режиме
+// ("yes" и 1 — да), null им не годится. Ошибка — 422, как у FastAPI.
+func finishPayload(raw []byte) (forced, closeLaunched bool, err error) {
+	b, err := modelBody(raw)
+	if err != nil {
+		return false, false, err
 	}
-	read := func(name string) (bool, bool) {
-		v, has := body[name]
-		if !has {
-			return false, true
+	flag := func(name string) bool {
+		if v := b.Raw(name); v != nil && isNull(v) {
+			b.bad(name, "bool_type", "Input should be a valid boolean")
+			return false
 		}
-		var b bool
-		return b, json.Unmarshal(v, &b) == nil
+		v := b.LaxBool(name)
+		return v != nil && *v
 	}
-	forced, okF := read("forced")
-	closeLaunched, okC := read("close_launched_scenario")
-	return forced, closeLaunched, okF && okC
+	forced, closeLaunched = flag("forced"), flag("close_launched_scenario")
+	return forced, closeLaunched, b.Err()
 }
 
 // liveMaster — мир сессии есть в Redis и id его мастера (sm.session_exists, sm.is_master).
@@ -102,14 +102,24 @@ func (s *Server) finishSession(w http.ResponseWriter, r *http.Request) {
 		s.toPython(w, r)
 	}
 	sid, canonical := canonicalSession(r)
-	forced, closeLaunched, clean := finishPayload(raw)
-	if !canonical || !clean {
-		python()
+	_, notID := uuid.Parse(r.PathValue("session_id"))
+	if !canonical && notID == nil {
+		python() // id другого вида (заглавные, без дефисов): что найдёт Python, решает он
 		return
 	}
+	// Как FastAPI: сначала вход, потом тело.
 	u, err := s.Who(w, r)
 	if err != nil {
 		s.answer(w, r, nil, err)
+		return
+	}
+	forced, closeLaunched, err := finishPayload(raw)
+	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
+	if notID != nil {
+		pythonCrash(w) // ensure_manager у Python падает на id не из uuid
 		return
 	}
 	ctx := r.Context()
@@ -788,13 +798,18 @@ func saveCarryover(ctx context.Context, tx pgx.Tx, campaign uuid.UUID, carry *ot
 // deleteSession — DELETE /session/{id}: рабочие строки стола и мир в Redis. Строку игры Python не трогает.
 func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	sid, canonical := canonicalSession(r)
-	if !canonical {
+	_, notID := uuid.Parse(r.PathValue("session_id"))
+	if !canonical && notID == nil {
 		s.toPython(w, r)
 		return
 	}
 	u, err := s.Who(w, r)
 	if err != nil {
 		s.answer(w, r, nil, err)
+		return
+	}
+	if notID != nil {
+		pythonCrash(w) // ensure_manager у Python падает на id не из uuid
 		return
 	}
 	ctx := r.Context()

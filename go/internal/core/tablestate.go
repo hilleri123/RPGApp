@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,36 +43,66 @@ type tableRoom struct {
 }
 
 // tableRooms — StateIn: rooms — объект не больше 200 комнат, у комнаты только bool и строки.
-func tableRooms(raw []byte) ([]tableRoom, bool) {
-	var body map[string]json.RawMessage
-	if json.Unmarshal(raw, &body) != nil || body == nil || body["rooms"] == nil {
-		return nil, false
+// tableRooms — StateIn: rooms — словарь комнат RoomIn, не больше 200. Ошибка — 422 по всем полям
+// разом, как у pydantic; ok=false — тело, которое Go не разберёт так же (ключ комнаты дважды).
+func tableRooms(raw []byte) ([]tableRoom, bool, error) {
+	b, err := modelBody(raw)
+	if err != nil {
+		return nil, true, err
 	}
-	rooms := string(body["rooms"])
-	labels := parseOrdered(&rooms)
+	bad := func(loc []any, kind, msg string) {
+		b.problems = append(b.problems, problem{Type: kind, Loc: loc, Msg: msg})
+	}
+	roomsRaw := b.Raw("rooms")
+	if roomsRaw == nil {
+		bad([]any{"body", "rooms"}, "missing", "Field required")
+		return nil, true, b.Err()
+	}
+	text := string(roomsRaw)
+	labels := parseOrdered(&text)
 	var check map[string]json.RawMessage
-	if json.Unmarshal(body["rooms"], &check) != nil || check == nil || len(check) > 200 || len(labels) != len(check) {
-		return nil, false
+	if json.Unmarshal(roomsRaw, &check) != nil || check == nil {
+		bad([]any{"body", "rooms"}, "dict_type", "Input should be a valid dictionary")
+		return nil, true, b.Err()
+	}
+	if len(labels) != len(check) {
+		return nil, false, nil // повтор ключа: dict у Python оставит последний
 	}
 	out := make([]tableRoom, 0, len(labels))
 	for _, l := range labels {
+		at := []any{"body", "rooms", l.key}
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(l.val, &fields) != nil || fields == nil {
-			return nil, false
+			bad(at, "model_attributes_type", "Input should be a valid dictionary or object to extract fields from")
+			continue
 		}
 		room := tableRoom{label: l.key}
-		if v, ok := fields["music"]; ok && json.Unmarshal(v, &room.music) != nil {
-			return nil, false
+		if v, ok := fields["music"]; ok {
+			flag, kind := laxBool(v)
+			switch kind {
+			case "":
+				room.music = flag
+			case "bool_parsing":
+				bad(append(slices.Clone(at), "music"), kind, "Input should be a valid boolean, unable to interpret input")
+			default:
+				bad(append(slices.Clone(at), "music"), kind, "Input should be a valid boolean")
+			}
 		}
-		if v, ok := fields["room_url"]; ok && json.Unmarshal(v, &room.roomURL) != nil {
-			return nil, false
-		}
-		if v, ok := fields["password"]; ok && json.Unmarshal(v, &room.password) != nil {
-			return nil, false
+		for _, f := range []struct {
+			name   string
+			target *string
+		}{{"room_url", &room.roomURL}, {"password", &room.password}} {
+			if v, ok := fields[f.name]; ok && (isNull(v) || json.Unmarshal(v, f.target) != nil) {
+				bad(append(slices.Clone(at), f.name), "string_type", "Input should be a valid string")
+			}
 		}
 		out = append(out, room)
 	}
-	return out, true
+	if len(check) > 200 && len(b.problems) == 0 { // длину pydantic проверяет после самих комнат
+		bad([]any{"body", "rooms"}, "too_long",
+			fmt.Sprintf("Dictionary should have at most 200 items after validation, not %d", len(check)))
+	}
+	return out, true, b.Err()
 }
 
 func (s *Server) tablesState(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +115,11 @@ func (s *Server) tablesState(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
-	rooms, ok := tableRooms(raw)
+	rooms, ok, err := tableRooms(raw)
+	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
 	if !ok {
 		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
 		s.toPython(w, r)

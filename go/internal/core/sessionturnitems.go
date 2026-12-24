@@ -30,6 +30,8 @@ type newItemOp struct {
 	data        *otree
 	tags        []string
 	qty         *int
+	// noName — имени нет: Python сначала ищет адресата и только потом падает на given["name"].
+	noName bool
 }
 
 // planID — _uuid(op["id"]): неверный id — отказ, а то, чего Python не прочтёт, — false.
@@ -91,6 +93,19 @@ func (t *opTarget) refuses() bool {
 
 // planItemOp разбирает item.* и money.*. stop — операция заведомо отклоняет ход.
 func planItemOp(op *turnOp, t *otree) (stop, ok bool) {
+	// KeyError, до которого обработчик доходит, не спросив базу: id первым, у item.add — item и to.
+	if op.name != "item.add" && t.get("id") == nil {
+		op.bad = keyMissing(op.name, "id")
+		return true, true
+	}
+	if op.name == "item.add" && (t.get("item") == nil || t.get("to") == nil) {
+		key := "item"
+		if t.get("item") != nil {
+			key = "to"
+		}
+		op.bad = keyMissing(op.name, key)
+		return true, true
+	}
 	if op.name != "item.add" {
 		id, bad, ok := planID(t.get("id"))
 		if !ok {
@@ -130,7 +145,12 @@ func planItemOp(op *turnOp, t *otree) (stop, ok bool) {
 		op.to = to
 		item := &newItemOp{data: emptyObject(), tags: []string{}}
 		name := given.get("name")
-		if name == nil || name.kind != 0 {
+		if name == nil {
+			item.noName = true
+			op.item = item
+			return to.refuses(), true
+		}
+		if name.kind != 0 {
 			return false, false
 		}
 		if item.name, ok = strictString(name.raw); !ok {
@@ -309,6 +329,9 @@ func (o *turnOps) addOp(ctx context.Context, op turnOp) error {
 		return err
 	}
 	given := op.item
+	if given.noName {
+		return keyMissing(op.name, "name")
+	}
 	tags, err := GameTags(ctx, o.tx, o.w.scenario, given.tags)
 	if err != nil {
 		return err

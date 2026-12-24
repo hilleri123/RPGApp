@@ -48,6 +48,10 @@ func (s *Server) sessionSocket(w http.ResponseWriter, r *http.Request) {
 	if watch != nil {
 		defer s.changes.remove(watch)
 	}
+	if s.NoPython {
+		s.sessionAlone(ctx, pipe, ws, watch)
+		return
+	}
 	up, code := s.dialPython(r, "/session/ws/"+url.PathEscape(r.PathValue("session_id")), header, watch != nil)
 	if up == nil {
 		client.close(code)

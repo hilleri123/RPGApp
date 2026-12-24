@@ -827,11 +827,6 @@ func (s *Server) updateLocation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteLocation(w http.ResponseWriter, r *http.Request) {
-	// В идущей игре нельзя удалить локацию открытой сцены, а это знает только стол на Python.
-	if sc, err := s.scenarioFromPath(r); err == nil && sc.IsSnapshot {
-		s.toPython(w, r)
-		return
-	}
 	e, err := s.ScenarioEdit(w, r, PermEditPartial)
 	defer e.Release()
 	if err != nil {
@@ -845,13 +840,21 @@ func (s *Server) deleteLocation(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	_, err = inTx(ctx, s, func(tx pgx.Tx) (struct{}, error) {
-		var found bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM location WHERE id = $1 AND scenario_id = $2)`,
-			id, e.Scenario.ID).Scan(&found); err != nil {
+		var source *uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT source_entity_id FROM location WHERE id = $1 AND scenario_id = $2`,
+			id, e.Scenario.ID).Scan(&source)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return struct{}{}, locationNotFound
+		}
+		if err != nil {
 			return struct{}{}, err
 		}
-		if !found {
-			return struct{}{}, locationNotFound
+		// В идущей игре: копию заготовки и локацию открытой сцены не удалить.
+		if err := launchedDeletable(e.Scenario, source); err != nil {
+			return struct{}{}, err
+		}
+		if err := s.notInPlay(ctx, e.Scenario, &id, nil); err != nil {
+			return struct{}{}, err
 		}
 		// Как SQLAlchemy: вложенные места, ведущие сюда объекты карт и персонажи отвязываются.
 		for _, sql := range []string{

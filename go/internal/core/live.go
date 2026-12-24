@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -119,9 +120,147 @@ func (s *Server) Changed(ctx context.Context, scenario uuid.UUID, fields []strin
 	if len(fields) == 0 || s.Redis == nil {
 		return
 	}
+	if s.NoPython {
+		s.changedAlone(ctx, scenario, fields, deleted)
+		return
+	}
 	body, _ := json.Marshal(map[string]any{"scenario_id": scenario, "fields": fields, "deleted_id": deleted})
 	if err := s.Redis.Publish(ctx, ScenarioChanged, body).Err(); err != nil && !errors.Is(err, context.Canceled) {
 		// Сами объекты дойдут журналом; без сигнала отстанут только подсцены и рассылки.
 		s.Log.Warn("не удалось оповестить столы о правке", "scenario", scenario, "err", err)
 	}
+}
+
+// changedAlone — правка запущенного сценария без Python (notify_session_snapshot_entity_change):
+// стол прибирается после правки и получает пакеты по полям без журнала.
+func (s *Server) changedAlone(ctx context.Context, scenario uuid.UUID, fields []string, deleted *uuid.UUID) {
+	rows, err := s.DB.Query(ctx, `SELECT id FROM game_session WHERE scenario_id = $1 AND is_active`, scenario)
+	if err != nil {
+		return
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return
+	}
+	for _, id := range ids {
+		s.changes.markDirty(id)
+		extra, err := s.tableAfterEdit(ctx, id, fields, deleted)
+		if err != nil {
+			s.Log.Warn("нет у Go: стол после правки сценария", "session", id, "fields", fields, "deleted", deleted,
+				"reason", err.Error())
+		}
+		// Сами объекты уходят журналом; остальное — прежним пакетом, наблюдателям ничего.
+		rest := []string{}
+		for _, f := range append(slices.Clone(fields), extra...) {
+			if !journalFields[f] && !slices.Contains(rest, f) {
+				rest = append(rest, f)
+			}
+		}
+		if len(rest) > 0 {
+			s.pushPackets(ctx, id.String(), rest)
+		}
+	}
+}
+
+// tableAfterEdit — notify_session_snapshot_entity_change в очереди стола: удалённый объект уходит
+// из сцен, у сцен появляются подсцены новых подлокаций, рассылки получают свежие заметки.
+func (s *Server) tableAfterEdit(ctx context.Context, session uuid.UUID, fields []string, deleted *uuid.UUID) ([]string, error) {
+	locations, notes := slices.Contains(fields, "locations"), slices.Contains(fields, "notes")
+	if deleted == nil && !locations && !notes {
+		return nil, nil
+	}
+	ctx = context.WithoutCancel(ctx)
+	release, err := s.tableQueue(ctx, session)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	w, err := s.loadLive(ctx, session)
+	if err != nil || w == nil {
+		return nil, err
+	}
+	var extra []string
+	if deleted != nil || locations {
+		if !w.scenesStored {
+			return nil, errors.New("сцены ещё в документе")
+		}
+		created := false
+		changed, err := s.runScenes(ctx, w, func(ctx context.Context, sw *sceneWork) (bool, error) {
+			forgot := false
+			if deleted != nil {
+				forgot = sw.forget(*deleted)
+			}
+			if !locations {
+				return forgot, nil
+			}
+			made, err := sw.syncSubscenes(ctx)
+			created = made
+			return forgot || made, err
+		}, &[]string{})
+		if err != nil {
+			return nil, err
+		}
+		if changed && created {
+			extra = append(extra, "scenes")
+		}
+	}
+	if notes {
+		doc, err := s.loadNotesDoc(ctx, w)
+		if err != nil {
+			return extra, err
+		}
+		if err := s.syncDispatchesAfterEdit(ctx, w, doc, nil, time.Now().UTC()); err != nil {
+			return extra, err
+		}
+		if err := s.saveNotesDoc(ctx, w, doc); err != nil {
+			return extra, err
+		}
+		for _, f := range []string{"dispatches", "notifications"} {
+			if doc.dirty[f] {
+				extra = append(extra, f)
+			}
+		}
+	}
+	return extra, nil
+}
+
+// notInPlay — assert_not_in_play: не удалить локацию открытой сцены и персонажа, за которого играют.
+func (s *Server) notInPlay(ctx context.Context, sc Scenario, location, character *uuid.UUID) error {
+	if !sc.IsSnapshot {
+		return nil
+	}
+	rows, err := s.DB.Query(ctx, `SELECT id FROM game_session WHERE scenario_id = $1 AND is_active IS TRUE`, sc.ID)
+	if err != nil {
+		return err
+	}
+	sessions, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	for _, sid := range sessions {
+		w, err := s.loadLive(ctx, sid)
+		if err != nil {
+			return err
+		}
+		if w == nil {
+			continue
+		}
+		if location != nil {
+			for _, scene := range w.scenes {
+				id, ok := pyUUID(scene["location_id"])
+				// Пустую подсцену стол завёл сам вслед за подлокацией: она уйдёт вместе с ней.
+				if ok && id == *location && (truthy(scene["in_top_row"]) || truthy(scene["character_ids"])) {
+					return failure{status: http.StatusBadRequest, detail: "На этой локации открыта сцена. Сначала закройте сцену."}
+				}
+			}
+		}
+		if character != nil {
+			for _, p := range w.players {
+				if p.characterID != nil && *p.characterID == *character {
+					return failure{status: http.StatusBadRequest, detail: "За этого персонажа сейчас играют. Сначала дайте игроку другого."}
+				}
+			}
+		}
+	}
+	return nil
 }
