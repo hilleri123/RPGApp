@@ -74,6 +74,7 @@ func run(log *slog.Logger) error {
 		Redis:          rdb,
 		Keys:           &auth.Verifier{URL: authURL + "/.well-known/jwks.json", HTTP: web},
 		Accounts:       &core.Accounts{URL: authURL, HTTP: web, Identity: identity},
+		Yandex:         &core.Yandex{Key: os.Getenv("YANDEX_API_KEY"), Folder: os.Getenv("YANDEX_FOLDER_ID")},
 		Transcript:     &core.Transcript{URL: env("TRANSCRIPT_URL", "http://transcript:8094"), HTTP: web, Identity: identity},
 		SecretKey:      os.Getenv("SECRET_KEY"),
 		CookieSecure:   cookieSecure(),

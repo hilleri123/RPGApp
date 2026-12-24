@@ -18,6 +18,7 @@ import (
 // ответ Python.
 
 func (s *Server) observerRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /session-obs/rooms", s.observerRooms)
 	mux.HandleFunc("GET /session-obs/ws/{code}", func(w http.ResponseWriter, r *http.Request) {
 		if !websocket.IsWebSocketUpgrade(r) {
 			s.toPython(w, r)

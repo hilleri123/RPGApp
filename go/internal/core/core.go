@@ -46,7 +46,9 @@ type Server struct {
 	Rules *Rules
 	// Media — файлы картинок, общий с Python том /media.
 	Media *Media
-	Log   *slog.Logger
+	// Yandex — модель и картинки для черновика стола; пустой ключ — без них.
+	Yandex *Yandex
+	Log    *slog.Logger
 	// Bot — уведомления бота Telegram через RabbitMQ.
 	Bot *Bot
 	// Outbox — события outbox_event сервису transcript через RabbitMQ.

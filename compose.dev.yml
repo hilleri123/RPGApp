@@ -75,6 +75,8 @@ services:
       RABBIT_URL: ${RABBIT_URL:-amqp://rpg:rpg@rabbitmq:5672/}
       TABLE_PUBLIC_URL: ${TABLE_PUBLIC_URL:-/table}
       TRANSCRIPT_URL: http://transcript:8094
+      YANDEX_API_KEY: ${YANDEX_API_KEY:-}
+      YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
       # Комментарии тестировщика: та же папка, что у app.
       DEV_FEEDBACK_DIR: /app/dev_feedback
       TZ: Europe/Moscow
