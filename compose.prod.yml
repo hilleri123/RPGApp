@@ -106,6 +106,8 @@ services:
       RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
       TABLE_PUBLIC_URL: ${TABLE_PUBLIC_URL:-/table}
       TRANSCRIPT_URL: http://transcript:8094
+      YANDEX_API_KEY: ${YANDEX_API_KEY:-}
+      YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
       TZ: Europe/Moscow
     # Картинки карточек пишет в тот же том, что app; файлы там принадлежат root.
     user: "0:0"

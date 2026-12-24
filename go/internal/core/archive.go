@@ -114,6 +114,7 @@ type archRow = map[string]any
 
 func (s *Server) archiveRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /scenarios/{scenario_id}/export/archive", s.exportArchive)
+	mux.HandleFunc("GET /scenarios/{scenario_id}/export/pdf", s.exportPDF)
 	mux.HandleFunc("POST /scenarios/import/archive", s.importArchive)
 }
 

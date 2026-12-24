@@ -10605,3 +10605,294 @@ async def test_player_replace_character_like_python(server):
     assert answers == {"go": False, "py": True}, answers
     for seat in (py_m, py_a, py_b):
         await seat.close()
+
+
+async def test_observer_rooms_answer_like_python(server):
+    """Список комнат наблюдателя: свои игры мастера и игрока, чужому пусто, админу всё; поиск, сортировки и ошибки."""
+    t = await world.Table(server).gather()
+    t2 = await world.Table(server).gather()  # вторая игра: админу есть что сортировать
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    boss = await stand.Person(server, name("админ")).sign_up(master=True)
+    twins = {"мастер": Twin(t.gm), "игрок": Twin(t.p1), "чужой": Twin(other), "админ": Twin(boss)}
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    try:
+        await conn.execute('UPDATE "user" SET is_admin = true WHERE id = $1', uuid.UUID(boss.id))
+        await t.start()
+        for _ in range(2):
+            await t.m.act("create_observer")
+        await stand.eventually(lambda: len(t.m.init.get("observers") or []) == 2, what="два наблюдателя")
+        code = t.m.init["observers"][1]["code"]
+        await t2.start()
+        await t2.m.act("create_observer")
+        await stand.eventually(lambda: t2.m.init.get("observers"), what="наблюдатель второй игры")
+        await conn.execute("UPDATE game_session SET name = 'Я последний', created_at = created_at - interval '1 day' WHERE id = $1",
+                           uuid.UUID(t2.session_id))
+        listed = [r["session_id"] for r in await boss.get("/session-obs/rooms", params={"sort": "name", "order": "desc"})]
+        assert listed.index(t2.session_id) < listed.index(t.session_id), listed
+        mine = (await t.gm.get("/session-obs/rooms"))
+        assert sorted(r["code"] for r in mine if r["session_id"] == t.session_id) == sorted(
+            o["code"] for o in t.m.init["observers"]), mine
+        queries = [{}, {"search": code.lower()}, {"search": "  ТРАКТ  "}, {"search": f"  {code.lower()}  "}, {"search": "dungeon"}, {"search": "нет такого"},
+                   {"search": "x" * 200}, {"search": "x" * 201}, {"sort": "имя"}, {"order": "up"},
+                   {"sort": "имя", "order": "up", "search": "y" * 201}]
+        queries += [{"sort": s, "order": o} for s in ("name", "scenario", "master", "players", "created") for o in ("asc", "desc")]
+        for who, twin in twins.items():
+            for q in queries:
+                go, py = await twin.both("GET", "/session-obs/rooms", params=q)
+                same(go, py, f"{who}: {q}")
+            assert go.status_code == 200
+        async with httpx.AsyncClient(base_url=server.http) as anon:
+            assert (await anon.get("/session-obs/rooms")).status_code == 401
+    finally:
+        await conn.close()
+        for tw in twins.values():
+            await tw.close()
+        for p in (other, boss):
+            await p.close()
+        await t.close()
+        await t2.close()
+
+
+async def test_table_recap_answers_like_python(server):
+    """Черновик стола по последнему заходу: реплики с именами и игровым временем, хроника и ходы, без ключа Яндекса."""
+    from datetime import datetime, timedelta, timezone
+    from test_auth import service_token
+
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    boss = await stand.Person(server, name("админ")).sign_up(master=True)
+    twins = {"мастер": Twin(gm), "игрок": Twin(player), "чужой": Twin(other), "админ": Twin(boss)}
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    bridge = httpx.AsyncClient(base_url=stand.TRANSCRIPT_URL, timeout=30,
+                               headers=await service_token(server, "table-bridge", "dev-table-bridge"))
+    helper = httpx.AsyncClient(base_url=stand.TRANSCRIPT_URL, timeout=30,
+                               headers=await service_token(server, "ai-helper", "dev-ai-worker"))
+
+    def iso(moment: datetime) -> str:
+        return moment.isoformat().replace("+00:00", "Z")
+
+    try:
+        await conn.execute('UPDATE "user" SET is_admin = true WHERE id = $1', uuid.UUID(boss.id))
+        scenario = (await gm.post("/scenarios", {"name": "С пересказом", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        bare = (await gm.post("/scenarios", {"name": "Пустой", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        sid = uuid.UUID(scenario)
+        game, silent, empty, nameless = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        for row, sc in ((game, sid), (silent, sid), (empty, uuid.UUID(bare)), (nameless, None)):
+            await conn.execute("""INSERT INTO game_session (id, name, master_id, scenario_id, is_active, status, created_at)
+                                  VALUES ($1, 'Подход', $2, $3, true, 'active', now())""", row, uuid.UUID(gm.id), sc)
+        await conn.execute("INSERT INTO player (id, user_id, game_session_id) VALUES ($1, $2, $3)", uuid.uuid4(), uuid.UUID(player.id), game)
+        start = datetime.now(timezone.utc) - timedelta(hours=1)
+        for at, game_time in ((start - timedelta(minutes=5), "утро"), (start + timedelta(seconds=30), "полдень")):
+            await conn.execute("INSERT INTO game_time_mark (id, session_id, real_at, game_time) VALUES ($1, $2, $3, $4)",
+                               uuid.uuid4(), game, at, game_time)
+        # Хроники и ходов больше сорока: в черновик идут последние сорок.
+        for i in range(45):
+            for kind, text in (("note", f"запись {i}"), ("move:hack", f"удар {i}"), ("roll", f"бросок {i}"),
+                               ("plugin:dw", f"ход {i}")):
+                if kind != "note" and i % 2:
+                    continue
+                await conn.execute("""INSERT INTO chronicle_line (id, scenario_id, kind, text, real_at, game_time)
+                                      VALUES ($1, $2, $3, $4, $5, $6)""", uuid.uuid4(), sid, kind, text,
+                                   start + timedelta(seconds=i), "вечер" if i % 3 == 0 else None)
+
+        made: list[str] = []
+
+        async def record(session: uuid.UUID, phrases: list[list[tuple[int, str]]]) -> None:
+            run, people = str(uuid.uuid4()), [str(uuid.uuid4()) for _ in range(3)]
+            made.append(run)  # заходы идут по времени начала: последний — позже прочих
+            body = {"label": f"session:{session}", "room_url": "https://peregovorka.mos.ru/room/x", "status": "live",
+                    "created_at": iso(start + timedelta(seconds=len(made))), "segments_waiting": len(phrases), "music": [],
+                    "participants": [{"id": people[0], "jitsi_id": "j0", "display_name": "Мастер", "bind": "master"},
+                                     {"id": people[1], "jitsi_id": "j1", "display_name": "", "bind": f"character:{uuid.uuid4()}"},
+                                     {"id": people[2], "jitsi_id": "j2", "display_name": "Гость", "bind": "observer:1"}]}
+            done = await bridge.put(f"/runs/{run}", json=body)
+            assert done.status_code == 200, done.text
+            for i, said in enumerate(phrases):
+                segment = str(uuid.uuid4())
+                done = await bridge.put(f"/runs/{run}/segments/{segment}", content=b"OggS", params={
+                    "participant_id": people[i % 3], "started_at": iso(start + timedelta(seconds=20 * i)),
+                    "ended_at": iso(start + timedelta(seconds=20 * i + 15))})
+                assert done.status_code == 200, done.text
+                while (job := (await helper.post("/helper/segments/claim")).json())["id"] != segment:
+                    await helper.post(f"/helper/segments/{job['id']}/result", json={"phrases": []})
+                done = await helper.post(f"/helper/segments/{segment}/result", json={
+                    "phrases": [{"start_ms": ms, "end_ms": ms + 500, "text": text} for ms, text in said]})
+                assert done.status_code == 200, done.text
+
+        await record(game, [[(0, "Первый заход")]])
+        await record(game, [[(0, "Входим в таверну"), (40_000, "   ")], [(500, "Я Бран & <b>смел</b>")],
+                            [(0, "Тихо!")], [(70_000, "Уже полдень")]])
+        await record(empty, [])
+        await record(nameless, [[(0, "Без сценария")]])
+
+        paths = {"игра": game, "без записи": silent, "пустая запись": empty, "без сценария": nameless,
+                 "нет игры": uuid.uuid4(), "не id": "abc"}
+        for who, twin in twins.items():
+            for what, session in paths.items():
+                go, py = await twin.both("POST", f"/sessions/{session}/table/recap")
+                same(go, py, f"{who}: {what}", fresh=True)
+        go, py = await twins["мастер"].both("POST", f"/sessions/{game}/table/recap")
+        assert go.status_code == 200, go.text
+        text = go.json()["text"]
+        assert "- Мастер [утро]: Входим в таверну\n- участник [утро]: Я Бран & <b>смел</b>\n" in text, text
+        assert "- Гость [полдень]: Тихо!\n- Мастер [полдень]: Уже полдень\n" in text, text
+        assert "Первый заход" not in text and "запись 44" in text and "запись 4\n" not in text and "вечер запись 42" in text, text
+        images = go.json()["images"]
+        assert images and images[0]["error"] == "YANDEX_API_KEY не задан, картинка не запрошена", images
+        rows = await conn.fetch("SELECT text, images::text FROM table_recap WHERE id = ANY($1)",
+                                [uuid.UUID(go.json()["id"]), uuid.UUID(py.json()["id"])])
+        assert len(rows) == 2 and rows[0]["text"] == rows[1]["text"] and json.loads(rows[0]["images"]) == json.loads(rows[1]["images"])
+        (run,) = [r for r in await gm.get(f"/sessions/{game}/table/runs") if r["recap"]]
+        assert run["recap"]["text"] == text
+        async with httpx.AsyncClient(base_url=server.http) as anon:
+            assert (await anon.post(f"/sessions/{game}/table/recap")).status_code == 401
+    finally:
+        await bridge.aclose()
+        await helper.aclose()
+        await conn.close()
+        for tw in twins.values():
+            await tw.close()
+        for p in (gm, player, other, boss):
+            await p.close()
+
+
+def pdf_text(pdf: bytes) -> str:
+    """Текст PDF от fpdf на Go: строки (…) Tj в UTF-16BE внутри сжатых потоков."""
+    import zlib
+
+    out = []
+    for found in re.finditer(rb"/Length (\d+)[^>]*>>\s*stream\r?\n", pdf):
+        stream = pdf[found.end():found.end() + int(found.group(1))]
+        try:
+            raw = zlib.decompress(stream)
+        except zlib.error:
+            continue
+        for found in re.findall(rb"\(((?:\\.|[^\\)])*)\) Tj", raw, re.S):
+            data = re.sub(rb"\\(.)", lambda m: {b"n": b"\n", b"r": b"\r", b"t": b"\t"}.get(m.group(1), m.group(1)), found, flags=re.S)
+            text = data.decode("utf-16-be")
+            if not re.fullmatch(r"Страница \d+ из \d+", text):
+                out.append(text)
+    return "\n".join(out)
+
+
+def html_text(page: str) -> str:
+    """Видимый текст страницы, которую Python отдал WeasyPrint."""
+    from html.parser import HTMLParser
+
+    class Text(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.skip, self.parts = 0, []
+
+        def handle_starttag(self, tag, attrs):
+            if tag in ("style", "title", "script"):
+                self.skip += 1
+
+        def handle_endtag(self, tag):
+            if tag in ("style", "title", "script"):
+                self.skip -= 1
+
+        def handle_data(self, data):
+            if not self.skip:
+                self.parts.append(data)
+
+    parser = Text()
+    parser.feed(page)
+    return " ".join(parser.parts)
+
+
+def printed_words(text: str) -> str:
+    """Текст без пробелов, без символов вне основной плоскости (их нет в шрифте) и без даты сборки."""
+    text = "".join(ch for ch in "".join(text.split()) if ord(ch) <= 0xFFFF)
+    text = re.sub(r"Сгенерировано:[0-9T:.\-]+", "Сгенерировано:", text)
+    # Порядок персонажей у Python не задан (связь без order_by, зависит от плана запроса): сравниваем без него.
+    head, sep, rest = text.rpartition("5.Персонажи")  # последнее: первое — в оглавлении
+    if sep:
+        section, tail_sep, tail = rest.partition("6.Заметки")
+        chunks = re.split(r"(?=Бран|Искра)", section)
+        text = head + sep + chunks[0] + "".join(sorted(chunks[1:])) + tail_sep + tail
+    return text
+
+
+async def test_scenario_pdf_matches_python(server, monkeypatch):
+    """PDF сценария на Go: те же разделы и тексты, что в странице, которую Python отдаёт WeasyPrint, с тайнами
+    мастера и без них; доступ и ошибки — как у Python."""
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from app.infrastructure import pdf_export
+
+    gm = await stand.Person(server, name("мастер")).sign_up(master=True)
+    other = await stand.Person(server, name("чужой")).sign_up(master=True)
+    player = await stand.Person(server, name("игрок")).sign_up()
+    twins = {"мастер": Twin(gm), "чужой": Twin(other), "игрок": Twin(player)}
+    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+    engine = create_async_engine(stand.pg_dsn(stand.TEST_DB).replace("postgresql://", "postgresql+asyncpg://"))
+    pages: list[str] = []
+
+    class Page:
+        def __init__(self, string: str, base_url: str) -> None:
+            pages.append(string)
+
+        def write_pdf(self) -> bytes:
+            return b"%PDF"
+
+    monkeypatch.setattr(pdf_export, "HTML", Page)
+    try:
+        prep = await world.build_scenario(gm)
+        await world.add_extras(gm, prep)
+        await enrich_for_clone(conn, prep)
+        s = uuid.UUID(prep.id)
+        await conn.execute("""UPDATE location SET description_for_master = 'Под <b>полом</b> клад &amp; кости
+вторая строка', tags = '["тёмное", "сырое"]' WHERE id = $1""", uuid.UUID(prep.places["пещера"]))
+        await conn.execute("""UPDATE note SET allowed_character_shown_json = $2 WHERE id = $1""",
+                           uuid.UUID(prep.notes["Слух"]), json.dumps([prep.heroes["Бран"]]))
+        await conn.execute("UPDATE player_character SET short_desc = 'Воин', story = 'Из <i>деревни</i>' WHERE id = $1",
+                           uuid.UUID(prep.heroes["Бран"]))
+        # Лишняя локация, родитель которой в другом сценарии: Python ставит её в корень.
+        far = (await gm.post("/scenarios", {"name": "Чужой", "rule_id_str": "dungeon_world", "data": {}}))["id"]
+        await conn.execute("INSERT INTO location (id, name, scenario_id, parent_location_id) VALUES ($1, 'Сирота', $2, $3)",
+                           uuid.uuid4(), s, uuid.UUID(await world.add_place(gm, far, "Далёкое")))
+        base = f"/scenarios/{prep.id}/export/pdf"
+        for include in (None, "false", "1"):
+            params = {} if include is None else {"include_master": include}
+            go = await gm.http.get(base, params=params)
+            assert go.status_code == 200 and go.headers["content-type"] == "application/pdf", go.text[:300]
+            assert go.headers["content-disposition"] == f'attachment; filename="scenario_{prep.id}.pdf"'
+            assert go.content.startswith(b"%PDF")
+            pages.clear()
+            async with AsyncSession(engine) as db:
+                await pdf_export.ScenarioPDFExporter(str(stand.APP_ROOT / "templates" / "pdf")).export_scenario(
+                    db, s, include != "false")
+            want, got = printed_words(html_text(pages[0])), printed_words(pdf_text(go.content))
+            assert got == want, f"include_master={include}:\n{differ(got, want)}"
+            assert ("тайна:Лес" in got) == (include != "false")
+        # У DW блоков для PDF нет, у Gumshoe есть: таблицы, метки и подписи от правил.
+        await conn.execute("UPDATE scenario SET rule_id_str = 'gumshoe' WHERE id = $1", s)
+        await conn.execute("""UPDATE game_item SET data = '{"tags": ["острый", "старый"]}' WHERE id = $1""", uuid.UUID(prep.items["Меч"]))
+        await conn.execute("""UPDATE npc SET data = '{"armor": 1, "threshold": 4, "attacks": [{"name": "Укус", "damage": "+1"}]}'
+                              WHERE id = $1""", uuid.UUID(prep.npcs["Волк"]))
+        go = await gm.http.get(base)
+        pages.clear()
+        async with AsyncSession(engine) as db:
+            await pdf_export.ScenarioPDFExporter(str(stand.APP_ROOT / "templates" / "pdf")).export_scenario(db, s, True)
+        want, got = printed_words(html_text(pages[0])), printed_words(pdf_text(go.content))
+        assert got == want, f"gumshoe:\n{differ(got, want)}"
+        assert "Броня:1|Порогпопадания:4АтакаНавыкУронУкус" in got and "острыйстарый" in got, got
+        for who, twin in twins.items():
+            for what, path in {"нет сценария": f"/scenarios/{uuid.uuid4()}/export/pdf", "не id": "/scenarios/abc/export/pdf",
+                               "кривой флаг": f"{base}?include_master=может", "всё криво": "/scenarios/abc/export/pdf?include_master=x",
+                               "свой": base}.items():
+                go, py = await twin.both("GET", path)
+                if go.status_code == 200 and py.status_code == 200:
+                    assert go.headers["content-disposition"] == py.headers["content-disposition"]
+                    continue
+                same(go, py, f"{who}: {what}")
+        async with httpx.AsyncClient(base_url=server.http) as anon:
+            assert (await anon.get(base)).status_code == 401
+    finally:
+        await engine.dispose()
+        await conn.close()
+        for tw in twins.values():
+            await tw.close()
+        for p in (gm, other, player):
+            await p.close()

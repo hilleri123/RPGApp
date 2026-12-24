@@ -62,15 +62,16 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
-	out, err := s.sessionPreviews(r.Context(), u.ID)
+	out, err := s.sessionPreviews(r.Context(), &u.ID)
 	s.answer(w, r, out, err)
 }
 
-func (s *Server) sessionPreviews(ctx context.Context, user uuid.UUID) ([]sessionPreview, error) {
+// sessionPreviews — идущие игры человека; user nil — все (так их видит админ).
+func (s *Server) sessionPreviews(ctx context.Context, user *uuid.UUID) ([]sessionPreview, error) {
 	rows, err := s.DB.Query(ctx, `SELECT g.id, g.scenario_id, g.name, g.created_at, g.master_id, g.campaign_id,
 			g.campaign_step_index, g.launched_scenario_id, g.party_id
 		FROM game_session g WHERE g.is_active = true
-			AND (g.master_id = $1 OR EXISTS (SELECT 1 FROM player p WHERE p.game_session_id = g.id AND p.user_id = $1))
+			AND ($1::uuid IS NULL OR g.master_id = $1 OR EXISTS (SELECT 1 FROM player p WHERE p.game_session_id = g.id AND p.user_id = $1))
 		ORDER BY g.ctid`, user)
 	if err != nil {
 		return nil, err

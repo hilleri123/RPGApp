@@ -80,6 +80,7 @@ func (s *Server) reportRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /sessions/{session_id}/report.pdf", s.reportPDF)
 	mux.HandleFunc("POST /sessions/{session_id}/report", s.rebuildReport)
 	mux.HandleFunc("GET /sessions/{session_id}/table/runs", s.tableRuns)
+	mux.HandleFunc("POST /sessions/{session_id}/table/recap", s.createRecap)
 	mux.HandleFunc("GET /scenarios/{scenario_id}/table-archive", s.tableArchive)
 }
 
