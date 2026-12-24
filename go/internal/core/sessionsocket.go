@@ -69,6 +69,8 @@ func (s *Server) sessionSocket(w http.ResponseWriter, r *http.Request) {
 			}
 			if kind == websocket.TextMessage && isSessionInit(raw) {
 				go s.shadowSessionInit(ctx, pipe.session, user.ID, slices.Clone(raw))
+			} else if kind == websocket.TextMessage && isSessionUpdate(raw) {
+				go s.shadowSessionUpdate(ctx, pipe.session, user.ID, slices.Clone(raw))
 			}
 			if client.writeKind(kind, raw) != nil {
 				_ = up.Close()
