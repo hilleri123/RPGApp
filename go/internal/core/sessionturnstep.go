@@ -30,11 +30,13 @@ func parseTurnStep(b *Body, role, kind string) (wsAction, bool) {
 		return wsAction{}, false
 	}
 	input := map[string]any{}
+	rawInput := []byte("{}")
 	if b.Has("input") {
 		raw := bytes.TrimSpace(b.Raw("input"))
 		if len(raw) == 0 || raw[0] != '{' || decodeNumbers(raw, &input) != nil {
 			return wsAction{}, false
 		}
+		rawInput = raw
 	}
 	act := wsAction{role: role, kind: kind, fields: []string{"actions"}, runtime: true, logs: true}
 	extra := &[]string{}
@@ -43,7 +45,7 @@ func parseTurnStep(b *Body, role, kind string) (wsAction, bool) {
 		act.scenes = true
 	}
 	act.run = func(ctx context.Context, s *Server, w *liveWorld, u User) (bool, error) {
-		return s.stepTurn(ctx, w, u.ID, id, kind == "submit_action_step", input, extra)
+		return s.stepTurn(ctx, w, u.ID, id, kind == "submit_action_step", rawInput, input, extra)
 	}
 	return act, true
 }
@@ -134,16 +136,27 @@ func (s *Server) askTurn(ctx context.Context, w *liveWorld, st *turnStep, user u
 }
 
 // stepTurn — submit_action_step (submit) и patch_action_step.
-func (s *Server) stepTurn(ctx context.Context, w *liveWorld, user, id uuid.UUID, submit bool, input map[string]any,
-	extra *[]string) (bool, error) {
-	if v, ok := input["usePreparedSeed"]; ok {
-		if truthy(v) {
-			return false, errHandOff // заготовленные рисунки игрока пока забирает Python
-		}
-		delete(input, "usePreparedSeed")
-	}
+func (s *Server) stepTurn(ctx context.Context, w *liveWorld, user, id uuid.UUID, submit bool, rawInput []byte,
+	input map[string]any, extra *[]string) (done bool, err error) {
 	st, err := s.loadTurn(ctx, w, id)
 	if err != nil || st == nil {
+		return false, err
+	}
+	// Вход копируется: если шаг уйдёт Python, сообщение должно остаться прежним.
+	input = cloneInput(input)
+	claimed, ok, err := s.takeSeeds(ctx, w, user, st.workflow.raw, rawInput, input)
+	if !ok {
+		return false, errHandOff
+	}
+	// Жесты остаются забранными, только если шаг принят; иначе — назад в начало запаса,
+	// в том числе когда шаг уходит Python: он заберёт их снова.
+	kept := false
+	defer func() {
+		if (!kept || errors.Is(err, errHandOff)) && len(claimed) > 0 {
+			s.giveBackSeeds(ctx, w, user, claimed)
+		}
+	}()
+	if err != nil {
 		return false, err
 	}
 	kind := "patch"
@@ -154,6 +167,8 @@ func (s *Server) stepTurn(ctx context.Context, w *liveWorld, user, id uuid.UUID,
 	if err != nil {
 		return false, err
 	}
+	// Черновик шага держит жесты, если правила его приняли.
+	kept = !submit && answer.OK
 	seen, err := uuidList(answer.ParticipantIDs)
 	if err != nil {
 		return false, err
@@ -212,6 +227,7 @@ func (s *Server) stepTurn(ctx context.Context, w *liveWorld, user, id uuid.UUID,
 		before := st.record.with("issues", issues).with("lastError", turnError("submit", issues))
 		return true, s.saveTurns(ctx, w, st, before)
 	}
+	kept = true
 	*extra = append(*extra, "scenes")
 	for _, item := range gone {
 		if err := s.forgetObject(ctx, w, item, &[]string{}); err != nil {
