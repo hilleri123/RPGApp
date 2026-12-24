@@ -433,6 +433,8 @@ class Seat:
         self.objects: dict[tuple[str, str], dict] = {}
         self.acks: dict[str, dict] = {}
         self.messages: list[dict] = []
+        # Сырые кадры оболочки и пакетов: по ним видно, кто их собрал.
+        self.shell_raw: list[str] = []
         self.changes = 0
         self.change_log: list[dict] = []  # каждая строка object_changes и ключи её пакета
         self.fetched_bytes = 0
@@ -481,6 +483,8 @@ class Seat:
                         await self._apply(message)
                 else:
                     self.messages.append(message)
+                    if kind in ("session_init", "session_update"):
+                        self.shell_raw.append(raw)
                     if kind == "session_init":
                         self.init = message
                     elif kind == "session_update":

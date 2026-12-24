@@ -104,7 +104,7 @@ func (s *Server) shadowObserver(ctx context.Context, code string, trail *shadowT
 	} else {
 		built, session, err = s.observerUpdate(ctx, code, head.Fields)
 	}
-	s.shadowVerdict(trail, seq, head.MsgType, session, "observer", head.Fields, heroesByID(built), err, heroesByID(python))
+	s.shadowVerdict(trail, seq, head.MsgType, session, "observer", head.Fields, "python", heroesByID(built), err, heroesByID(python))
 }
 
 // heroesByID — персонажи сценария по id: Python читает их связкой без ORDER BY, порядок между ними случаен.

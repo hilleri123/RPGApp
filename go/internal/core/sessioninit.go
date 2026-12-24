@@ -17,30 +17,70 @@ import (
 // session_init — первое, что получает клиент по сокету сессии: оболочка стола (роль, игроки,
 // настройки, плеер, уведомления, рассылки). Тела объектов он потом берёт GET /visible.
 //
-// Пока игру ведёт Python, Go собирает ту же оболочку рядом с ним и сверяет: клиент получает
-// сообщение Python, а расхождение Go пишет в журнал. Когда сокет переедет целиком, отдавать
-// станет Go. Чего Go не может собрать без сомнений (старая игра без подхода, документ стола не
-// по модели, шаблоны с предметами), он и не собирает — так и пишет.
+// Python по-прежнему шлёт свою оболочку, но клиенту уходит та, что собрал Go, а расхождение с
+// Python идёт в журнал. Чего Go не может собрать без сомнений (старая игра без подхода, документ
+// стола не по модели, шаблоны с предметами), он и не собирает: клиент получает сообщение Python.
 
-// shadowSessionInit сверяет оболочку Python с той, что собрал Go.
-func (s *Server) shadowSessionInit(ctx context.Context, pipe *sessionPipe, seq int, python []byte) {
-	session, user := pipe.session, pipe.user.ID
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
+// shellOf — сборка Go для оболочки или пакета Python: роль и поля берутся из него.
+func (s *Server) shellOf(ctx context.Context, pipe *sessionPipe, python []byte, init bool) (string, []string, []byte, error) {
 	var head struct {
-		Role string `json:"role"`
+		Role   string   `json:"role"`
+		Fields []string `json:"fields"`
 	}
 	if json.Unmarshal(python, &head) != nil {
-		return
+		return "", nil, nil, unsure("сообщение Python не разобрано")
 	}
-	built, err := s.sessionInit(ctx, session, user, head.Role)
-	s.shadowVerdict(pipe.trail, seq, "session_init", session, head.Role, nil, built, err, python)
+	if init {
+		built, err := s.sessionInit(ctx, pipe.session, pipe.user.ID, head.Role)
+		return head.Role, nil, built, err
+	}
+	built, err := s.sessionUpdate(ctx, pipe.session, pipe.user.ID, head.Role, head.Fields)
+	return head.Role, head.Fields, built, err
+}
+
+func (s *Server) shellVerdict(ctx context.Context, pipe *sessionPipe, seq int, python []byte, init bool) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	role, fields, built, err := s.shellOf(ctx, pipe, python, init)
+	s.shadowVerdict(pipe.trail, seq, shellKind(init), pipe.session, role, fields, "python", built, err, python)
+}
+
+func shellKind(init bool) string {
+	if init {
+		return "session_init"
+	}
+	return "session_update"
+}
+
+// shellFor — что получит клиент вместо оболочки или пакета Python: сообщение Go, если он его собрал,
+// иначе сообщение Python. Сверка с Python по-прежнему идёт в журнал. PythonShell возвращает старый путь:
+// клиенту — Python, Go только сверяет.
+func (s *Server) shellFor(ctx context.Context, pipe *sessionPipe, python []byte, init bool) []byte {
+	seq := pipe.trail.push(python)
+	if s.PythonShell {
+		go s.shellVerdict(ctx, pipe, seq, python, init)
+		return python
+	}
+	built, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	role, fields, ours, err := s.shellOf(built, pipe, python, init)
+	sent := "go"
+	if err != nil {
+		sent = "python"
+	}
+	go s.shadowVerdict(pipe.trail, seq, shellKind(init), pipe.session, role, fields, sent, ours, err, python)
+	if err != nil {
+		return python
+	}
+	return ours
 }
 
 // shadowVerdict — итог сверки в журнал: совпал, собрал не то или не взялся.
-func (s *Server) shadowVerdict(trail *shadowTrail, seq int, kind, session, role string, fields []string, built []byte, err error, python []byte) {
+// sent — чьё сообщение получил клиент: go или python.
+func (s *Server) shadowVerdict(trail *shadowTrail, seq int, kind, session, role string, fields []string, sent string,
+	built []byte, err error, python []byte) {
 	if err != nil {
-		s.Log.Info(kind+": Go не взялся, клиенту ушёл ответ Python", "session", session,
+		s.Log.Info(kind+": Go не взялся, клиенту ушёл ответ Python", "session", session, "sent", sent,
 			"role", role, "fields", fields, "reason", err.Error())
 		return
 	}
@@ -57,16 +97,16 @@ func (s *Server) shadowVerdict(trail *shadowTrail, seq int, kind, session, role 
 			keys := differentKeys(o, p)
 			time.Sleep(trailWait)
 			if trail.laterMatch(seq, o, keys) {
-				s.Log.Info(kind+": Go прочёл стол позже Python и совпал со следующим пакетом", "session", session,
+				s.Log.Info(kind+": Go прочёл стол позже Python и совпал со следующим пакетом", "session", session, "sent", sent,
 					"role", role, "fields", fields, "where", where)
 				return
 			}
 		}
-		s.Log.Warn(kind+": Go собрал не то, что Python", "session", session, "role", role, "fields", fields,
+		s.Log.Warn(kind+": Go собрал не то, что Python", "session", session, "sent", sent, "role", role, "fields", fields,
 			"where", where)
 		return
 	}
-	s.Log.Info(kind+": Go совпал с Python", "session", session, "role", role, "fields", fields)
+	s.Log.Info(kind+": Go совпал с Python", "session", session, "sent", sent, "role", role, "fields", fields)
 }
 
 // unorderedSeen — player_seen обе стороны читают без ORDER BY: порядок строк не определён, и клиенту
