@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -763,3 +764,59 @@ func elementsToMapObjects(raw []json.RawMessage, existing []*mapPolygon) ([]*map
 var ellipseCos = [32]float64{1.0, 0.9807852804032304, 0.9238795325112867, 0.8314696123025452, 0.7071067811865476, 0.5555702330196023, 0.38268343236508984, 0.19509032201612833, 6.123233995736766e-17, -0.1950903220161282, -0.3826834323650897, -0.555570233019602, -0.7071067811865475, -0.8314696123025453, -0.9238795325112867, -0.9807852804032304, -1.0, -0.9807852804032304, -0.9238795325112868, -0.8314696123025455, -0.7071067811865477, -0.5555702330196022, -0.38268343236509034, -0.19509032201612866, -1.8369701987210297e-16, 0.1950903220161283, 0.38268343236509, 0.5555702330196018, 0.7071067811865474, 0.8314696123025452, 0.9238795325112865, 0.9807852804032303}
 
 var ellipseSin = [32]float64{0.0, 0.19509032201612825, 0.3826834323650898, 0.5555702330196022, 0.7071067811865475, 0.8314696123025452, 0.9238795325112867, 0.9807852804032304, 1.0, 0.9807852804032304, 0.9238795325112867, 0.8314696123025455, 0.7071067811865476, 0.5555702330196022, 0.3826834323650899, 0.1950903220161286, 1.2246467991473532e-16, -0.19509032201612836, -0.38268343236508967, -0.555570233019602, -0.7071067811865475, -0.8314696123025452, -0.9238795325112865, -0.9807852804032303, -1.0, -0.9807852804032304, -0.9238795325112866, -0.8314696123025455, -0.7071067811865477, -0.5555702330196022, -0.3826834323650904, -0.19509032201612872}
+
+// pyReprRaw — repr значения из текста JSON, ключи в порядке текста. Повтор ключа — как json.loads:
+// значение последнего на месте первого.
+func pyReprRaw(raw json.RawMessage) (string, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	out, err := reprNext(dec)
+	return out, err == nil
+}
+
+func reprNext(dec *json.Decoder) (string, error) {
+	t, err := dec.Token()
+	if err != nil {
+		return "", err
+	}
+	delim, ok := t.(json.Delim)
+	if !ok {
+		return pyReprJSON(t), nil
+	}
+	switch delim {
+	case '[':
+		parts := []string{}
+		for dec.More() {
+			p, err := reprNext(dec)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, p)
+		}
+		_, err := dec.Token()
+		return "[" + strings.Join(parts, ", ") + "]", err
+	case '{':
+		keys, vals := []string{}, map[string]string{}
+		for dec.More() {
+			k, err := dec.Token()
+			if err != nil {
+				return "", err
+			}
+			key, _ := k.(string)
+			v, err := reprNext(dec)
+			if err != nil {
+				return "", err
+			}
+			if _, seen := vals[key]; !seen {
+				keys = append(keys, key)
+			}
+			vals[key] = v
+		}
+		_, err := dec.Token()
+		parts := make([]string, len(keys))
+		for i, k := range keys {
+			parts[i] = pyStrRepr(k) + ": " + vals[k]
+		}
+		return "{" + strings.Join(parts, ", ") + "}", err
+	}
+	return "", errors.New("не JSON")
+}

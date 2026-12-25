@@ -121,7 +121,8 @@ services:
     volumes:
       - media_data:/app/media
     ports:
-      - "6601:8000"
+      # Только для nginx на этой машине и туннеля переговорки: снаружи порт не виден.
+      - "127.0.0.1:6601:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully

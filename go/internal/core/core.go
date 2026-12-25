@@ -3,9 +3,11 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
@@ -121,12 +123,32 @@ func (s *Server) ownHandler(r *http.Request) http.Handler {
 // требует живого стола (идущая игра хранит своё состояние у Python). Тело ещё не прочитано.
 func (s *Server) toPython(w http.ResponseWriter, r *http.Request) {
 	if s.NoPython {
-		// Без Python: что Go не умеет, видно по журналу.
+		// Без Python такой ручки нет вовсе: 404, как FastAPI на незнакомый путь. Журнал скажет,
+		// если это была ручка, которую Go забыл.
 		s.Log.Warn("нет у Go", "method", r.Method, "path", r.URL.Path)
-		fail(w, http.StatusNotImplemented, "Эта ручка ещё не на Go")
+		fail(w, http.StatusNotFound, "Not Found")
 		return
 	}
 	s.rest.ServeHTTP(w, r)
+}
+
+// pythonOr — редкий край, который с Python отвечает он (тело raw возвращается в запрос).
+// Без Python отвечает Go: alone.
+func (s *Server) pythonOr(w http.ResponseWriter, r *http.Request, raw []byte, alone func()) {
+	if s.NoPython {
+		alone()
+		return
+	}
+	if raw != nil {
+		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
+	}
+	s.toPython(w, r)
+}
+
+// brokenData — данные, на которых Python падал: без Python Go отвечает 500 и говорит, что не так.
+func (s *Server) brokenData(w http.ResponseWriter, r *http.Request, what string, args ...any) {
+	s.Log.Error("данные не по модели", append([]any{"path", r.URL.Path, "what", what}, args...)...)
+	fail(w, http.StatusInternalServerError, "Данные записаны не так, как ждёт ядро: "+what)
 }
 
 func (s *Server) routes(mux *http.ServeMux) {

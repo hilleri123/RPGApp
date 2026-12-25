@@ -68,15 +68,13 @@ func (s *Server) launchPrep(w http.ResponseWriter, r *http.Request) {
 	}
 	b.Required("prep_scenario_id")
 	prepID := b.UUID("prep_scenario_id")
+	if b.Has("prep_scenario_id") && isNull(b.fields["prep_scenario_id"]) {
+		b.bad("prep_scenario_id", "uuid_type", "UUID input should be a string, bytes or UUID object")
+	}
 	name := b.Str("name", true)
 	mode := b.Str("launch_mode", false)
 	if err := b.Err(); err != nil {
 		s.answer(w, r, nil, err)
-		return
-	}
-	if prepID == nil { // null на месте uuid
-		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
-		s.toPython(w, r)
 		return
 	}
 	launchMode := "multi_party"

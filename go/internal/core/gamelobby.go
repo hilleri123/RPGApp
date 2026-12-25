@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -266,9 +265,8 @@ func (s *Server) startCampaignSession(w http.ResponseWriter, r *http.Request) {
 		}
 		docRaw, _ := json.Marshal(doc)
 		var found gameLobby
-		if json.Unmarshal(docRaw, &found) != nil {
-			r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
-			s.toPython(w, r)
+		if err := json.Unmarshal(docRaw, &found); err != nil {
+			s.pythonOr(w, r, raw, func() { s.brokenData(w, r, "лобби "+*lobbyID, "err", err) })
 			return
 		}
 		if found.Master.ID != u.ID {

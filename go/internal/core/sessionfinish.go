@@ -91,6 +91,9 @@ func (s *Server) liveMaster(ctx context.Context, sid uuid.UUID) (launched *uuid.
 	return launched, true, uuid.Nil, false, nil
 }
 
+// errOldGame — старая игра не на запущенном сценарии: её финиш с итогами умел только Python.
+var errOldGame = errors.New("старая игра не на запущенном сценарии")
+
 func (s *Server) finishSession(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
 	if err != nil {
@@ -103,10 +106,10 @@ func (s *Server) finishSession(w http.ResponseWriter, r *http.Request) {
 	}
 	sid, canonical := canonicalSession(r)
 	_, notID := uuid.Parse(r.PathValue("session_id"))
-	if !canonical && notID == nil {
+	if !canonical && notID == nil && !s.NoPython {
 		python() // id другого вида (заглавные, без дефисов): что найдёт Python, решает он
 		return
-	}
+	} // без Python такой id Go просто читает как обычный
 	// Как FastAPI: сначала вход, потом тело.
 	u, err := s.Who(w, r)
 	if err != nil {
@@ -131,8 +134,11 @@ func (s *Server) finishSession(w http.ResponseWriter, r *http.Request) {
 	case !exists:
 		s.answer(w, r, nil, sessionNotFound)
 		return
-	case !known:
+	case !known && !s.NoPython:
 		python()
+		return
+	case !known:
+		s.brokenData(w, r, "мастер стола", "session", sid)
 		return
 	case master != u.ID:
 		s.answer(w, r, nil, failure{status: http.StatusForbidden, detail: "only master can finish session"})
@@ -145,8 +151,17 @@ func (s *Server) finishSession(w http.ResponseWriter, r *http.Request) {
 	}
 	ok, campaign, err := s.finishGame(ctx, sid, u, forced, closeLaunched)
 	release()
-	if errors.Is(err, errHandOff) {
+	if errors.Is(err, errHandOff) && !s.NoPython {
 		python()
+		return
+	}
+	if errors.Is(err, errOldGame) {
+		s.answer(w, r, nil, failure{status: http.StatusConflict,
+			detail: "Игра идёт не по запущенному сценарию: такую можно только закрыть без итогов (forced)"})
+		return
+	}
+	if errors.Is(err, errHandOff) {
+		s.brokenData(w, r, "стол или итог персонажа", "session", sid)
 		return
 	}
 	if err == nil && !ok {
@@ -316,6 +331,9 @@ func (s *Server) finishGame(ctx context.Context, sid uuid.UUID, u User, forced, 
 			return false, nil, err
 		}
 		if !snapshot {
+			if s.NoPython {
+				return false, nil, errOldGame
+			}
 			return false, nil, errHandOff // detach_application_pool_from_scenario — старые игры
 		}
 	}
@@ -799,7 +817,7 @@ func saveCarryover(ctx context.Context, tx pgx.Tx, campaign uuid.UUID, carry *ot
 func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	sid, canonical := canonicalSession(r)
 	_, notID := uuid.Parse(r.PathValue("session_id"))
-	if !canonical && notID == nil {
+	if !canonical && notID == nil && !s.NoPython {
 		s.toPython(w, r)
 		return
 	}
@@ -821,8 +839,11 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	case !exists:
 		s.answer(w, r, nil, sessionNotFound)
 		return
-	case !known:
+	case !known && !s.NoPython:
 		s.toPython(w, r)
+		return
+	case !known:
+		s.brokenData(w, r, "мастер стола", "session", sid)
 		return
 	case master != u.ID:
 		s.answer(w, r, nil, failure{status: http.StatusForbidden, detail: "only master can delete session"})

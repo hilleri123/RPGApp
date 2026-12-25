@@ -10168,6 +10168,12 @@ async def test_table_state_answers_like_python(server):
             go = await go_http.post("/internal/tables/state", json=body)
             py = await py_http.post("/internal/tables/state", json=body)
             same(go, py, what)
+        # Ключ комнаты дважды: dict у Python оставляет место первого и значение последнего.
+        twice = '{"rooms": {"%s": {"music": "да"}, "без двоеточия": {}, "%s": {"music": false}}}' % (label, label)
+        for what, raw in {"ключ дважды": twice, "дважды, последний с ошибкой": twice.replace("false}", '"нет"}')}.items():
+            kind = {"Content-Type": "application/json"}
+            same(await go_http.post("/internal/tables/state", content=raw.encode(), headers=kind),
+                 await py_http.post("/internal/tables/state", content=raw.encode(), headers=kind), what)
         async with httpx.AsyncClient(base_url=server.http) as a, \
                 httpx.AsyncClient(base_url=f"http://127.0.0.1:{server.python_port}") as b:
             same(await a.post("/internal/tables/state", json={"rooms": {}}),
@@ -11242,3 +11248,44 @@ async def test_scenario_pdf_matches_python(server, monkeypatch):
             await tw.close()
         for p in (gm, other, player):
             await p.close()
+
+
+async def test_python_edges_answer_like_python(server):
+    """Редкие края, которые с Python отдаются ему. Без Python (CORE_PYTHON=off) Go отвечает сам — так же."""
+    table = await world.Table(server).gather()
+    twin = Twin(table.gm)
+    try:
+        prep = table.prep.id
+        for what, body in {"null": {"prep_scenario_id": None},
+                           "null и не строка": {"prep_scenario_id": None, "name": 5, "launch_mode": None}}.items():
+            same(*await twin.both("POST", "/launched-scenarios/launch", json=body), f"запуск: {what}")
+
+        # Вложенную группу при выдаче доступа ручка не читает, pydantic проверяет только её вид.
+        gid = str(uuid.uuid4())
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            await conn.execute("INSERT INTO master_group (id, name) VALUES ($1, $2)", uuid.UUID(gid), name("группа"))
+        finally:
+            await conn.close()
+        base = {"master_group_id": gid, "scenario_id": prep, "permission": "read"}
+        groups = {"не объект": 5, "пустая": {}, "без id": {"name": "x"}, "id null": {"name": 1, "id": None},
+                  "users не список": {"name": "x", "id": gid, "users": 3}, "users: число": {"name": "x", "id": gid, "users": [1]},
+                  "users: null": {"name": "x", "id": gid, "users": None},
+                  "с ошибкой рядом": {"name": "x"}, "годная": {"name": "x", "id": gid, "users": []}}
+        for what, group in groups.items():
+            body = base | {"master_group": group}
+            if what == "с ошибкой рядом":
+                body = body | {"permission": None, "scenario_name": 5}
+            same(*await twin.both("POST", f"/access_groups/scenarios/{prep}/groups", json=body), f"группа: {what}")
+
+        # Путей, которых нет ни у Go, ни у Python: 404.
+        for method, path in (("GET", f"/lobby/{uuid.uuid4()}/nope"), ("GET", f"/session/{uuid.uuid4()}/nope"),
+                             ("GET", "/session-obs/ws/abc"), ("GET", "/totally/unknown"),
+                             ("PUT", f"/applications/{uuid.uuid4()}/nope/{uuid.uuid4()}")):
+            same(*await twin.both(method, path), f"{method} {path}")
+
+        # Поиск по комнатам наблюдателя с сигмой: в конце слова Python пишет «ς».
+        for search in ("ΟΔΟΣ", "ΣΑΣ", "ας"):
+            same(*await twin.both("GET", "/session-obs/rooms", params={"search": search}), f"комнаты: {search}")
+    finally:
+        await twin.close()
