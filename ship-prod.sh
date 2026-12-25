@@ -148,7 +148,9 @@ build_images() {
   log "Building $(git log -1 --oneline "$REVISION")"
   # По одному образу: все сразу (Next, Go, Python) съедают память машины целиком.
   local services service i=0
-  mapfile -t services < <("${compose[@]}" config --services 2>/dev/null)
+  # Только сервисы со своей сборкой: db, redis и прочие готовые образы собирать нечего.
+  mapfile -t services < <("${compose[@]}" config --format json 2>/dev/null |
+    python3 -c 'import json, sys; print("\n".join(n for n, s in json.load(sys.stdin)["services"].items() if "build" in s))')
   for service in "${services[@]}"; do
     i=$((i + 1))
     part "build:$service" "образ $i/${#services[@]}: $service"
@@ -186,7 +188,7 @@ n=0
 for image in "$@"; do
   n=$((n + 1)); started=$SECONDS
   docker pull -q "127.0.0.1:$port/$image" >/dev/null
-  echo "[$(date +%H:%M:%S)]      на проде $n/$#: $image ($((SECONDS - started))с)"
+  echo "[$(TZ=Europe/Moscow date +%H:%M:%S)]      на проде $n/$#: $image ($((SECONDS - started))с)"
 done
 for image in "$@"; do
   docker tag "127.0.0.1:$port/$image" "$image"
@@ -211,7 +213,7 @@ export GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o ServerAliveInterval=10 -o Se
 for attempt in 1 2 3; do
   git fetch -q origin "$2" && break
   ((attempt < 3)) || { echo "git fetch не прошёл три раза" >&2; exit 1; }
-  echo "[$(date +%H:%M:%S)] git fetch не ответил, попытка $((attempt + 1))" >&2
+  echo "[$(TZ=Europe/Moscow date +%H:%M:%S)] git fetch не ответил, попытка $((attempt + 1))" >&2
   sleep 5
 done
 git checkout -q "$2"
