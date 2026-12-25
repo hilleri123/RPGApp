@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -472,8 +473,9 @@ func (s *Server) setScenarioGroup(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
-	if b.Has("master_group") && !isNull(b.fields["master_group"]) {
-		// Вложенную группу со списком людей pydantic проверяет целиком — это пусть делает он.
+	nested := b.Has("master_group") && !isNull(b.fields["master_group"])
+	if nested && !s.NoPython {
+		// Вложенную группу со списком людей pydantic проверяет целиком — с Python это делает он.
 		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
 		s.toPython(w, r)
 		return
@@ -484,6 +486,9 @@ func (s *Server) setScenarioGroup(w http.ResponseWriter, r *http.Request) {
 	group := b.UUID("master_group_id")
 	b.UUID("scenario_id")
 	level := b.Str("permission", false)
+	if nested {
+		checkMasterGroup(b)
+	}
 	b.Str("scenario_name", true)
 	for _, f := range []string{"master_group_id", "scenario_id"} {
 		if b.Has(f) && isNull(b.fields[f]) {
@@ -557,4 +562,25 @@ func (s *Server) maxPerm(w http.ResponseWriter, r *http.Request) {
 	}
 	perm, err := s.groupPermission(r.Context(), u.ID, id)
 	s.answer(w, r, map[string]string{"max_permission": perm}, err)
+}
+
+// checkMasterGroup — MasterGroup во входе: ручка её не читает, поэтому без Python Go проверяет
+// только её вид — объект с name и id, users — список объектов или null.
+func checkMasterGroup(b *Body) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(b.fields["master_group"], &fields) != nil || fields == nil {
+		b.bad("master_group", "model_attributes_type", "Input should be a valid dictionary or object to extract fields from")
+		return
+	}
+	sub := &Body{fields: fields, root: b.top(), loc: append(slices.Clone(b.path()), "master_group")}
+	sub.Required("name")
+	sub.Str("name", false)
+	sub.Required("id")
+	sub.UUID("id")
+	if sub.Has("id") && isNull(sub.fields["id"]) {
+		sub.bad("id", "uuid_type", "UUID input should be a string, bytes or UUID object")
+	}
+	if sub.Has("users") && !isNull(sub.fields["users"]) {
+		sub.AttrObjects("users")
+	}
 }

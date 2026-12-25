@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -79,18 +80,28 @@ func (s *Server) observerRooms(w http.ResponseWriter, r *http.Request) {
 	for _, p := range previews {
 		list, err := s.loadObservers(ctx, &liveWorld{session: p.ID, launched: p.LaunchedScenarioID})
 		if err != nil {
-			// Документ не по модели: что ответит Python, пусть отвечает он.
-			s.Log.Info("комнаты наблюдателя отданы Python", "session", p.ID, "err", err)
-			s.toPython(w, r)
-			return
+			// Документ не по модели: с Python отвечает он. Без Python Go пропускает этот стол,
+			// чтобы остальные комнаты были видны.
+			if !s.NoPython {
+				s.Log.Info("комнаты наблюдателя отданы Python", "session", p.ID, "err", err)
+				s.toPython(w, r)
+				return
+			}
+			s.Log.Error("данные не по модели: наблюдатели стола", "session", p.ID, "err", err)
+			continue
 		}
 		if len(list) == 0 {
 			continue
 		}
 		if p.Name == nil || p.RuleIDStr == nil {
-			// У Python схема требует строку: он ответит ошибкой, Go её не повторяет.
-			s.toPython(w, r)
-			return
+			// У Python схема требует строку: он ответит ошибкой, Go её не повторяет. Без Python
+			// стол без имени или правил просто не попадает в список.
+			if !s.NoPython {
+				s.toPython(w, r)
+				return
+			}
+			s.Log.Error("данные не по модели: стол без имени или правил", "session", p.ID)
+			continue
 		}
 		room := observerRoom{SessionID: p.ID, SessionName: *p.Name, PlayerCount: len(p.Players),
 			RuleIDStr: *p.RuleIDStr, CreatedAt: p.CreatedAt}
@@ -107,14 +118,6 @@ func (s *Server) observerRooms(w http.ResponseWriter, r *http.Request) {
 		for _, o := range list {
 			room.Code = o.Code
 			rooms = append(rooms, room)
-		}
-	}
-	for _, x := range rooms {
-		for _, t := range []string{search, x.Code, x.SessionName, x.ScenarioName, x.MasterName, x.RuleIDStr} {
-			if !pyLowerSure(t) {
-				s.toPython(w, r)
-				return
-			}
 		}
 	}
 	if needle := pyLower(pyStrip(search)); needle != "" {
@@ -155,9 +158,54 @@ func (s *Server) observerRooms(w http.ResponseWriter, r *http.Request) {
 }
 
 // pyLower — str.lower у Python там, где он расходится с простым ToLower: «İ» даёт две
-// буквы. Сигму в конце слова Python пишет «ς» — такие строки Go не берёт (pyLowerSure).
+// буквы, а «Σ» в конце слова становится «ς» (handle_capital_sigma в unicodeobject.c).
 func pyLower(s string) string {
-	return strings.ToLower(strings.ReplaceAll(s, "İ", "i\u0307"))
+	s = strings.ReplaceAll(s, "İ", "i\u0307")
+	if !strings.ContainsRune(s, 'Σ') {
+		return strings.ToLower(s)
+	}
+	rs := []rune(s)
+	var out strings.Builder
+	for i, c := range rs {
+		switch {
+		case c != 'Σ':
+			out.WriteString(strings.ToLower(string(c)))
+		case finalSigma(rs, i):
+			out.WriteRune('ς')
+		default:
+			out.WriteRune('σ')
+		}
+	}
+	return out.String()
 }
 
-func pyLowerSure(s string) bool { return !strings.ContainsRune(s, 'Σ') }
+// finalSigma — Σ стоит в конце слова: перед ней буква с регистром, после — нет
+// (знаки, не влияющие на регистр, пропускаются в обе стороны).
+func finalSigma(rs []rune, i int) bool {
+	j := i - 1
+	for j >= 0 && caseIgnorable(rs[j]) {
+		j--
+	}
+	if j < 0 || !cased(rs[j]) {
+		return false
+	}
+	j = i + 1
+	for j < len(rs) && caseIgnorable(rs[j]) {
+		j++
+	}
+	return j == len(rs) || !cased(rs[j])
+}
+
+func cased(c rune) bool {
+	return unicode.IsUpper(c) || unicode.IsLower(c) || unicode.IsTitle(c) ||
+		unicode.Is(unicode.Other_Lowercase, c) || unicode.Is(unicode.Other_Uppercase, c)
+}
+
+// caseIgnorable — Case_Ignorable из Unicode: метки, форматные знаки, модификаторы и
+// знаки внутри слова (Word_Break MidLetter, MidNumLet, Single_Quote).
+func caseIgnorable(c rune) bool {
+	if unicode.In(c, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk) {
+		return true
+	}
+	return strings.ContainsRune("'.:·\u0387\u055f\u05f4\u2018\u2019\u2024\u2027\ufe13\ufe52\ufe55\uff07\uff0e\uff1a", c)
+}

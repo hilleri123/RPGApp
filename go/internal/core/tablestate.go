@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -42,13 +41,12 @@ type tableRoom struct {
 	password string
 }
 
-// tableRooms — StateIn: rooms — объект не больше 200 комнат, у комнаты только bool и строки.
 // tableRooms — StateIn: rooms — словарь комнат RoomIn, не больше 200. Ошибка — 422 по всем полям
-// разом, как у pydantic; ok=false — тело, которое Go не разберёт так же (ключ комнаты дважды).
-func tableRooms(raw []byte) ([]tableRoom, bool, error) {
+// разом, как у pydantic. Ключ комнаты дважды parseOrdered сводит, как dict у Python: место первого, значение последнего.
+func tableRooms(raw []byte) ([]tableRoom, error) {
 	b, err := modelBody(raw)
 	if err != nil {
-		return nil, true, err
+		return nil, err
 	}
 	bad := func(loc []any, kind, msg string) {
 		b.problems = append(b.problems, problem{Type: kind, Loc: loc, Msg: msg})
@@ -56,17 +54,14 @@ func tableRooms(raw []byte) ([]tableRoom, bool, error) {
 	roomsRaw := b.Raw("rooms")
 	if roomsRaw == nil {
 		bad([]any{"body", "rooms"}, "missing", "Field required")
-		return nil, true, b.Err()
+		return nil, b.Err()
 	}
 	text := string(roomsRaw)
 	labels := parseOrdered(&text)
 	var check map[string]json.RawMessage
 	if json.Unmarshal(roomsRaw, &check) != nil || check == nil {
 		bad([]any{"body", "rooms"}, "dict_type", "Input should be a valid dictionary")
-		return nil, true, b.Err()
-	}
-	if len(labels) != len(check) {
-		return nil, false, nil // повтор ключа: dict у Python оставит последний
+		return nil, b.Err()
 	}
 	out := make([]tableRoom, 0, len(labels))
 	for _, l := range labels {
@@ -102,7 +97,7 @@ func tableRooms(raw []byte) ([]tableRoom, bool, error) {
 		bad([]any{"body", "rooms"}, "too_long",
 			fmt.Sprintf("Dictionary should have at most 200 items after validation, not %d", len(check)))
 	}
-	return out, true, b.Err()
+	return out, b.Err()
 }
 
 func (s *Server) tablesState(w http.ResponseWriter, r *http.Request) {
@@ -115,14 +110,9 @@ func (s *Server) tablesState(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
-	rooms, ok, err := tableRooms(raw)
+	rooms, err := tableRooms(raw)
 	if err != nil {
 		s.answer(w, r, nil, err)
-		return
-	}
-	if !ok {
-		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
-		s.toPython(w, r)
 		return
 	}
 	out := ordered{}

@@ -310,7 +310,7 @@ func (s *Server) createRecap(w http.ResponseWriter, r *http.Request) {
 	run := runs[len(runs)-1]
 	runID, err := uuid.Parse(run.ID)
 	if err != nil {
-		s.toPython(w, r)
+		s.pythonOr(w, r, nil, func() { s.brokenData(w, r, "id записи стола", "run", run.ID) })
 		return
 	}
 	names := map[string]string{}
@@ -330,17 +330,30 @@ func (s *Server) createRecap(w http.ResponseWriter, r *http.Request) {
 		var text, started string
 		name, known := names[x.ParticipantID]
 		if json.Unmarshal(x.Text, &text) != nil || json.Unmarshal(x.Started, &started) != nil || !known {
-			// Python здесь падает (нет имени, текст не строкой): пусть падает он.
-			s.toPython(w, r)
-			return
+			// Python здесь падает (нет имени, текст не строкой): с Python пусть падает он. Без
+			// Python черновик собирается без этой реплики.
+			if !s.NoPython {
+				s.toPython(w, r)
+				return
+			}
+			s.Log.Error("данные не по модели: реплика записи стола", "run", run.ID, "participant", x.ParticipantID)
+			continue
 		}
 		if pyStrip(text) == "" {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, started)
-		if err != nil {
+		if err != nil && !s.NoPython {
 			s.toPython(w, r)
 			return
+		}
+		if err != nil {
+			t, ok := pyDatetime(started)
+			if !ok {
+				s.Log.Error("данные не по модели: время реплики записи стола", "run", run.ID, "started", started)
+				continue
+			}
+			at = t
 		}
 		said = append(said, saidLine{name: name, text: text, gameTime: gameTimeAt(marks, at)})
 	}

@@ -35,7 +35,7 @@ APP_ROOT = Path(__file__).resolve().parents[2]
 # Схемы auth-test и transcript-test общие, чистит их часть 0, и тесты transcript живут только в ней.
 PART = int(os.getenv("GAME_TESTS_PART") or 0)
 TEST_DB = f"rpg_test_{PART}" if PART else "rpg_test"
-# Go без Python (CORE_PYTHON=off): ручку, которой у Go нет, он не отдаёт дальше, а отвечает 501.
+# Go без Python (CORE_PYTHON=off): ручку, которой у Go нет, он не отдаёт дальше, а отвечает 404.
 NO_PYTHON = os.getenv("CORE_PYTHON", "").lower() == "off"
 REDIS_DB = 9 + PART
 PG_USER = os.getenv("POSTGRES_USER", "postgres")
