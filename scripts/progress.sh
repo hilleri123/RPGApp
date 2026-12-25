@@ -22,7 +22,10 @@ _P_TICKER=""
 declare -gA _P_LAST=()
 declare -gA _P_NEW=()
 
-_p_now() { date +%H:%M:%S; }
+# Время по Москве на обеих машинах: часы прода идут в UTC, и строки с него иначе отстают на три часа.
+PROGRESS_TZ="${PROGRESS_TZ:-Europe/Moscow}"
+
+_p_now() { TZ="$PROGRESS_TZ" date +%H:%M:%S; }
 
 fmt_dur() {
   local s=$1
@@ -35,7 +38,7 @@ fmt_dur() {
   fi
 }
 
-_p_at() { date -d "+$1 sec" +%H:%M; }
+_p_at() { TZ="$PROGRESS_TZ" date -d "+$1 sec" +%H:%M; }
 
 _p_say() { printf '\033[0;36m[%s]\033[0m %s\n' "$(_p_now)" "$*"; }
 
