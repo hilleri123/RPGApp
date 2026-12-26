@@ -39,17 +39,22 @@ type launchedOut struct {
 	LaunchMode              *string    `json:"launch_mode"`
 	Created                 *pyTime    `json:"created"`
 	ActiveApproachSessionID *uuid.UUID `json:"active_approach_session_id"`
+	IconURL                 *string    `json:"icon_url"`
+	Color                   *string    `json:"color"`
 	userID                  *uuid.UUID
 	snapshot                bool
 }
 
-const launchedCols = `id, name, source_scenario_id, lifecycle_status, launch_mode, created, user_id, coalesce(is_session_snapshot, false)`
+const launchedCols = `id, name, source_scenario_id, lifecycle_status, launch_mode, created, user_id, coalesce(is_session_snapshot, false),
+	icon_url, color`
 
 func scanLaunched(row pgx.Row) (launchedOut, error) {
 	var l launchedOut
 	var created *time.Time
-	err := row.Scan(&l.ID, &l.Name, &l.SourceScenarioID, &l.LifecycleStatus, &l.LaunchMode, &created, &l.userID, &l.snapshot)
+	err := row.Scan(&l.ID, &l.Name, &l.SourceScenarioID, &l.LifecycleStatus, &l.LaunchMode, &created, &l.userID, &l.snapshot,
+		&l.IconURL, &l.Color)
 	l.Created = pyTimeOrNil(created)
+	l.IconURL = httpURL(l.IconURL)
 	return l, err
 }
 

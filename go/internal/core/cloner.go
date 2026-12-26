@@ -157,9 +157,9 @@ func cloneScenario(ctx context.Context, tx pgx.Tx, src uuid.UUID, name string, o
 		return nil, err
 	}
 	// У Python created по умолчанию — время запуска процесса; здесь — сейчас.
-	if _, err := tx.Exec(ctx, `INSERT INTO scenario (id, name, intro, max_players, rule_id_str, icon_url, user_id, data, tags,
+	if _, err := tx.Exec(ctx, `INSERT INTO scenario (id, name, intro, max_players, rule_id_str, icon_url, color, user_id, data, tags,
 			scenario_starts_at, source_scenario_id, is_session_snapshot, created)
-		SELECT $2, $3, intro, max_players, rule_id_str, icon_url, $4,
+		SELECT $2, $3, intro, max_players, rule_id_str, icon_url, color, $4,
 			CASE WHEN `+jsonTruthy("data")+` THEN data ELSE '{}' END,
 			CASE WHEN `+jsonTruthy("tags")+` THEN tags END,
 			coalesce(scenario_starts_at, now()), id, $5, now()

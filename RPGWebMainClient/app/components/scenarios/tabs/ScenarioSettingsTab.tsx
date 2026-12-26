@@ -9,6 +9,7 @@ import { TemplatePacksPanel } from './TemplatePacksPanel';
 import { NamePacksPanel } from './NamePacksPanel';
 import { ScenarioTagsPanel } from './ScenarioTagsPanel';
 import { formatGameTimeLabel } from '@/app/components/session/common/gameTime';
+import { ScenarioMark } from '@/app/components/scenarios/ScenarioMark';
 
 export function ScenarioSettingsTab() {
   const { scenario, reloadScenario, canEditMeta, canEditEntities, canDelete } = useScenario();
@@ -19,6 +20,8 @@ export function ScenarioSettingsTab() {
   return (
     <div className="max-w-2xl space-y-6 py-4">
       <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start gap-4">
+        <ScenarioMark name={scenario.name} iconUrl={scenario.icon_url} color={scenario.color} size="lg" />
         <div>
           <h2 className="mb-1 text-base font-semibold text-white">Сценарий</h2>
           <p className="text-sm text-gray-500">
@@ -31,6 +34,7 @@ export function ScenarioSettingsTab() {
             Стартовое игровое время:{' '}
             <span className="text-gray-300">{formatGameTimeLabel(scenario.scenario_starts_at)}</span>
           </p>
+        </div>
         </div>
 
         {canEditMeta ? (

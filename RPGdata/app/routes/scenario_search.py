@@ -25,6 +25,9 @@ class SearchHitOut(BaseModel):
     snippet: str = ""
     tags: List[str] = Field(default_factory=list)
     kind: Optional[str] = None
+    icon_url: Optional[str] = None
+    img_url: Optional[str] = None
+    color: Optional[str] = None
 
 
 @router.get("", response_model=List[SearchHitOut])

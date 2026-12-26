@@ -20,18 +20,20 @@ type searchSpec struct {
 	typ, table string
 	texts      []string
 	tagged     bool
+	// look — колонки icon_url, img_url, color; NULL, если у таблицы такой нет.
+	look string
 }
 
 // Порядок — порядок вкладок клиента и второй ключ сортировки.
 var searchSpecs = []searchSpec{
-	{"story_beat", "story_beat", []string{"text_for_master", "text_for_players"}, true},
-	{"location", "location", []string{"description_for_master", "description_for_players"}, true},
-	{"npc", "npc", []string{"description_for_master", "description_for_players"}, true},
-	{"game_item", "game_item", []string{"description_for_master", "description_for_players"}, true},
-	{"player_character", "player_character", []string{"short_desc", "story"}, true},
-	{"note", "note", []string{"text"}, true},
-	{"counter", "counter", []string{"description"}, true},
-	{"front", "front", []string{"description_for_master"}, false},
+	{"story_beat", "story_beat", []string{"text_for_master", "text_for_players"}, true, "NULL::text, img_url, NULL::text"},
+	{"location", "location", []string{"description_for_master", "description_for_players"}, true, "icon_url, NULL::text, NULL::text"},
+	{"npc", "npc", []string{"description_for_master", "description_for_players"}, true, "icon_url, img_url, NULL::text"},
+	{"game_item", "game_item", []string{"description_for_master", "description_for_players"}, true, "icon_url, img_url, NULL::text"},
+	{"player_character", "player_character", []string{"short_desc", "story"}, true, "icon_url, img_url, NULL::text"},
+	{"note", "note", []string{"text"}, true, "icon_url, img_url, NULL::text"},
+	{"counter", "counter", []string{"description"}, true, "NULL::text, NULL::text, NULL::text"},
+	{"front", "front", []string{"description_for_master"}, false, "icon_url, NULL::text, color"},
 }
 
 const snippetRadius = 60
@@ -43,6 +45,9 @@ type searchHit struct {
 	Snippet   string    `json:"snippet"`
 	Tags      []string  `json:"tags"`
 	Kind      *string   `json:"kind"`
+	IconURL   *string   `json:"icon_url"`
+	ImgURL    *string   `json:"img_url"`
+	Color     *string   `json:"color"`
 	nameMatch bool
 	order     int
 }
@@ -149,7 +154,7 @@ func (s *Server) searchScenario(ctx context.Context, scenario uuid.UUID, q strin
 		if spec.tagged {
 			tagsCol = "coalesce(tags::text, '[]')"
 		}
-		sql := `SELECT id, coalesce(name, ''), ` + tagsCol + `, ` + strings.Join(spec.texts, ", ") +
+		sql := `SELECT id, coalesce(name, ''), ` + tagsCol + `, ` + spec.look + `, ` + strings.Join(spec.texts, ", ") +
 			` FROM ` + spec.table + ` WHERE ` + scopeWhere(spec.table)
 		args := []any{scenario}
 		if needle != "" {
@@ -168,7 +173,7 @@ func (s *Server) searchScenario(ctx context.Context, scenario uuid.UUID, q strin
 			h := searchHit{Type: spec.typ, order: order}
 			var rawTags string
 			texts := make([]*string, len(spec.texts))
-			dest := []any{&h.ID, &h.Name, &rawTags}
+			dest := []any{&h.ID, &h.Name, &rawTags, &h.IconURL, &h.ImgURL, &h.Color}
 			for i := range texts {
 				dest = append(dest, &texts[i])
 			}

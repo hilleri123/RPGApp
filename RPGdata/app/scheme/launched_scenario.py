@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import List, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, HttpUrl
 
 
 class LaunchedScenarioOut(BaseModel):
@@ -15,6 +15,8 @@ class LaunchedScenarioOut(BaseModel):
     launch_mode: Optional[str] = None
     created: Optional[datetime] = None
     active_approach_session_id: Optional[UUID] = None
+    icon_url: Optional[HttpUrl] = None
+    color: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
