@@ -14,15 +14,18 @@ import {
 import Navigation from './Navigation';
 import { NotificationBell } from './NotificationBell';
 import { useAuth } from '@/app/services/hooks/useAuth';
+import type { ReactNode } from 'react';
 
 interface HeaderProps {
   section?: string | null;
+  /** Значок у названия раздела: например, картинка и цвет сценария. */
+  sectionMark?: ReactNode;
   /** When set, guest «Вход» opens this instead of navigating to /login. */
   onLoginClick?: () => void;
   onRegisterClick?: () => void;
 }
 
-export default function Header({ section, onLoginClick, onRegisterClick }: HeaderProps) {
+export default function Header({ section, sectionMark, onLoginClick, onRegisterClick }: HeaderProps) {
   const { state, logout } = useAuth();
   const { user, isAuthenticated } = state;
   const showProfile = isAuthenticated && user;
@@ -39,6 +42,7 @@ export default function Header({ section, onLoginClick, onRegisterClick }: Heade
             <div className="w-8 h-8 shrink-0 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center">
               <Dice6 className="w-5 h-5 text-white" />
             </div>
+            {sectionMark}
             {/* Шапка фиксированной высоты, поэтому длинное название раздела режем, а не переносим. */}
             <div className="flex flex-col min-w-0">
               <span className="text-xl font-bold text-white truncate" title={section || 'RPG Master'}>

@@ -42,7 +42,7 @@ type archTable struct {
 
 var (
 	archScenario = archTable{name: "scenario", cols: []string{"id", "name", "intro", "max_players", "created", "edited_at",
-		"rule_id_str", "icon_url", "user_id", "scenario_starts_at", "source_scenario_id", "is_session_snapshot",
+		"rule_id_str", "icon_url", "color", "user_id", "scenario_starts_at", "source_scenario_id", "is_session_snapshot",
 		"lifecycle_status", "launch_mode", "data", "tags"}, json: []string{"data", "tags"},
 		tz:       []string{"created", "edited_at", "scenario_starts_at"},
 		defaults: map[string]string{"created": "now()", "scenario_starts_at": "now()", "is_session_snapshot": "false"}}

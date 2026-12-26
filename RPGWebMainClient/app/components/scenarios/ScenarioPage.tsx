@@ -32,6 +32,7 @@ import { ScenarioTableArchive } from './tabs/ScenarioTableArchive';
 import { ScenarioSearch } from './ScenarioSearch';
 import { useUrlTab } from '@/app/services/hooks/useUrlTab';
 import { ScenarioPlayersTab } from './tabs/ScenarioPlayersTab';
+import { ScenarioMark } from '@/app/components/scenarios/ScenarioMark';
 
 const SCENARIO_TABS = [
   'story',
@@ -97,7 +98,10 @@ export default function ScenarioPage() {
 
   return (
     <div className="min-h-screen bg-gray-900">
-      <Header section={`${canEditEntities ? 'Редактирование' : 'Просмотр'}: ${scenario.name}`} />
+      <Header
+        section={`${canEditEntities ? 'Редактирование' : 'Просмотр'}: ${scenario.name}`}
+        sectionMark={<ScenarioMark name={scenario.name} iconUrl={scenario.icon_url} color={scenario.color} size="sm" />}
+      />
       <div className="max-w-7xl mx-auto p-6">
         {!canEditEntities && !scenario.is_session_snapshot ? (
           <div className="mb-4 rounded-md border border-blue-700/50 bg-blue-950/40 px-4 py-3 text-sm text-blue-100">

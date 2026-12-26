@@ -41,6 +41,10 @@ class SearchHit:
     tags: list[str]
     kind: str | None = None
     name_match: bool = False
+    # Как объект выглядит в карточке: иконка, картинка и цвет (у фронта).
+    icon_url: str | None = None
+    img_url: str | None = None
+    color: str | None = None
 
 
 def _escape_like(value: str) -> str:
@@ -118,6 +122,9 @@ async def search_scenario(
                     tags=[t for t in row_tags if not is_kind_tag(t)],
                     kind=kind_of(row_tags) if type_id == "location" else None,
                     name_match=bool(needle) and needle.lower() in name.lower(),
+                    icon_url=getattr(row, "icon_url", None),
+                    img_url=getattr(row, "img_url", None),
+                    color=getattr(row, "color", None),
                 )
             )
             per_type += 1

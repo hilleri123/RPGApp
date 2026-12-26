@@ -10,6 +10,8 @@ import { focusScenarioEntity } from '@/app/services/stores/scenarioFocus';
 import { useScenarioTagsStore } from '@/app/services/stores/scenarioTags';
 import { EntityTagFilterChips } from '@/app/components/scenarios/dialogs/common/EntityTagFilterChips';
 import { kindOfTags } from '@/app/lib/locationKinds';
+import { TYPE_COLORS, TYPE_ICONS, getNpcStyle } from '@/lib/constants';
+import { Flag, type LucideIcon } from 'lucide-react';
 
 export type SearchTargetTab =
   | 'story'
@@ -31,6 +33,47 @@ const TYPE_META: Record<ScenarioSearchHit['type'], { label: string; tab: SearchT
   counter: { label: 'Счётчик', tab: 'counters' },
   front: { label: 'Фронт', tab: 'fronts' },
 };
+
+/** Цвет и значок вида — те же, что у карточек во вкладках сценария. */
+function hitLook(hit: ScenarioSearchHit): { color: string; Icon: LucideIcon } {
+  switch (hit.type) {
+    case 'npc': {
+      const style = getNpcStyle(hit.tags.includes('dead'), hit.tags.includes('enemy'));
+      return { color: style.color, Icon: style.icon };
+    }
+    case 'game_item':
+      return { color: TYPE_COLORS.item, Icon: TYPE_ICONS.item };
+    case 'location':
+      return { color: TYPE_COLORS.location, Icon: TYPE_ICONS.location };
+    case 'player_character':
+      return { color: TYPE_COLORS.character, Icon: TYPE_ICONS.character };
+    case 'note':
+      return { color: TYPE_COLORS.note, Icon: TYPE_ICONS.note };
+    case 'counter':
+      return { color: TYPE_COLORS.counter, Icon: TYPE_ICONS.counter };
+    case 'story_beat':
+      return { color: TYPE_COLORS.story_beat, Icon: TYPE_ICONS.story_beat };
+    case 'front':
+      return { color: hit.color || '#7c3aed', Icon: Flag };
+  }
+}
+
+function HitIcon({ hit }: { hit: ScenarioSearchHit }) {
+  const { color, Icon } = hitLook(hit);
+  const picture = hit.img_url || hit.icon_url;
+  return (
+    <span
+      className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md border"
+      style={{ borderColor: color, backgroundColor: `${color}26` }}
+    >
+      {picture ? (
+        <img src={picture} alt="" className={hit.img_url ? 'h-full w-full object-cover' : 'h-6 w-6 object-contain'} />
+      ) : (
+        <Icon className="h-5 w-5" color={color === '#ffffff' ? '#e5e7eb' : color} />
+      )}
+    </span>
+  );
+}
 
 const TYPE_FILTERS = Object.entries(TYPE_META) as [ScenarioSearchHit['type'], { label: string }][];
 
@@ -173,27 +216,35 @@ export function ScenarioSearch({
             ) : (
               hits.map((hit) => {
                 const kind = hit.type === 'location' ? kindOfTags(hit.kind ? [`loc:${hit.kind}`] : []) : null;
+                const { color } = hitLook(hit);
                 return (
                   <button
                     key={`${hit.type}:${hit.id}`}
                     type="button"
                     onClick={() => pick(hit)}
-                    className="w-full rounded-md px-3 py-2 text-left hover:bg-white/5"
+                    className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left hover:bg-white/5"
+                    style={{ boxShadow: `inset 3px 0 0 ${color}` }}
                   >
-                    <div className="flex items-center gap-2">
-                      <span className="rounded-md border border-white/15 bg-white/5 px-1.5 text-[11px] text-gray-300">
-                        {TYPE_META[hit.type].label}
-                      </span>
-                      <span className="truncate font-medium">{hit.name || 'Без названия'}</span>
-                      {kind ? (
-                        <span className="text-[11px] text-indigo-200">
-                          {kind.emoji} {kind.label}
+                    <HitIcon hit={hit} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="rounded-md border px-1.5 text-[11px] text-gray-200"
+                          style={{ borderColor: `${color}99`, backgroundColor: `${color}1a` }}
+                        >
+                          {TYPE_META[hit.type].label}
                         </span>
+                        <span className="truncate font-medium">{hit.name || 'Без названия'}</span>
+                        {kind ? (
+                          <span className="text-[11px] text-indigo-200">
+                            {kind.emoji} {kind.label}
+                          </span>
+                        ) : null}
+                      </div>
+                      {hit.snippet ? (
+                        <div className="mt-0.5 truncate text-xs text-gray-400">{hit.snippet}</div>
                       ) : null}
                     </div>
-                    {hit.snippet ? (
-                      <div className="mt-0.5 truncate text-xs text-gray-400">{hit.snippet}</div>
-                    ) : null}
                   </button>
                 );
               })

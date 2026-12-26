@@ -10,6 +10,7 @@ import { scenariosApiService } from '@/app/services/api/scenario';
 import { useAuth } from '@/app/services/hooks/useAuth';
 import type { Scenario, ScenarioCreate } from '@/app/services/types2';
 import { RuleSystemSelect } from '@/app/components/rules/RuleSystemSelect';
+import { ScenarioLookFields } from '@/app/components/scenarios/ScenarioMark';
 
 interface ScenarioModalProps {
   isOpen: boolean;
@@ -52,6 +53,7 @@ export default function ScenarioModal({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [iconFile, setIconFile] = useState<File | null>(null);
 
   const [form, setForm] = useState<ScenarioCreate>({
     name: '',
@@ -70,7 +72,9 @@ export default function ScenarioModal({
       rule_id_str: scenario?.rule_id_str || initialRuleId || undefined,
       user_id: user?.id,
       scenario_starts_at: scenario?.scenario_starts_at || undefined,
+      color: scenario?.color ?? null,
     });
+    setIconFile(null);
   }, [scenario, user, isOpen, initialRuleId]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -85,9 +89,11 @@ export default function ScenarioModal({
       };
 
       if (scenario) {
-        await scenariosApiService.updateScenario(scenario.id, payload);
+        await scenariosApiService.updateScenario(scenario.id, payload, iconFile ?? undefined);
       } else {
-        const created = await scenariosApiService.createScenario(payload);
+        let created = await scenariosApiService.createScenario(payload);
+        // Картинку принимает только правка: новый сценарий сохраняем ещё раз, уже с ней.
+        if (iconFile) created = await scenariosApiService.updateScenario(created.id, payload, iconFile);
         onCreated?.(created);
       }
 
@@ -118,6 +124,15 @@ export default function ScenarioModal({
               required
             />
           </div>
+
+          <ScenarioLookFields
+            name={form.name}
+            iconUrl={scenario?.icon_url}
+            color={form.color ?? null}
+            file={iconFile}
+            onFile={setIconFile}
+            onColor={(color) => setForm((f) => ({ ...f, color }))}
+          />
 
           <div>
             <Label>Описание</Label>

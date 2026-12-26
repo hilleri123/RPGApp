@@ -20,6 +20,8 @@ class Scenario(Base):
     rule_id_str = Column(String)
 
     icon_url = Column(ValidatedURL(256))
+    # Цвет сценария в списках: #rrggbb или NULL (ведёт ядро на Go).
+    color = Column(String(7), nullable=True)
 
     user_id = Column(Uuid, ForeignKey("user.id"))
 

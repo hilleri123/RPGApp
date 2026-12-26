@@ -8,6 +8,10 @@ export interface ScenarioBase {
   rule_id_str?: string;
   user_id?: string;
   icon?: string;
+  /** Картинка сценария в списках. */
+  icon_url?: string | null;
+  /** Цвет сценария в списках: #rrggbb или null. */
+  color?: string | null;
   created_at?: string;
   updated_at?: string;
 

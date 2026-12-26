@@ -25,6 +25,7 @@ import { useLobbyWebSocket } from '@/app/services/hooks/useLobbyWebSocket';
 import { PLAY_TERMS } from '@/app/services/types/playTerms';
 import { GameTagPicker } from '@/app/components/common/GameTagPicker';
 import { toast } from 'sonner';
+import { ScenarioMark, scenarioStripe } from '@/app/components/scenarios/ScenarioMark';
 
 
 interface ScenarioInfoProps {
@@ -264,8 +265,11 @@ export const ScenarioInfo = ({ lobbyId }: ScenarioInfoProps) => {
                         }`}
                         onClick={() => !busy && handleSelectLaunched(ls)}
                       >
-                        <CardContent className="p-4">
-                          <h3 className="font-bold text-white">{ls.name}</h3>
+                        <CardContent className="p-4" style={scenarioStripe(ls.color)}>
+                          <h3 className="flex items-center gap-2 font-bold text-white">
+                            <ScenarioMark name={ls.name} iconUrl={ls.icon_url} color={ls.color} size="sm" />
+                            {ls.name}
+                          </h3>
                           <p className="text-xs text-gray-400 mt-1">
                             {ls.lifecycle_status === 'running' ? 'В игре' : ls.lifecycle_status}
                             {busy ? ' · активный подход' : ''}
@@ -321,10 +325,13 @@ export const ScenarioInfo = ({ lobbyId }: ScenarioInfoProps) => {
                           setIsDialogOpen(false);
                         }}
                       >
-                        <CardContent className="p-4">
+                        <CardContent className="p-4" style={scenarioStripe(scenario.color)}>
                           <div className="flex justify-between items-start">
                             <div>
-                              <h3 className="font-bold text-white">{scenario.name}</h3>
+                              <h3 className="flex items-center gap-2 font-bold text-white">
+                                <ScenarioMark name={scenario.name} iconUrl={scenario.icon_url} color={scenario.color} size="sm" />
+                                {scenario.name}
+                              </h3>
                               <p className="text-sm text-gray-400 line-clamp-2 mt-1">
                                 {scenario.intro}
                               </p>

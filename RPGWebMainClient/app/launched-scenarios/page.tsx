@@ -11,6 +11,7 @@ import { launchedScenariosApi } from '@/app/services/api/launchedScenarios';
 import { LaunchedScenario } from '@/app/services/types/launchedScenario';
 import { PLAY_TERMS } from '@/app/services/types/playTerms';
 import { Loader2, Pencil, Play, Archive } from 'lucide-react';
+import { ScenarioMark, scenarioStripe } from '@/app/components/scenarios/ScenarioMark';
 
 export default function LaunchedScenariosPage() {
   const router = useRouter();
@@ -66,12 +67,16 @@ export default function LaunchedScenariosPage() {
               <div
                 key={s.id}
                 className="border border-gray-700 rounded-lg p-4 bg-gray-950/60 flex flex-wrap gap-3 items-center justify-between"
+                style={scenarioStripe(s.color)}
               >
-                <div>
+                <div className="flex items-center gap-3">
+                  <ScenarioMark name={s.name} iconUrl={s.icon_url} color={s.color} />
+                  <div>
                   <div className="font-medium">{s.name}</div>
                   <div className="text-xs text-gray-400 mt-1">
                     {s.lifecycle_status === 'running' ? 'В игре' : s.lifecycle_status}
                     {s.source_scenario_id ? ` · prep: ${s.source_scenario_id.slice(0, 8)}…` : ''}
+                  </div>
                   </div>
                 </div>
                 <div className="flex gap-2">

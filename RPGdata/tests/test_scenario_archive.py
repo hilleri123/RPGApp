@@ -86,6 +86,7 @@ async def test_export_missing_media_warns_but_builds_zip(tmp_path, monkeypatch):
     src.created = None
     src.rule_id_str = "pbta"
     src.icon_url = f"{archive.BASE_URL}{archive.MEDIA_URL_PREFIX}/scenario/missing.png"
+    src.color = None
     src.data = {}
     src.tags = None
     src.scenario_starts_at = None

@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Loader2 } from "lucide-react";
 import ScenarioModal from "../components/scenarios/ScenarioModal";
 import { RuleSystemSelect, useRuleSystemLabels } from "@/app/components/rules/RuleSystemSelect";
+import { ScenarioMark, scenarioStripe } from '@/app/components/scenarios/ScenarioMark';
 import {
   canCopyScenario,
   canDeleteScenario,
@@ -294,18 +295,22 @@ export default function ScenariosListPage() {
                   <li
                     key={scenario.id}
                     onClick={() => setSelectedScenario(scenario)}
-                    className={`flex cursor-pointer items-center justify-between py-3 gap-2 group transition rounded px-2 ${
+                    className={`flex cursor-pointer items-center justify-between py-3 gap-2 group transition rounded px-2 pl-3 ${
                       isSelected
                         ? "bg-blue-700 text-white"
                         : "hover:bg-gray-700 text-gray-200"
                     }`}
+                    style={scenarioStripe(scenario.color)}
                   >
-                    <div className="min-w-0">
-                      <span className="text-lg block truncate">{scenario.name}</span>
-                      <span className="text-xs opacity-70 block truncate">
-                        {scenario.rule_id_str ? ruleLabel(scenario.rule_id_str) : '—'}
-                        {scenario.permission ? ` · ${scenario.permission}` : ''}
-                      </span>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <ScenarioMark name={scenario.name} iconUrl={scenario.icon_url} color={scenario.color} />
+                      <div className="min-w-0">
+                        <span className="text-lg block truncate">{scenario.name}</span>
+                        <span className="text-xs opacity-70 block truncate">
+                          {scenario.rule_id_str ? ruleLabel(scenario.rule_id_str) : '—'}
+                          {scenario.permission ? ` · ${scenario.permission}` : ''}
+                        </span>
+                      </div>
                     </div>
                     <div className="flex gap-2 opacity-80 group-hover:opacity-100 shrink-0">
                       <Link href={`/scenarios/${scenario.id}`}>

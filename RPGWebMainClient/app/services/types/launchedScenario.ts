@@ -6,6 +6,8 @@ export interface LaunchedScenario {
   launch_mode?: 'single_party' | 'multi_party' | null;
   created?: string;
   active_approach_session_id?: string | null;
+  icon_url?: string | null;
+  color?: string | null;
 }
 
 export interface ScenarioParty {

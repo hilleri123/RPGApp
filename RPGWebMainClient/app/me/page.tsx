@@ -20,6 +20,7 @@ import { MasterPendingBadge } from '@/app/components/applications/MasterPendingB
 import { ApiTokensPanel } from '@/app/components/profile/ApiTokensPanel';
 import Link from 'next/link';
 import { RequireAuth } from '@/app/components/auth/RequireAuth';
+import { ScenarioMark, scenarioStripe } from '@/app/components/scenarios/ScenarioMark';
 
 // Импортируйте свою компоненту для загрузки аватара или используйте обычный input[type='file']
 
@@ -256,8 +257,11 @@ function MePageContent() {
           ) : (
             <ul className="space-y-2 mb-4">
               {launchedScenarios.map((s) => (
-                <li key={s.id} className="bg-gray-800 rounded p-3">
-                  <div className="font-medium">{s.name}</div>
+                <li key={s.id} className="bg-gray-800 rounded p-3" style={scenarioStripe(s.color)}>
+                  <div className="flex items-center gap-2 font-medium">
+                    <ScenarioMark name={s.name} iconUrl={s.icon_url} color={s.color} size="sm" />
+                    {s.name}
+                  </div>
                   <div className="text-xs text-gray-400 mt-1">
                     {s.lifecycle_status === 'running' ? 'В игре' : s.lifecycle_status}
                   </div>

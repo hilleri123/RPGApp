@@ -101,6 +101,11 @@ export type ScenarioSearchHit = {
   snippet: string;
   tags: string[];
   kind: string | null;
+  /** Как объект выглядит в карточке. */
+  icon_url?: string | null;
+  img_url?: string | null;
+  /** Цвет фронта. */
+  color?: string | null;
 };
 
 export class ScenarioScopedApiService extends BaseApiClient {

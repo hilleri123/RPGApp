@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ type scenarioOut struct {
 	SourceScenarioID  *uuid.UUID     `json:"source_scenario_id"`
 	IsSessionSnapshot bool           `json:"is_session_snapshot"`
 	IconURL           *string        `json:"icon_url"`
+	Color             *string        `json:"color"`
 	ID                uuid.UUID      `json:"id"`
 	User              *userOut       `json:"user"`
 	Permission        *string        `json:"permission"`
@@ -52,14 +54,14 @@ type scenarioWithCounts struct {
 }
 
 const scenarioColumns = `s.id, s.name, s.data::text, s.intro, s.max_players, s.rule_id_str, s.user_id, s.scenario_starts_at,
-	s.source_scenario_id, coalesce(s.is_session_snapshot, false), s.icon_url, s.created, s.edited_at`
+	s.source_scenario_id, coalesce(s.is_session_snapshot, false), s.icon_url, s.color, s.created, s.edited_at`
 
 func scanScenario(row pgx.Row) (scenarioOut, error) {
 	var sc scenarioOut
 	var data *string
 	var starts, created, edited *time.Time
 	err := row.Scan(&sc.ID, &sc.Name, &data, &sc.Intro, &sc.MaxPlayers, &sc.RuleIDStr, &sc.UserID, &starts,
-		&sc.SourceScenarioID, &sc.IsSessionSnapshot, &sc.IconURL, &created, &edited)
+		&sc.SourceScenarioID, &sc.IsSessionSnapshot, &sc.IconURL, &sc.Color, &created, &edited)
 	if err != nil {
 		return sc, err
 	}
@@ -326,6 +328,10 @@ func (s *Server) createScenario(w http.ResponseWriter, r *http.Request) {
 	source := b.UUID("source_scenario_id")
 	snapshot := b.Bool("is_session_snapshot", false)
 	icon := b.URL("icon_url")
+	color := b.Str("color", true)
+	if color != nil && *color != "" && !scenarioColor.MatchString(*color) {
+		b.bad("color", "string_pattern_mismatch", colorMismatch)
+	}
 	if err := b.Err(); err != nil {
 		s.answer(w, r, nil, err)
 		return
@@ -335,9 +341,10 @@ func (s *Server) createScenario(w http.ResponseWriter, r *http.Request) {
 		id := uuid.New()
 		// У Python created по умолчанию — время запуска процесса (default вычислен один раз); здесь — сейчас.
 		if _, err := tx.Exec(ctx, `INSERT INTO scenario (id, name, data, intro, max_players, rule_id_str, user_id,
-			scenario_starts_at, source_scenario_id, is_session_snapshot, icon_url, created)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())`,
-			id, *name, jsonText(data), intro, maxPlayers, rule, u.ID, starts, source, snapshot, icon); err != nil {
+			scenario_starts_at, source_scenario_id, is_session_snapshot, icon_url, color, created)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())`,
+			id, *name, jsonText(data), intro, maxPlayers, rule, u.ID, starts, source, snapshot, icon,
+			normColor(color)); err != nil {
 			return scenarioOut{}, err
 		}
 		if _, err := defaultPack(ctx, tx, id, *name, rule); err != nil {
@@ -346,6 +353,36 @@ func (s *Server) createScenario(w http.ResponseWriter, r *http.Request) {
 		return s.scenarioByID(ctx, tx, id)
 	})
 	s.answer(w, r, out, err)
+}
+
+// Цвет сценария — #rrggbb; пустой — без цвета. Хранится строчными буквами.
+var scenarioColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+const colorMismatch = "String should match pattern '^#[0-9a-fA-F]{6}$'"
+
+func normColor(v *string) *string {
+	if v == nil || *v == "" {
+		return nil
+	}
+	low := strings.ToLower(*v)
+	return &low
+}
+
+// formColor — цвет из формы правки: поля нет — цвет не трогаем, пустое — стираем.
+func formColor(r *http.Request) (set bool, color *string, bad bool) {
+	var values map[string][]string = r.PostForm
+	if r.MultipartForm != nil {
+		values = r.MultipartForm.Value
+	}
+	list, ok := values["color"]
+	if !ok || len(list) == 0 {
+		return false, nil, false
+	}
+	v := strings.TrimSpace(list[len(list)-1])
+	if v != "" && !scenarioColor.MatchString(v) {
+		return false, nil, true
+	}
+	return true, normColor(&v), false
 }
 
 // formValue — поле формы; пустое FastAPI считает непереданным, даже у строки.
@@ -411,6 +448,10 @@ func (s *Server) updateScenario(w http.ResponseWriter, r *http.Request) {
 		}
 		starts = &t
 	}
+	colorSet, color, colorBad := formColor(r)
+	if colorBad {
+		problems = append(problems, problem{Type: "string_pattern_mismatch", Loc: []any{"body", "color"}, Msg: colorMismatch})
+	}
 	if len(problems) > 0 {
 		s.answer(w, r, nil, failure{status: http.StatusUnprocessableEntity, problems: problems})
 		return
@@ -447,8 +488,9 @@ func (s *Server) updateScenario(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := inTx(ctx, s, func(tx pgx.Tx) (scenarioOut, error) {
 		if _, err := tx.Exec(ctx, `UPDATE scenario SET name = $2, intro = $3, max_players = $4, rule_id_str = $5,
-			scenario_starts_at = $6, icon_url = coalesce($7, icon_url) WHERE id = $1`,
-			id, name, intro, maxPlayers, rule, starts, icon); err != nil {
+			scenario_starts_at = $6, icon_url = coalesce($7, icon_url),
+			color = CASE WHEN $8 THEN $9 ELSE color END WHERE id = $1`,
+			id, name, intro, maxPlayers, rule, starts, icon, colorSet, color); err != nil {
 			return scenarioOut{}, err
 		}
 		if err := TouchEdited(ctx, tx, id); err != nil {

@@ -27,6 +27,8 @@ class ScenarioBase(BaseModel):
     is_session_snapshot: bool = False
 
     icon_url: Optional[HttpUrl] = None
+    # Цвет сценария в списках: #rrggbb или None.
+    color: Optional[str] = None
 
 class ScenarioCreate(ScenarioBase):
     pass
