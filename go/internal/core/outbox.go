@@ -24,9 +24,6 @@ const (
 	outboxBatch     = 50
 )
 
-// OutboxWake — канал, по которому Python будит отправку после своего commit (outbox.wake).
-const OutboxWake = "core:outbox"
-
 // Outbox отправляет события сервису transcript с подтверждением брокера.
 type Outbox struct {
 	URL string

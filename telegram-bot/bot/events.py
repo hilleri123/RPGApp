@@ -238,8 +238,37 @@ async def send_report(bot: Bot, event: dict[str, Any]) -> None:
     await api.report_sent(build)
 
 
+# Сообщение Telegram — не длиннее 4096 знаков.
+TELEGRAM_TEXT_LIMIT = 4096
+
+
+def split_text(text: str, limit: int = TELEGRAM_TEXT_LIMIT) -> list[str]:
+    """Режет длинный текст по строкам, а строку длиннее предела — по пределу."""
+    parts: list[str] = []
+    current = ""
+    for line in text.splitlines(keepends=True):
+        while len(line) > limit:
+            if current:
+                parts.append(current)
+                current = ""
+            parts.append(line[:limit])
+            line = line[limit:]
+        if len(current) + len(line) > limit:
+            parts.append(current)
+            current = ""
+        current += line
+    if current:
+        parts.append(current)
+    return [p.rstrip("\n") for p in parts if p.strip()]
+
+
 async def handle_event(bot: Bot, event: dict[str, Any]) -> None:
     kind = event.get("event")
+    if kind == "admin_message":
+        # Тревоги и сводка ядра админу (go/internal/core/incidentsreport.go): простой текст.
+        for part in split_text(str(event.get("text") or "")):
+            await bot.send_message(int(event["telegram_id"]), part, parse_mode=None)
+        return
     if kind == "session_started":
         text, keyboard = render_session_started(event)
         await bot.send_message(int(event["telegram_id"]), text, reply_markup=keyboard)

@@ -5743,9 +5743,6 @@ async def test_chronicle_and_seeds_answer_like_python(server):
         go = await twin.person.http.patch(f"{base}/{mine}", json={"payload": {"amount": 5}, "text": "правка"})
         assert await xp() == start + 3
         py = await twin.py.patch(f"{base}/{theirs}", json={"payload": {"amount": 5}, "text": "правка"})
-        if not stand.NO_PYTHON:
-            # Без Python Go не сбрасывает его снимок стола, и Python считает от опыта до правки Go.
-            assert await xp() == start + 6
         assert chronicle_view(go) == chronicle_view(py), differ(chronicle_view(go), chronicle_view(py))
         keys = await conn.fetchval("SELECT data::text FROM player_character WHERE id = $1", uuid.UUID(bran))
         assert '"xp"' in keys
@@ -9302,6 +9299,8 @@ async def test_action_operations_socket_answer_like_python(server):
         text = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
                       lambda m: seen.setdefault(m.group(0), f"id{len(seen)}"), text)
         text = re.sub(r'"(game_time|datetime|scene_time)": "[^"]*"', r'"\1": "время"', text)
+        # Строка летописи начинается с игрового времени: на смене минуты стороны расходятся только в нём.
+        text = re.sub(r'"text": "\d{4}-\d\d-\d\d \d\d:\d\d · ', '"text": "время · ', text)
         return json.loads(text)
 
     async def state(t) -> dict:
@@ -9462,6 +9461,8 @@ async def test_action_item_money_operations_like_python(server):
         text = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
                       lambda m: seen.setdefault(m.group(0), f"id{len(seen)}"), text)
         text = re.sub(r'"(game_time|datetime|scene_time)": "[^"]*"', r'"\1": "время"', text)
+        # Строка летописи начинается с игрового времени: на смене минуты стороны расходятся только в нём.
+        text = re.sub(r'"text": "\d{4}-\d\d-\d\d \d\d:\d\d · ', '"text": "время · ', text)
         return json.loads(text)
 
     async def state(t) -> dict:
@@ -9732,7 +9733,8 @@ async def test_prepared_seeds_in_turn_like_python(server):
         return {"operations": [{"op": "item.remove"}]}
 
     def own_line(request):
-        own = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"строка-{side_of(request)}"))
+        # Свой id, не тот, что в соседнем тесте: строка журнала с чужим id из другой игры не пишется ни у кого.
+        own = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"строка-запас-{side_of(request)}"))
         return {"logEvents": [{"log_type": "action_text", "text": "свой id", "id": own}]}
 
     damage = {"stageKey": "perform_move.damage_roll"}
@@ -9769,6 +9771,8 @@ async def test_prepared_seeds_in_turn_like_python(server):
         ("submit_action_step", "A", {**use}, rules(attack, failing_op)),
         ("submit_action_step", "A", {**use, "_stageKey": 5}, rules(attack)),
         ("submit_action_step", "A", {**use}, rules(attack, broken)),
+        ("patch_action_step", "T", {**use, "seeds": {"b": ""}}, rules(terrify, own_line)),
+        # Та же строка ещё раз: Python обновляет её на месте («updated» в журнале), Go — так же.
         ("patch_action_step", "T", {**use, "seeds": {"b": ""}}, rules(terrify, own_line)),
         ("start", "F", None, rules(free)),
         ("submit_action_step", "F", {"usePreparedSeed": 0, "x": 1}, rules(free)),
@@ -9823,49 +9827,6 @@ async def test_prepared_seeds_in_turn_like_python(server):
     assert inputs[1]["seeds"] == {"b": "жест2", "a": "жест3", "c": "x", "d": "жест4"}, inputs[1]
     assert go["stock"] == [f"жест{n}" for n in range(9 - len(go["stock"]), 9)], go["stock"]
     await py_a.close()
-
-
-@pytest.mark.skipif(stand.NO_PYTHON, reason="сверка Go с Python внутри одного сокета: без Python её нет")
-async def test_session_shell_sent_by_go(server):
-    """Оболочку session_init и пакеты session_update клиенту собирает Go: Python по-прежнему шлёт свои,
-    но до клиента доходят сообщения Go, а сверка с Python идёт в журнал (sent=go)."""
-    t = await world.Table(server).gather()
-    await t.start()
-    mark = server.log_path.stat().st_size
-    seats = {"мастер": await t.gm.sit(t.session_id, "master"), "игрок": await t.p1.sit(t.session_id, "player")}
-    await seats["мастер"].act("master_set_player_color", player_id=seats["мастер"].init["players"][0]["id"],
-                              color="#00ff00")
-    for _ in range(100):
-        if all(any('"msg_type":"session_update"' in r for r in seat.shell_raw) for seat in seats.values()):
-            break
-        await asyncio.sleep(0.05)
-    for who, seat in seats.items():
-        kinds = [json.loads(r)["msg_type"] for r in seat.shell_raw]
-        assert kinds[0] == "session_init" and "session_update" in kinds, (who, kinds)
-    sent = sum(len(seat.shell_raw) for seat in seats.values())
-    lines: list[str] = []
-    for _ in range(60):
-        text = server.log_path.read_bytes()[mark:].decode(errors="replace")
-        lines = [line for line in text.splitlines() if t.session_id in line and ("session_init:" in line
-                                                                                  or "session_update:" in line)]
-        if len(lines) >= sent:
-            break
-        await asyncio.sleep(0.1)
-    assert len(lines) >= sent and all("sent=go" in line and "Go совпал с Python" in line for line in lines), lines
-
-    # Python держит снимок сценария в памяти, Go читает базу: имя, сменённое мимо ядра, видно только у Go.
-    # Значит, клиент получил оболочку Go. Расхождение со снимком Python тут ожидаемо.
-    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
-    try:
-        await conn.execute("UPDATE scenario SET name = 'Тракт мимо ядра' WHERE id = $1", uuid.UUID(t.launched_id))
-    finally:
-        await conn.close()
-    late = await t.p2.sit(t.session_id, "player")
-    direct = await stand.Seat(t.gm, t.session_id, "master", python=True).open()
-    assert direct.init["session"]["name"] != "Тракт мимо ядра", direct.init["session"]
-    assert late.init["session"]["name"] == "Тракт мимо ядра", late.init["session"]
-    for seat in (*seats.values(), late, direct):
-        await seat.close()
 
 
 async def test_session_finish_answers_like_python(server):
@@ -10191,195 +10152,6 @@ async def test_table_state_answers_like_python(server):
         await table.close()
 
 
-@pytest.mark.skipif(stand.NO_PYTHON, reason="сверка Go с Python внутри одного сокета: без Python её нет")
-async def test_session_init_matches_python(server):
-    """Оболочку session_init Go собирает рядом с Python и сверяет по смыслу: и у голого стола, и у стола
-    с показом, рассылками, ответами, наблюдателями, временем, музыкой и рисунками на карте."""
-    import redis.asyncio as aioredis
-
-    t = await world.Table(server).gather(extras=True)
-    stray = str(uuid.uuid4())
-
-    def verdicts(since: int) -> list[str]:
-        text = server.log_path.read_bytes()[since:].decode(errors="replace")
-        return [line for line in text.splitlines() if "session_init:" in line and t.session_id in line]
-
-    def matched(line: str) -> bool:
-        # Go читает стол после Python: совпасть он может и со следующим пакетом Python.
-        return "Go совпал с Python" in line or "совпал со следующим пакетом" in line
-
-    def update_verdicts(since: int) -> list[str]:
-        text = server.log_path.read_bytes()[since:].decode(errors="replace")
-        return [line for line in text.splitlines() if "session_update:" in line and t.session_id in line]
-
-    async def wait_verdicts(since: int, count: int) -> list[str]:
-        for _ in range(100):
-            got = verdicts(since)
-            if len(got) >= count:
-                return got
-            await asyncio.sleep(0.05)
-        return verdicts(since)
-
-    mark = server.log_path.stat().st_size
-    await t.start()
-    got = await wait_verdicts(mark, 3)
-    assert len(got) >= 3 and all(matched(line) for line in got), got
-
-    async def resolve(raw: Any) -> Any:
-        if isinstance(raw, dict):
-            return {k: await resolve(v) for k, v in raw.items()}
-        if isinstance(raw, list):
-            return [await resolve(v) for v in raw]
-        if not isinstance(raw, str) or ":" not in raw:
-            return raw
-        kind, name = raw.split(":", 1)
-        if kind in ("place", "npc", "item", "hero"):
-            return {"place": t.place, "npc": t.npc, "item": t.item, "hero": t.hero}[kind](name) or stray
-        if kind in ("scene", "canvas", "overlay"):
-            want = f"{kind}:{name}"
-            return next((k for k, v in (await canvas_names(t)).items() if v == want), None) or stray
-        if kind == "dispatch":
-            client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
-            try:
-                listed = json.loads(await client.execute_command("JSON.GET", f"launched:{t.launched_id}",
-                                                                 ".dispatches"))
-            finally:
-                await client.aclose()
-            return listed[int(name)]["id"] if int(name) < len(listed) else stray
-        if kind == "note":
-            conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
-            try:
-                return await conn.fetchval("SELECT id::text FROM note WHERE scenario_id = $1 AND name = $2",
-                                           uuid.UUID(t.launched_id), name) or stray
-            finally:
-                await conn.close()
-        return raw
-
-    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
-    try:
-        track = await conn.fetchval("SELECT id::text FROM audio_track WHERE created_by = $1 ORDER BY ctid LIMIT 1",
-                                    uuid.UUID(str(t.gm.id)))
-    finally:
-        await conn.close()
-    s1, s2, c0 = "scene:Сцена 1", "scene:Сцена 2", "canvas:Сцена 1:0"
-    seats = {"m": t.m, "a": t.a, "b": t.b}
-    # Пометки мастера на персонаже: игрок получает своего персонажа без них.
-    conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
-    try:
-        await conn.execute("UPDATE player_character SET tags = $2 WHERE id = $1", uuid.UUID(t.hero("Бран")),
-                           json.dumps(["секрет"]))
-        # Волк — чужой партии: игрок не видит его, даже открытым в своей сцене.
-        await conn.execute("UPDATE npc SET tags = $2 WHERE id = $1", uuid.UUID(t.npc("Волк")),
-                           json.dumps(["party:other", "enemy"]))
-        await conn.execute("INSERT INTO counter (id, scenario_id, name, value) VALUES ($1, $2, 'Тревога', 2)",
-                           uuid.uuid4(), uuid.UUID(t.launched_id))
-    finally:
-        await conn.close()
-    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
-    try:
-        await client.publish("core:scenario_changed", json.dumps(
-            {"scenario_id": t.launched_id, "fields": ["characters", "counters", "npcs"], "deleted_id": None}))
-    finally:
-        await client.aclose()
-    steps = [
-        ("m", "add_scene", {"location_id": "place:Деревня"}),
-        ("m", "add_scene", {"location_id": "place:Лес"}),
-        ("m", "move_to_scene", {"scene_id": s1, "npc_id": "npc:Гоблин"}),
-        ("m", "make_element_public", {"scene_id": s1, "npc_id": "npc:Гоблин", "public": True}),
-        ("m", "move_to_scene", {"scene_id": s1, "npc_id": "npc:Волк"}),
-        ("m", "make_element_public", {"scene_id": s1, "npc_id": "npc:Волк", "public": True}),
-        ("m", "move_character_to_scene", {"scene_id": s1, "character_id": "hero:Бран"}),
-        ("m", "move_character_to_scene", {"scene_id": s2, "character_id": "hero:Искра"}),
-        ("m", "present_entity", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин", "data_access": "full"}),
-        ("m", "note_shown", {"note_id": "note:Слух", "characters_ids": ["hero:Бран"]}),
-        ("a", "note_create", {"note": {"name": "Догадка", "text": "Это мельник", "tags": ["улика"]}}),
-        ("a", "dispatch_note", {"note": {"name": "Весть", "text": "Иду к мельнице", "tags": ["срочно"],
-                                         "allowed_character_shown_json": ["hero:Искра"]}, "include_master": False}),
-        ("a", "dispatch_note", {"note": {"name": "Мастеру", "tags": ["вопрос"]}}),
-        ("m", "note_create", {"note": {"name": "Тайна", "text": "Ключ под камнем"}}),
-        ("m", "note_shown", {"note_id": "note:Тайна", "characters_ids": ["hero:Бран"]}),
-        ("a", "mark_dispatch_opened", {"dispatch_id": "dispatch:0"}),
-        ("m", "revoke_dispatch", {"dispatch_id": "dispatch:0"}),
-        ("m", "grant_entity_data_access", {"scene_id": s1, "entity_type": "npc", "entity_id": "npc:Гоблин"}),
-        ("a", "add_message_reply", {"note_id": "note:Весть", "text": "Жду"}),
-        ("m", "add_message_reply", {"note_id": "note:Слух", "text": "Волки рядом"}),
-        ("m", "create_observer", {}),
-        ("m", "set_settings", {"settings": {"session_tags": ["evening"], "show_action_to_everyone": True}}),
-        ("m", "set_session_time", {"time": "2026-05-04T08:30:15"}),
-        ("m", "audio_command_enqueue_track", {"audio_track_id": track, "play": True}),
-        ("m", "audio_command_set_volume", {"volume": 0.25}),
-        ("m", "create_scene_canvases", {"scene_id": s1, "all_maps": True}),
-        ("m", "save_map_overlay", {"overlay": {"location_id": "place:Деревня", "canvas_id": c0, "name": "дым",
-                                               "scene": {"elements": [{"id": "r1", "x": 1.5}]}}}),
-        ("m", "save_map_overlay", {"overlay": {"location_id": "place:Деревня", "name": "чужой"}}),
-        ("m", "update_scene_canvas", {"scene_id": s1, "canvas_id": c0, "mask_ids": ["overlay:дым"]}),
-    ]
-    refused = []
-    steps_mark = server.log_path.stat().st_size
-    for i, (who, kind, raw) in enumerate(steps):
-        seat = seats[who]
-        ack = await seat.ack(await seat.send(kind, **await resolve(raw)))
-        if ack.get("ok") is False:
-            refused.append((i, kind))
-        # Пакеты session_update Go сверяет, получив их от Python, и читает стол уже после этого.
-        # Следующее действие ждёт, пока сверки затихнут: иначе Go прочёл бы стол на шаг вперёд.
-        last, still = -1, 0
-        for _ in range(60):
-            await asyncio.sleep(0.1)
-            now = len(update_verdicts(steps_mark))
-            still = still + 1 if now == last else 0
-            last = now
-            if still >= 4:
-                break
-    updates = update_verdicts(steps_mark)
-    assert updates and all(matched(line) for line in updates), [line for line in updates if not matched(line)]
-    for field in ("map_overlays", "dispatches", "message_replies", "presented_entity", "audio_player", "settings",
-                  "observers", "timeline", "player_seen", "npcs"):
-        assert any(field in line for line in updates), (field, updates)
-
-    # То, что сокет не пишет, но pydantic принимает: лишние ключи, целое вместо float, событие времени.
-    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
-    key = f"launched:{t.launched_id}"
-    try:
-        await client.execute_command("JSON.SET", key, ".players[0].extra_key", json.dumps(1))
-        await client.execute_command("JSON.SET", key, ".audio_player.volume", json.dumps(1))
-        await client.execute_command("JSON.DEL", key, ".settings.hide_audio_name")
-        # Рассылка всем — без получателей.
-        first = json.loads(await client.execute_command("JSON.GET", key, ".dispatches[0]"))
-        await client.execute_command("JSON.ARRAPPEND", key, ".dispatches", json.dumps(
-            {**first, "id": str(uuid.uuid4()), "recipient_user_ids": [], "recipient_character_ids": [],
-             "revoked_at": None}))
-        await client.execute_command("JSON.ARRAPPEND", key, ".timeline.events", json.dumps({
-            "id": str(uuid.uuid4()), "kind": "scene_started", "title": "Сцена 1", "occurred_at": "2026-05-04T08:30:15Z",
-            "payload": {"a": [1, 2.5]}}))
-    finally:
-        await client.aclose()
-    await asyncio.sleep(0.3)
-
-    mark = server.log_path.stat().st_size
-    fresh = [await stand.Seat(person, t.session_id, role).open()
-             for person, role in ((t.gm, "master"), (t.p1, "player"), (t.p2, "player"))]
-    got = await wait_verdicts(mark, 3)
-    assert len(got) >= 3 and all(matched(line) for line in got), got
-    init = next(m for m in fresh[1].messages if m["msg_type"] == "session_init")
-    for key in ("presented_entity", "map_overlays", "message_replies", "dispatches", "notifications"):
-        assert init[key], (key, refused, init[key])
-    assert init["self_player"]["character"]["tags"] == [], init["self_player"]
-    master = next(m for m in fresh[0].messages if m["msg_type"] == "session_init")
-    for key in ("audio", "factories", "observers", "counters", "data_revealed_entities"):
-        assert master[key], (key, refused, master[key])
-    assert master["timeline"]["events"], master["timeline"]
-    assert any(d.get("revoked_at") for d in master["dispatches"]), (refused, master["dispatches"])
-    assert any(not d["recipient_user_ids"] for d in master["dispatches"]), master["dispatches"]
-    # Расхождение Go пишет, только переждав следующие пакеты Python: смотрим ещё раз в конце.
-    await asyncio.sleep(2)
-    late = [line for line in update_verdicts(steps_mark) + verdicts(steps_mark) if not matched(line)]
-    assert not late, late
-    for seat in fresh:
-        await seat.close()
-    await t.close()
-
-
 ISO_UTC = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{6})?\+00:00$")
 
 
@@ -10431,8 +10203,17 @@ async def test_object_changes_like_python(server):
             last = now
             await asyncio.sleep(0.1)
 
-    def view(seat, start: int, names: dict[str, str]) -> list:
-        rows = seat.change_log[start:]
+    async def server_now():
+        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
+        try:
+            return await conn.fetchval("SELECT now()")
+        finally:
+            await conn.close()
+
+    def view(seat, start: int, names: dict[str, str], since=None) -> list:
+        from datetime import datetime
+        rows = [r for r in seat.change_log[start:]
+                if since is None or datetime.fromisoformat(r["changed_at"]) >= since]
         for row in rows:
             assert ISO_UTC.match(row["changed_at"]), row
             assert row["_keys"] == ["msg_type", "session_id", "changes"], row
@@ -10457,8 +10238,12 @@ async def test_object_changes_like_python(server):
         ("m", "del_scene", {"scene_id": s1}),
     ]
     seen = {"m": set(), "a": set()}
+    # В долгом прогоне курсор журнала у сокета Python к столу, запущенному Go, может не встать при подключении:
+    # тогда на первое же действие Python присылает всю историю стола с начала игры. Сравниваем только строки,
+    # записанные после начала шага: история старше, у Go её и не бывает.
     for i, (who, kind, raw) in enumerate(steps):
         marks = {side: {w: len(seat.change_log) for w, seat in seats.items()} for side, (_, seats) in sides.items()}
+        since = await server_now()
         answers = []
         for side in ("go", "py"):
             t, seats = sides[side]
@@ -10468,15 +10253,12 @@ async def test_object_changes_like_python(server):
         assert answers[0] == answers[1] and answers[0]["ok"], f"{i} {kind}: Go {answers[0]}, Python {answers[1]}"
         await quiet([seat for _, seats in sides.values() for seat in seats.values()], marks)
         for w in ("m", "a"):
-            got = {side: view(sides[side][1][w], marks[side][w], await names_of(sides[side][0])) for side in sides}
+            got = {side: view(sides[side][1][w], marks[side][w], await names_of(sides[side][0]), since) for side in sides}
             assert got["go"] == got["py"], f"{i} {kind} → {w}:\n" + differ(got["go"], got["py"])
             seen[w] |= {json.loads(x)[2] for x in got["go"]}
     assert {"appeared", "gone", "updated"} <= seen["a"], seen
     assert "appeared" in seen["m"] and "updated" in seen["m"], seen
     assert dropped(go_t) == 0, "Python шлёт журнал сокетам Go"
-    if not stand.NO_PYTHON:
-        # Без Python сокет Go к нему не ходит, и отбрасывать нечего.
-        assert dropped(py_t) > 0, "сокету Go мимо Python журнал не пришёл бы дважды"
     await py_m.close()
     await py_a.close()
 
@@ -10510,8 +10292,13 @@ async def test_silent_table_gives_music_back(server):
         await eventually(lambda: m.init["audio_player"].get("via") == "web", timeout=15,
                          what="музыка снова в браузерах")
         assert await via() == "web"
-        heard = await client.hgetall("table:heard")
-        assert sid not in heard and other not in heard and "криво" not in heard, heard
+
+        # Отметки Go снимает вслед за переключением музыки: пакет столу может прийти раньше.
+        async def cleaned() -> dict | None:
+            heard = await client.hgetall("table:heard")
+            return heard if not {sid, other, "криво"} & set(heard) else None
+
+        heard = await eventually(cleaned, timeout=10, what="отметки молчащих игр сняты")
         assert fresh in heard, heard
     finally:
         await client.hdel("table:heard", sid, other, "криво", fresh)
@@ -10521,212 +10308,22 @@ async def test_silent_table_gives_music_back(server):
 
 
 async def test_outbox_is_sent_by_go(server):
-    """События outbox_event в RabbitMQ отправляет Go: по сигналу Python после commit — сразу, а не через 5 секунд."""
+    """События outbox_event в RabbitMQ отправляет Go. Свои (финиш) — сразу, а записанные мимо него
+    (триггер удаления сессии каскадом со сценарием) — проверкой по таймеру раз в 5 секунд."""
     import time
-    import redis.asyncio as aioredis
     conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
-    client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
     ids: list[int] = []
     try:
         # Чужая игра, которой нет: transcript сотрёт пустое, это ему не вредит.
-        await asyncio.sleep(6)  # дождаться проверки по таймеру: дальше пробуждает только сигнал
         ids += [await conn.fetchval("INSERT INTO outbox_event (event, session_id) VALUES ('session.deleted', $1)"
                                    " RETURNING id", uuid.uuid4()) for _ in range(3)]
         started = time.monotonic()
-        await client.publish("core:outbox", "1")
         while await conn.fetchval("SELECT count(*) FROM outbox_event WHERE id = ANY($1)", ids):
-            assert time.monotonic() - started < 2, "события не ушли по сигналу"
-            await asyncio.sleep(0.05)
+            assert time.monotonic() - started < 8, "события не ушли по таймеру"
+            await asyncio.sleep(0.1)
     finally:
         await conn.execute("DELETE FROM outbox_event WHERE id = ANY($1)", ids)
-        await client.aclose()
         await conn.close()
-
-
-@pytest.mark.skipif(stand.NO_PYTHON, reason="сверка Go с Python внутри одного сокета: без Python её нет")
-async def test_observer_matches_python(server):
-    """Сокет наблюдателя держит Go и пропускает к Python, а observer_init и observer_update отдаёт свои
-    (без почты и Telegram) и сверяет с Python: без сцены, со сценой, показом, скрытым НПС, объединёнными сценами,
-    своей локацией и после того, как код удалили."""
-    import websockets
-    import redis.asyncio as aioredis
-
-    t = await world.Table(server).gather(extras=True)
-    sockets: list[Any] = []
-    readers: list[asyncio.Task] = []
-    try:
-        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
-        try:
-            await conn.execute('UPDATE "user" SET telegram_id = 777000111 WHERE id = $1', uuid.UUID(str(t.gm.id)))
-        finally:
-            await conn.close()
-        await t.start()
-        m = t.m
-        await m.act("create_observer")
-        await stand.eventually(lambda: m.init.get("observers"), what="наблюдатель")
-        code = m.init["observers"][0]["code"]
-
-        def verdicts(since: int) -> list[str]:
-            text = server.log_path.read_bytes()[since:].decode(errors="replace")
-            return [line for line in text.splitlines() if "role=observer" in line
-                    and (t.session_id in line or 'session=""' in line)]
-
-        async def settle(since: int, at_least: int) -> list[str]:
-            last, calm = -1, 0
-            # Расхождение Go откладывает на 1.5 с: вдруг совпадёт со следующим пакетом.
-            for _ in range(150):
-                got = verdicts(since)
-                calm = calm + 1 if len(got) == last else 0
-                last = len(got)
-                if last >= at_least and calm >= 20:
-                    break
-                await asyncio.sleep(0.1)
-            return verdicts(since)
-
-        def good(line: str) -> bool:
-            return "Go совпал с Python" in line or "совпал со следующим пакетом" in line
-
-        got: dict[str, list[dict]] = {"go": [], "py": []}
-
-        async def read(side: str, ws: Any) -> None:
-            try:
-                async for raw in ws:
-                    got[side].append(json.loads(raw))
-            except websockets.ConnectionClosed:
-                pass
-
-        mark = server.log_path.stat().st_size
-        go = await websockets.connect(f"{server.ws}/session-obs/ws/{code}", max_size=None)
-        sockets.append(go)
-        readers.append(asyncio.create_task(read("go", go)))
-        def inits(side: str) -> list[dict]:
-            return [msg for msg in got[side] if msg["msg_type"] == "observer_init"]
-
-        await stand.eventually(lambda: len(inits("go")) == 1, what="оболочка через Go")
-        py = await websockets.connect(f"ws://127.0.0.1:{server.python_port}/session-obs/ws/{code}", max_size=None)
-        sockets.append(py)
-        readers.append(asyncio.create_task(read("py", py)))
-        # Python рассылает оболочку всем сокетам кода: второй вход приходит и первому.
-        await stand.eventually(lambda: len(inits("py")) == 1 and len(inits("go")) == 2, what="оболочка второго входа")
-        assert inits("go")[0]["scenes"] == []
-        lines = await settle(mark, 2)
-        assert all(good(line) for line in lines), lines
-        assert sum("observer_init: Go совпал с Python" in line for line in lines) == 2, lines
-
-        async def step(what: str, *acts: tuple[str, dict]) -> list[str]:
-            # После каждого шага сверки затихают: Go не может прочесть стол уже после следующего, и сверка строгая.
-            since = server.log_path.stat().st_size
-            for kind, body in acts:
-                await m.act(kind, **body)
-            await go.send(json.dumps({"msg_type": "request_sync"}))
-            lines = await settle(since, 1)
-            bad = [line for line in lines if "Go совпал с Python" not in line]
-            assert not bad, f"{what}: {bad}"
-            return lines
-
-        forest = await t.open_scene("Лес")
-        await step("наблюдатель в сцене", ("update_observer", {"observer": {"code": code, "scene_id": forest}}))
-        lines = []
-        for act in (
-            ("move_character_to_scene", {"scene_id": forest, "character_id": t.hero("Бран")}),
-            ("move_to_scene", {"scene_id": forest, "npc_id": t.npc("Гоблин")}),
-            ("make_element_public", {"scene_id": forest, "npc_id": t.npc("Гоблин"), "public": True}),
-            ("move_to_scene", {"scene_id": forest, "npc_id": t.npc("Волк")}),
-            ("move_to_scene", {"scene_id": forest, "item_id": t.item("Факел")}),
-            ("make_element_public", {"scene_id": forest, "item_id": t.item("Факел"), "public": True}),
-            ("present_entity", {"scene_id": forest, "entity_type": "npc", "entity_id": t.npc("Гоблин"),
-                                "data_access": "full"}),
-        ):
-            lines += await step(f"сцена наполняется: {act[0]}", act)
-        assert any("observer_update: Go совпал" in line for line in lines), lines
-        view = inits("go")[-1]
-        assert view["presented_entity"], view.keys()
-        public = view["scenes"][0]["public"]
-        assert [n["name"] for n in public["npcs"]] == ["Гоблин"] and [i["name"] for i in public["items"]] == ["Факел"]
-
-        # Скрытый НПС открытой стороны наблюдателю не виден.
-        conn = await asyncpg.connect(stand.pg_dsn(stand.TEST_DB))
-        try:
-            await conn.execute("UPDATE npc SET tags = $2 WHERE id = $1", uuid.UUID(t.npc("Гоблин")),
-                               json.dumps(["hidden"]))
-        finally:
-            await conn.close()
-        client = aioredis.Redis(host="redis", db=stand.REDIS_DB, decode_responses=True)
-        try:
-            await client.publish("core:scenario_changed", json.dumps(
-                {"scenario_id": t.launched_id, "fields": ["npcs"], "deleted_id": None}))
-        finally:
-            await client.aclose()
-        await asyncio.sleep(0.5)
-        await step("скрытый НПС")
-        assert inits("go")[-1]["scenes"][0]["public"]["npcs"] == []
-
-        village = await t.open_scene("Деревня")
-        await step("объединённые сцены", ("set_settings", {"settings": {"merge_scenes_for_players": True}}))
-        assert len(inits("go")[-1]["scenes"]) == 2
-        await step("своя локация", ("update_observer", {"observer": {"code": code, "scene_id": village,
-                                                                    "location_id": t.place("Лес")}}))
-        assert inits("go")[-1]["presented_entity"] is None and inits("go")[-1]["location"][0]["name"] == "Лес"
-        await step("музыка у наблюдателя", ("set_settings", {"settings": {"audio_mode": "observer"}}),
-                   ("audio_command_enqueue_track", {"audio_track_id": t.prep.track, "play": True}))
-        await stand.eventually(lambda: any(msg["msg_type"] == "observer_update" and msg["audio_queue"]
-                                           for msg in got["py"]), what="наблюдатель слышит трек")
-        await step("трек играет", ("set_settings", {"settings": {"show_action_to_everyone": False}}))
-
-        since = server.log_path.stat().st_size
-        await m.act("delete_observer", code=code)
-        await m.act("set_settings", settings={"show_action_to_everyone": True})
-        await go.send(json.dumps({"msg_type": "request_sync"}))
-        await asyncio.sleep(2)
-        lines = verdicts(since)
-        assert all(good(line) or "не взялся" in line for line in lines), lines
-        lines = verdicts(mark)
-        assert not [line for line in lines if "level=WARN" in line], lines
-        assert sum("observer_update: Go совпал с Python" in line for line in lines) >= 5, lines
-
-        # Клиенту Go отдаёт свою сборку: рассылка коду та же, что у прямого сокета Python, а между ними —
-        # ответы на request_sync сокету Go. Персонажей Python читает без ORDER BY: сверяются по id.
-        # Нарочно иначе: почту и Telegram мастера и игроков экран по коду у Go не получает.
-        assert all("sent=go" in line for line in lines if "совпал" in line), lines
-
-        def contacts(value: Any) -> list:
-            if isinstance(value, dict):
-                return [v for k, v in value.items() if k in ("email", "telegram_id") and v is not None] + [
-                    c for v in value.values() for c in contacts(v)]
-            if isinstance(value, list):
-                return [c for v in value for c in contacts(v)]
-            return []
-
-        def shown(msg: dict) -> dict:
-            msg = json.loads(json.dumps(msg))
-            for part in ("session", "players"):
-                def blank(value: Any) -> None:
-                    if isinstance(value, dict):
-                        for k in value:
-                            if k in ("email", "telegram_id"):
-                                value[k] = None
-                            else:
-                                blank(value[k])
-                    elif isinstance(value, list):
-                        for v in value:
-                            blank(v)
-                blank(msg.get(part))
-            if isinstance(msg.get("characters"), list):
-                msg["characters"].sort(key=lambda c: c["id"])
-            return msg
-
-        await asyncio.sleep(0.5)
-        assert 777000111 in contacts(got["py"][0].get("session")), "у Python мастер с почтой и Telegram"
-        assert not any(contacts(msg.get("session")) or contacts(msg.get("players")) for msg in got["go"]), got["go"][0]
-        rest = iter([shown(msg) for msg in got["go"][1:]])
-        missed = [msg for msg in got["py"] if not any(shown(msg) == mine for mine in rest)]
-        assert not missed and len(got["py"]) > 5, (len(got["py"]), missed[:1])
-    finally:
-        for ws in sockets:
-            await ws.close()
-        for task in readers:
-            task.cancel()
-        await t.close()
 
 
 async def test_player_replace_character_like_python(server):
@@ -11251,7 +10848,7 @@ async def test_scenario_pdf_matches_python(server, monkeypatch):
 
 
 async def test_python_edges_answer_like_python(server):
-    """Редкие края, которые с Python отдаются ему. Без Python (CORE_PYTHON=off) Go отвечает сам — так же."""
+    """Редкие края, которые раньше Go отдавал Python: теперь он отвечает сам — так же, как Python."""
     table = await world.Table(server).gather()
     twin = Twin(table.gm)
     try:

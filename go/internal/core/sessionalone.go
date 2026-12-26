@@ -325,7 +325,8 @@ func (s *Server) sessionAlone(ctx context.Context, pipe *sessionPipe, ws *websoc
 		case head.MsgType == "reload_entities" && role == "master":
 			s.reloadSession(ctx, pipe.session, head.Fields)
 		default:
-			s.Log.Warn("нет у Go: действие", "session", pipe.session, "msg_type", head.MsgType, "role", role, "why", why)
+			s.Log.Warn("нет у Go: действие", "session", pipe.session, "user", pipe.user.ID, "msg_type", head.MsgType,
+				"role", role, "why", why, incidentRaw(raw))
 			s.ack(pipe, clientMsgID(head.ClientMsgID), false, false, true)
 		}
 	}

@@ -21,9 +21,6 @@ import (
 const (
 	lobbyPing      = 20 * time.Second
 	lobbyWriteWait = 10 * time.Second
-	// LobbyChanged — канал Redis: ядро на Python поменяло лобби (сервис стола прислал комнату,
-	// игрок сменил фото) и просит разослать его.
-	LobbyChanged = "core:lobby_changed"
 )
 
 var lobbyUpgrader = websocket.Upgrader{
@@ -183,28 +180,13 @@ func (s *Server) lobbyPayload(room *lobbyRoom, doc ordered) json.RawMessage {
 	return lobbyPayload(doc, online)
 }
 
-// Run — фоновые дела ядра до конца ctx: журнал стола, правки лобби и столов, сделанные ядром на Python.
+// Run — фоновые дела ядра до конца ctx: журнал стола, музыка без комнаты, отправка outbox_event.
 func (s *Server) Run(ctx context.Context) {
 	go s.changeLoop(ctx)
 	go s.watchMusic(ctx)
 	go s.outboxLoop(ctx)
-	sub := s.Redis.Subscribe(ctx, LobbyChanged, ZonesDirty, OutboxWake)
-	defer sub.Close()
-	for msg := range sub.Channel() {
-		if msg.Channel == OutboxWake {
-			s.Outbox.Wake()
-			continue
-		}
-		if msg.Channel == ZonesDirty {
-			if id, err := uuid.Parse(msg.Payload); err == nil {
-				s.changes.markDirty(id)
-			}
-			continue
-		}
-		if err := s.broadcastLobby(ctx, msg.Payload); err != nil && ctx.Err() == nil {
-			s.Log.Warn("лобби не разослано", "lobby", msg.Payload, "err", err)
-		}
-	}
+	go s.incidentLoop(ctx)
+	<-ctx.Done()
 }
 
 // ── сокет ─────────────────────────────────────────────────────────────────────

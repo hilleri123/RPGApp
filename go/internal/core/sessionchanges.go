@@ -11,16 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Доставка object_changes (services/change_scheduler.py). Сокеты стола держит Go, поэтому и журнал
-// им читает он: раз в такт берёт новые строки object_change, пересобирает зоны тех столов, что
-// изменились, и шлёт каждому сокету id и версии из его зоны. Python для таких сокетов только
-// двигает курсор: его сокет открыт с заголовком changesHeader.
-
-// ZonesDirty — канал, по которому Python сообщает о правке стола (scheduler.mark_dirty): зоны пересобрать.
-const ZonesDirty = "core:zones_dirty"
-
-// changesHeader — сокет к Python открыт за сокетом Go, object_changes ему шлёт Go.
-const changesHeader = "X-Core-Changes"
+// Доставка object_changes (было services/change_scheduler.py): раз в такт Go берёт новые строки
+// object_change, пересобирает зоны тех столов, что изменились, и шлёт каждому сокету id и версии
+// из его зоны.
 
 const (
 	changeTick = 100 * time.Millisecond
@@ -219,13 +212,20 @@ func (s *Server) changeTick(ctx context.Context) (bool, error) {
 	}
 
 	// inventory_changed и entities_created: gone/appeared пишет сама пересборка, на них не отвечаем.
-	moved := false
+	// Зоны пересобираются у той игры, чья это строка; строка без игры — у всех (так делал Python).
+	// Пересборка всех столов на каждую новую вещь растягивала такт на секунды, когда игр много.
+	movedAll := false
+	moved := map[uuid.UUID]bool{}
 	for _, c := range list {
 		if c.op == "gone" || c.op == "appeared" {
 			continue
 		}
 		if c.objectType == "inventory" || entityTypes[c.objectType] && c.version == 1 {
-			moved = true
+			if c.session == nil {
+				movedAll = true
+			} else {
+				moved[*c.session] = true
+			}
 		}
 	}
 	rebuilt := false
@@ -233,7 +233,7 @@ func (s *Server) changeTick(ctx context.Context) (bool, error) {
 	done := map[[2]uuid.UUID]bool{}
 	for _, w := range watches {
 		key := [2]uuid.UUID{w.session, w.user}
-		if done[key] || !moved && !pending[w.session] {
+		if done[key] || !movedAll && !moved[w.session] && !pending[w.session] {
 			continue
 		}
 		done[key] = true

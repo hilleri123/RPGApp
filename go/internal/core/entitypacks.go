@@ -12,7 +12,7 @@ import (
 
 // Наборы шаблонов — app/routes/entity_packs/routes.py и подбор шаблонов из
 // app/services/template_entities.py. Список шаблонов сценария с пометками (/scenarios/{id}/template_*)
-// пока отдаёт Python: он выгружает все колонки строки как есть.
+// — в templatelists.go.
 
 type packOut struct {
 	ID        uuid.UUID `json:"id"`

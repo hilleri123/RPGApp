@@ -1,4 +1,4 @@
-// Ядро на Go. Пока переезд идёт, стоит входной дверью перед ядром на Python.
+// Ядро на Go: HTTP и сокеты сайта, бота, сервисов стола и итогов.
 package main
 
 import (
@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -27,7 +26,7 @@ func env(name, fallback string) string {
 	return fallback
 }
 
-// cookieSecure — как у ядра на Python: явное COOKIE_SECURE важнее, иначе по окружению.
+// cookieSecure — явное COOKIE_SECURE важнее, иначе по окружению (как было у Python).
 func cookieSecure() bool {
 	raw := strings.TrimSpace(strings.ToLower(os.Getenv("COOKIE_SECURE")))
 	if raw == "" {
@@ -37,21 +36,17 @@ func cookieSecure() bool {
 }
 
 func main() {
-	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
-	if err := run(log); err != nil {
-		log.Error("ядро остановилось", "err", err)
+	base := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	if err := run(base); err != nil {
+		base.Error("ядро остановилось", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger) error {
+func run(base *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	python, err := url.Parse(env("PYTHON_URL", "http://app:8000"))
-	if err != nil {
-		return err
-	}
 	// Адрес базы — в стандартных PGHOST, PGUSER, PGPASSWORD, PGDATABASE.
 	db, err := pgxpool.New(ctx, "")
 	if err != nil {
@@ -65,6 +60,11 @@ func run(log *slog.Logger) error {
 	}
 	rdb := redis.NewClient(redisOpts)
 	defer rdb.Close()
+
+	// Журнал ядра: ошибки и «нет у Go» ещё и в журнал происшествий (схема ops) со слепком игры.
+	incidents := &core.Incidents{DB: db, Redis: rdb, Log: base, Alerts: env("INCIDENT_ALERTS", "on") != "off"}
+	incidents.Start()
+	log := slog.New(incidents.LogHandler(base.Handler()))
 
 	authURL := env("AUTH_URL", "http://auth:8091")
 	web := &http.Client{Timeout: 10 * time.Second}
@@ -80,15 +80,13 @@ func run(log *slog.Logger) error {
 		CookieSecure:   cookieSecure(),
 		TablePublicURL: strings.TrimRight(env("TABLE_PUBLIC_URL", "/table"), "/"),
 		FeedbackDir:    os.Getenv("DEV_FEEDBACK_DIR"),
-		Python:         python,
-		PythonShell:    strings.EqualFold(os.Getenv("CORE_SESSION_SHELL"), "python"),
-		NoPython:       strings.EqualFold(os.Getenv("CORE_PYTHON"), "off"),
 		Rules:          &core.Rules{URL: env("RULES_URL", "http://rules:8095"), HTTP: web, Log: log},
 		Media: &core.Media{Root: env("MEDIA_ROOT", "/app/media"), URLPrefix: env("MEDIA_URL_PREFIX", "/media"),
 			BaseURL: env("BASE_URL", "http://localhost:6602/api")},
-		Log:    log,
-		Bot:    &core.Bot{URL: env("RABBIT_URL", "amqp://rpg:rpg@rabbitmq:5672/"), Log: log},
-		Outbox: &core.Outbox{URL: env("RABBIT_URL", "amqp://rpg:rpg@rabbitmq:5672/"), Log: log},
+		Log:       log,
+		Bot:       &core.Bot{URL: env("RABBIT_URL", "amqp://rpg:rpg@rabbitmq:5672/"), Log: log},
+		Outbox:    &core.Outbox{URL: env("RABBIT_URL", "amqp://rpg:rpg@rabbitmq:5672/"), Log: log},
+		Incidents: incidents,
 	}
 	go server.Run(ctx)
 	front := &http.Server{
@@ -102,7 +100,7 @@ func run(log *slog.Logger) error {
 		defer cancel()
 		_ = front.Shutdown(shutdown)
 	}()
-	log.Info("ядро слушает", "addr", front.Addr, "python", python.String())
+	log.Info("ядро слушает", "addr", front.Addr)
 	if err := front.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

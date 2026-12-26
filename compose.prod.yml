@@ -1,5 +1,7 @@
 services:
   migrate:
+    # Миграции alembic: единственное, что на проде осталось от ядра на Python. Само ядро на Go;
+    # вернуть мост к Python можно только откатом к метке go-core-with-python-bridge.
     build:
       context: ./RPGdata
       target: prod
@@ -23,71 +25,8 @@ services:
       db:
         condition: service_healthy
 
-  app:
-    # Ядро на Python. Ядро на Go работает без него (CORE_PYTHON=off), поэтому сервис
-    # поднимается только с профилем python. Вернуть его: в .env
-    #   COMPOSE_PROFILES=python
-    #   CORE_PYTHON=on
-    # и ./deploy.sh --skip-pull --no-build.
-    profiles: ["python"]
-    build:
-      context: ./RPGdata
-      target: prod
-    image: rpgzona/app:latest
-    restart: unless-stopped
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
-    environment:
-      BASE_URL: ${WEB_CLIENT_URL:-https://testapp-shurik.dev}/api
-      PG_ENDPOINT: postgresql://db:5432
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: rpg_sessions
-      SECRET_KEY: ${SECRET_KEY}
-      ENV: production
-      AUTH_URL: http://auth:8091
-      AUTH_SECRET_CORE: "${AUTH_SECRET_CORE:?его создаёт deploy.sh}"
-      WEB_CLIENT_URL: ${WEB_CLIENT_URL:-https://testapp-shurik.dev}
-      ROOT_PATH: ""
-      RABBIT_URL: "${RABBIT_URL:?RABBIT_URL обязателен в проде, формат amqp://user:pass@rabbitmq:5672/}"
-      YANDEX_API_KEY: ${YANDEX_API_KEY:-}
-      YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
-      TRANSCRIPT_URL: http://transcript:8094
-      RULES_URL: http://rules:8095
-      TABLE_PUBLIC_URL: ${TABLE_PUBLIC_URL:-/table}
-      TZ: Europe/Moscow
-    # Ровно один воркер, и это ограничение архитектуры, а не экономия: реестр
-    # менеджеров сессий и кеш сущностей внутри них живут в памяти процесса и
-    # между воркерами не разделяются (BE-07). С --workers N мастер и игрок
-    # увидят разные данные. Масштабировать можно только после переноса
-    # инвалидации кеша в Redis pub/sub.
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 40s
-    # Снаружи его не видно: запросы приходят через ядро на Go (core).
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-      auth:
-        condition: service_started
-    volumes:
-      - media_data:/app/media
-
   core:
-    # Ядро на Go. Без Python ведёт всё само; с CORE_PYTHON=on незнакомое отдаёт app.
+    # Ядро на Go: сайт, бот, сервисы стола и итогов.
     mem_limit: 256m
     cpus: 1
     build:
@@ -105,8 +44,6 @@ services:
       SECRET_KEY: ${SECRET_KEY}
       AUTH_URL: http://auth:8091
       AUTH_SECRET_CORE: "${AUTH_SECRET_CORE:?его создаёт deploy.sh}"
-      CORE_PYTHON: ${CORE_PYTHON:-off}
-      PYTHON_URL: http://app:8000
       RULES_URL: http://rules:8095
       MEDIA_ROOT: /app/media
       BASE_URL: ${WEB_CLIENT_URL:-https://testapp-shurik.dev}/api
@@ -116,7 +53,7 @@ services:
       YANDEX_API_KEY: ${YANDEX_API_KEY:-}
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
       TZ: Europe/Moscow
-    # Картинки карточек пишет в тот же том, что app; файлы там принадлежат root.
+    # Картинки карточек — в том /media; старые файлы там принадлежат root.
     user: "0:0"
     volumes:
       - media_data:/app/media

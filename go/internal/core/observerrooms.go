@@ -80,13 +80,7 @@ func (s *Server) observerRooms(w http.ResponseWriter, r *http.Request) {
 	for _, p := range previews {
 		list, err := s.loadObservers(ctx, &liveWorld{session: p.ID, launched: p.LaunchedScenarioID})
 		if err != nil {
-			// Документ не по модели: с Python отвечает он. Без Python Go пропускает этот стол,
-			// чтобы остальные комнаты были видны.
-			if !s.NoPython {
-				s.Log.Info("комнаты наблюдателя отданы Python", "session", p.ID, "err", err)
-				s.toPython(w, r)
-				return
-			}
+			// Документ не по модели: стол пропускается, чтобы остальные комнаты были видны.
 			s.Log.Error("данные не по модели: наблюдатели стола", "session", p.ID, "err", err)
 			continue
 		}
@@ -94,12 +88,7 @@ func (s *Server) observerRooms(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if p.Name == nil || p.RuleIDStr == nil {
-			// У Python схема требует строку: он ответит ошибкой, Go её не повторяет. Без Python
-			// стол без имени или правил просто не попадает в список.
-			if !s.NoPython {
-				s.toPython(w, r)
-				return
-			}
+			// Схема Python требовала строку и падала; стол без имени или правил просто не попадает в список.
 			s.Log.Error("данные не по модели: стол без имени или правил", "session", p.ID)
 			continue
 		}
