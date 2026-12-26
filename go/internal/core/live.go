@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -13,8 +12,9 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// Очередь стола — та же блокировка в Redis, что у ядра на Python (managers/session/locks.py):
-// пока переезд идёт, писать в идущую игру могут оба, и друг друга они ждут.
+// Очередь стола — блокировка в Redis (та же, что была у ядра на Python, managers/session/locks.py):
+// сокет, HTTP и API по токену пишут в идущую игру по одному. Ядер может быть больше одного
+// процесса (выкатка, сверочный стенд), поэтому блокировка живёт в Redis, а не в памяти.
 const (
 	lockTTL  = 10 * time.Second
 	lockWait = lockTTL + 2*time.Second
@@ -110,28 +110,16 @@ func (s *Server) sessionKeys(ctx context.Context, scenarios []uuid.UUID) ([]stri
 	return slices.Compact(keys), rows.Err()
 }
 
-// ScenarioChanged — канал, по которому ядро на Python узнаёт о правке запущенного сценария
-// и разносит её своим столам: подсцены, рассылки, списки без журнала. Уйдёт вместе с Python.
-const ScenarioChanged = "core:scenario_changed"
-
 // Changed сообщает идущим играм, что в запущенном сценарии поменялись эти поля.
 // Звать после коммита и после того, как очередь стола отпущена.
 func (s *Server) Changed(ctx context.Context, scenario uuid.UUID, fields []string, deleted *uuid.UUID) {
 	if len(fields) == 0 || s.Redis == nil {
 		return
 	}
-	if s.NoPython {
-		s.changedAlone(ctx, scenario, fields, deleted)
-		return
-	}
-	body, _ := json.Marshal(map[string]any{"scenario_id": scenario, "fields": fields, "deleted_id": deleted})
-	if err := s.Redis.Publish(ctx, ScenarioChanged, body).Err(); err != nil && !errors.Is(err, context.Canceled) {
-		// Сами объекты дойдут журналом; без сигнала отстанут только подсцены и рассылки.
-		s.Log.Warn("не удалось оповестить столы о правке", "scenario", scenario, "err", err)
-	}
+	s.changedAlone(ctx, scenario, fields, deleted)
 }
 
-// changedAlone — правка запущенного сценария без Python (notify_session_snapshot_entity_change):
+// changedAlone — правка запущенного сценария (было notify_session_snapshot_entity_change у Python):
 // стол прибирается после правки и получает пакеты по полям без журнала.
 func (s *Server) changedAlone(ctx context.Context, scenario uuid.UUID, fields []string, deleted *uuid.UUID) {
 	rows, err := s.DB.Query(ctx, `SELECT id FROM game_session WHERE scenario_id = $1 AND is_active`, scenario)

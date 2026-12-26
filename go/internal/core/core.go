@@ -1,18 +1,15 @@
-// Package core — ядро на Go. Пока переезд идёт, оно стоит входной дверью перед ядром
-// на Python: свои ручки обслуживает само, остальное передаёт дальше как есть.
+// Package core — ядро на Go: HTTP-ручки, сокеты лобби, стола и наблюдателя, очередь стола,
+// журнал изменений и итоги игры. Таблицы, ключи Redis и вид JSON остались те же, что у ядра на Python.
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"strings"
+	"sync/atomic"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -23,7 +20,7 @@ import (
 // Server — ядро. Поля заполняет main.
 type Server struct {
 	DB *pgxpool.Pool
-	// Redis — общий с ядром на Python: очередь стола и сигналы столам.
+	// Redis — очередь стола, мир идущей игры (launched:{id}), лобби и отметки сообщений.
 	Redis *redis.Client
 	// Keys проверяет токены людей открытым ключом auth.
 	Keys *auth.Verifier
@@ -40,16 +37,9 @@ type Server struct {
 	Transcript *Transcript
 	// FeedbackDir — папка комментариев тестировщика. Только на деве: пустая — ручек нет.
 	FeedbackDir string
-	// Python — адрес ядра на Python: всё, что ещё не переехало.
-	Python *url.URL
-	// PythonShell — оболочку и пакеты стола клиенту отдаёт Python, а Go только сверяет (CORE_SESSION_SHELL=python).
-	PythonShell bool
-	// NoPython — ядро без Python: Go никуда его не зовёт, оболочку и пакеты стола шлёт сам,
-	// а чего не умеет — отказывает и пишет в журнал «нет у Go» (CORE_PYTHON=off).
-	NoPython bool
 	// Rules — сервис правил: проверка карточек.
 	Rules *Rules
-	// Media — файлы картинок, общий с Python том /media.
+	// Media — файлы картинок, том /media.
 	Media *Media
 	// Yandex — модель и картинки для черновика стола; пустой ключ — без них.
 	Yandex *Yandex
@@ -58,51 +48,38 @@ type Server struct {
 	Bot *Bot
 	// Outbox — события outbox_event сервису transcript через RabbitMQ.
 	Outbox *Outbox
+	// Incidents — журнал происшествий (incidents.go): паники, ошибки, 5xx и «нет у Go» со слепком.
+	Incidents *Incidents
+
+	// tablePolled — когда сервис стола последний раз спрашивал состояние (unix), для сводки.
+	tablePolled atomic.Int64
 
 	lobbies lobbyHub
 	// sessions — сокеты столов: выгнанного Go закрывает сам.
 	sessions sessionHub
-	// observers — сокеты наблюдателей; нужны, только когда Go держит их без Python.
+	// observers — сокеты наблюдателей.
 	observers observerHub
 	// changes — доставка журнала стола сокетам Go.
 	changes changeHub
 
 	own *http.ServeMux
-	// rest — ядро на Python. Переехавшая ручка отдаёт ему то, что пока умеет только оно.
-	rest *httputil.ReverseProxy
 }
 
 // Handler — входная дверь.
 func (s *Server) Handler() http.Handler {
 	s.own = http.NewServeMux()
 	s.routes(s.own)
-	s.rest = &httputil.ReverseProxy{
-		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(s.Python)
-			// Ядро на Python строит ссылки по адресу, на который к нему пришли.
-			r.Out.Host = r.In.Host
-			r.SetXForwarded()
-		},
-		// Музыка и выгрузки идут потоком: копить их здесь незачем.
-		FlushInterval: -1,
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if !errors.Is(err, context.Canceled) {
-				s.Log.Warn("ядро на Python не ответило", "path", r.URL.Path, "err", err)
-			}
-			fail(w, http.StatusBadGateway, "Сервер недоступен, попробуйте ещё раз")
-		},
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return s.Incidents.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if h := s.ownHandler(r); h != nil {
 			h.ServeHTTP(w, r)
 			return
 		}
-		s.toPython(w, r)
-	})
+		s.notFound(w, r)
+	}))
 }
 
-// ownHandler — ручка, которая уже переехала. Браузер приходит с /api (так его зовёт nginx
-// или Next.js), сервисы — без: ядро на Python понимает оба вида, и Go тоже.
+// ownHandler — ручка ядра. Браузер приходит с /api (так его зовёт nginx или Next.js),
+// сервисы — без: ядро понимает оба вида.
 func (s *Server) ownHandler(r *http.Request) http.Handler {
 	path := r.URL.Path
 	if rest, ok := strings.CutPrefix(path, "/api/"); ok {
@@ -119,33 +96,14 @@ func (s *Server) ownHandler(r *http.Request) http.Handler {
 	})
 }
 
-// toPython отдаёт запрос ядру на Python как есть: так переехавшая ручка поступает с тем, что
-// требует живого стола (идущая игра хранит своё состояние у Python). Тело ещё не прочитано.
-func (s *Server) toPython(w http.ResponseWriter, r *http.Request) {
-	if s.NoPython {
-		// Без Python такой ручки нет вовсе: 404, как FastAPI на незнакомый путь. Журнал скажет,
-		// если это была ручка, которую Go забыл.
-		s.Log.Warn("нет у Go", "method", r.Method, "path", r.URL.Path)
-		fail(w, http.StatusNotFound, "Not Found")
-		return
-	}
-	s.rest.ServeHTTP(w, r)
+// notFound — такой ручки нет: 404, как FastAPI на незнакомый путь. В журнал — на случай, если
+// это ручка, которую забыли перенести (сканеры сайта сюда тоже попадают).
+func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
+	s.Log.Warn("нет такой ручки", "method", r.Method, "path", r.URL.Path)
+	fail(w, http.StatusNotFound, "Not Found")
 }
 
-// pythonOr — редкий край, который с Python отвечает он (тело raw возвращается в запрос).
-// Без Python отвечает Go: alone.
-func (s *Server) pythonOr(w http.ResponseWriter, r *http.Request, raw []byte, alone func()) {
-	if s.NoPython {
-		alone()
-		return
-	}
-	if raw != nil {
-		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
-	}
-	s.toPython(w, r)
-}
-
-// brokenData — данные, на которых Python падал: без Python Go отвечает 500 и говорит, что не так.
+// brokenData — данные не по модели (на них падал и Python): 500, и в журнал — что не так.
 func (s *Server) brokenData(w http.ResponseWriter, r *http.Request, what string, args ...any) {
 	s.Log.Error("данные не по модели", append([]any{"path", r.URL.Path, "what", what}, args...)...)
 	fail(w, http.StatusInternalServerError, "Данные записаны не так, как ждёт ядро: "+what)
@@ -154,6 +112,7 @@ func (s *Server) brokenData(w http.ResponseWriter, r *http.Request, what string,
 func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/me", s.me)
 	mux.HandleFunc("GET /health", s.health)
+	s.incidentRoutes(mux)
 	s.signInRoutes(mux)
 	s.mediaRoutes(mux)
 	s.userEditRoutes(mux)
@@ -245,6 +204,10 @@ func write(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
+// statusClientGone — клиент закрыл запрос, не дождавшись ответа (499, как у nginx). Отвечать уже
+// некому, а 5xx попал бы в журнал происшествий.
+const statusClientGone = 499
+
 // answer пишет ответ ручки или её ошибку.
 func (s *Server) answer(w http.ResponseWriter, r *http.Request, body any, err error) {
 	var f failure
@@ -261,17 +224,17 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body any, err er
 		write(w, c.status, map[string]string{"detail": c.detail, "code": c.code})
 	case errors.As(err, &f):
 		fail(w, f.status, f.detail)
+	case errors.Is(err, context.Canceled) && r.Context().Err() != nil:
+		// Клиент ушёл, не дождавшись ответа: ошибки сервера тут нет.
+		s.Log.Info("клиент ушёл до ответа", "path", r.URL.Path)
+		fail(w, statusClientGone, "Клиент ушёл до ответа")
 	default:
 		s.Log.Error("ручка упала", "path", r.URL.Path, "err", err)
 		fail(w, http.StatusInternalServerError, "Внутренняя ошибка сервера")
 	}
 }
 
-// health — жив ли сервер. Пока Python в строю, отвечает он: так видно, что живы оба.
+// health — жив ли сервер.
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	if !s.NoPython {
-		s.rest.ServeHTTP(w, r)
-		return
-	}
 	write(w, http.StatusOK, map[string]string{"status": "ok"})
 }

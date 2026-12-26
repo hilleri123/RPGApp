@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -474,12 +473,6 @@ func (s *Server) setScenarioGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nested := b.Has("master_group") && !isNull(b.fields["master_group"])
-	if nested && !s.NoPython {
-		// Вложенную группу со списком людей pydantic проверяет целиком — с Python это делает он.
-		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
-		s.toPython(w, r)
-		return
-	}
 	for _, f := range []string{"master_group_id", "scenario_id", "permission"} {
 		b.Required(f)
 	}

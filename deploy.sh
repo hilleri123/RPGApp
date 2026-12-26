@@ -121,13 +121,8 @@ build_and_deploy() {
   verify_migrate
 
   local services=(auth rules core web-client telegram-bot mcp transcript)
-  if [[ "${CORE_PYTHON:-off}" == off ]]; then
-    # Ядро на Go ведёт всё само. Старый app держит порт 6601 и сам не уйдёт: профиль его только не поднимает.
-    log "Removing the Python core (CORE_PYTHON=off)"
-    docker rm -f "${PROJECT_NAME}-app-1" >/dev/null 2>&1 || true
-  else
-    services+=(app)
-  fi
+  # Ядра на Python в compose больше нет. Если на машине остался его старый контейнер, он держит порт 6601.
+  docker rm -f "${PROJECT_NAME}-app-1" >/dev/null 2>&1 || true
 
   step up "Перезапуск сервисов: ${services[*]}"
   "${COMPOSE[@]}" up -d --no-build --force-recreate --remove-orphans "${services[@]}"
@@ -177,11 +172,6 @@ wait_for_healthy() {
 
 verify_runtime() {
   step verify "Проверка: здоровье сервисов и HTTP"
-  # Ядро на Python поднимается только с профилем python (см. compose.prod.yml).
-  if docker inspect "${PROJECT_NAME}-app-1" >/dev/null 2>&1; then
-    log "Waiting for app healthcheck"
-    wait_for_healthy app 45 || warn "app healthcheck not green yet — check logs"
-  fi
   sleep 3
 
   local api_code web_code

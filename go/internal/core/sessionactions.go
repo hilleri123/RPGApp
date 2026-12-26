@@ -13,13 +13,12 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Действия стола, которые Go выполняет сам (routes/websocket/session.py: perform). Остальные
-// сокет отдаёт ядру на Python. Порядок как у него: разобрать, занять client_msg_id, встать в
-// очередь стола, выполнить, подтвердить.
-
-// SessionChanged — канал, по которому ядро на Python узнаёт о действии, выполненном здесь:
-// пересобирает зоны своих сокетов и рассылает то, что не ходит журналом. Уйдёт вместе с Python.
-const SessionChanged = "core:session_changed"
+// Действия стола (было routes/websocket/session.py: perform). Порядок как у Python: разобрать,
+// занять client_msg_id, встать в очередь стола, выполнить, подтвердить.
+//
+// Python в ядре больше нет. Где в комментариях сказано «ведёт Python», «уходит Python», «пусть
+// решает Python», — это сообщение, которое Go без сомнений не разбирает. Он ничего не пишет,
+// отвечает action_ack с failed и ставит в журнал «нет у Go: действие» (sessionalone.go).
 
 const (
 	idemPrefix = "ws_idem:"
@@ -29,11 +28,9 @@ const (
 
 // sessionPipe — один сокет сессии: человек и стол.
 type sessionPipe struct {
-	session  string // как в пути: из него ключи client_msg_id у Python
-	user     User
-	client   *lobbyConn
-	upstream *lobbyConn   // сокет к Python за этим клиентом
-	trail    *shadowTrail // последние пакеты Python: по ним сверка отличает гонку от ошибки
+	session string // как в пути: из него ключи client_msg_id
+	user    User
+	client  *lobbyConn
 }
 
 // wsAction — разобранное сообщение. run выполняется в очереди стола над свежим миром;
@@ -69,7 +66,7 @@ func parseAction(b *Body) (wsAction, bool) {
 	return wsAction{}, false
 }
 
-// sessionAction выполняет сообщение, если Go его умеет. false — сообщение уходит Python как есть.
+// sessionAction выполняет сообщение, если Go его умеет. false — Go сообщение не взял.
 func (s *Server) sessionAction(ctx context.Context, p *sessionPipe, raw []byte) bool {
 	done, _ := s.trySessionAction(ctx, p, raw)
 	return done
@@ -121,7 +118,7 @@ func (s *Server) trySessionAction(ctx context.Context, p *sessionPipe, raw []byt
 	if (act.role == "master") == master {
 		ok, err = s.perform(ctx, sid, p.user, act)
 		if errors.Is(err, errHandOff) {
-			// Go ничего не записал: сообщение уходит Python как есть, и повтор с этим id он примет.
+			// Go ничего не записал: повтор с этим client_msg_id снова будет принят.
 			s.Log.Info("действие отдано Python", "session", p.session, "msg_type", act.kind)
 			if msgID != "" {
 				_ = s.Redis.Del(context.WithoutCancel(ctx), idemKey(p.session, p.user.ID, msgID)).Err()
@@ -191,19 +188,12 @@ func (s *Server) ack(p *sessionPipe, msgID string, duplicate, ok, failed bool) {
 	_ = p.client.write(raw)
 }
 
-// sessionChanged — сигнал ядру на Python: стол изменился, зоны пересобрать.
+// sessionChanged — стол изменился: зоны пересобрать, пакеты по полям разослать.
 func (s *Server) sessionChanged(ctx context.Context, session string, fields []string) {
 	if id, err := uuid.Parse(session); err == nil {
 		s.changes.markDirty(id)
 	}
-	if s.NoPython {
-		s.pushSession(ctx, session, fields)
-		return
-	}
-	body, _ := json.Marshal(map[string]any{"session_id": session, "fields": fields})
-	if err := s.Redis.Publish(context.WithoutCancel(ctx), SessionChanged, body).Err(); err != nil {
-		s.Log.Warn("не удалось оповестить стол о действии", "session", session, "err", err)
-	}
+	s.pushSession(ctx, session, fields)
 }
 
 // actionBase — общие поля SessionActionBase. Что разобрать не вышло, разберёт Python:

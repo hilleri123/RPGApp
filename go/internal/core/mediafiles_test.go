@@ -24,7 +24,7 @@ func TestMediaServedFromVolume(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(root, "leak.txt")); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{NoPython: true, Media: &Media{Root: root}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	s := &Server{Media: &Media{Root: root}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	h := s.Handler()
 	get := func(path, rng string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()

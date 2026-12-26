@@ -584,20 +584,48 @@ func (s *Server) addAudioLog(ctx context.Context, w *liveWorld, user uuid.UUID, 
 }
 
 // insertLogLines дописывает строки в конец журнала стола (session_log_line, _position — по порядку).
+// Строка с id, который в журнале этой игры уже есть (правила прислали ту же строку на следующем шаге),
+// обновляется на месте со строкой «updated» в журнал, как SessionObjectStore.save у Python: голая
+// вставка роняла весь журнал шага.
 func (s *Server) insertLogLines(ctx context.Context, w *liveWorld, lines []ordered) error {
 	_, err := inTx(ctx, s, func(tx pgx.Tx) (bool, error) {
 		var count int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM session_log_line WHERE session_id = $1`, w.session).Scan(&count); err != nil {
 			return false, err
 		}
-		for i, line := range lines {
-			pos, _ := json.Marshal(count + i)
-			text, err := line.with("_position", pos).MarshalJSON()
-			if err != nil {
-				return false, err
-			}
+		for _, line := range lines {
 			var id uuid.UUID
 			if err := json.Unmarshal(line.get("id"), &id); err != nil {
+				return false, err
+			}
+			var kept json.RawMessage
+			err := tx.QueryRow(ctx, `SELECT coalesce(body::jsonb -> '_position', 'null') FROM session_log_line
+				WHERE id = $1 AND session_id = $2`, id, w.session).Scan(&kept)
+			if err == nil {
+				text, err := line.with("_position", kept).MarshalJSON()
+				if err != nil {
+					return false, err
+				}
+				tag, err := tx.Exec(ctx, `UPDATE session_log_line SET body = $3::text::json
+					WHERE id = $1 AND session_id = $2 AND body::jsonb IS DISTINCT FROM $3::text::jsonb`, id, w.session, string(text))
+				if err != nil {
+					return false, err
+				}
+				if tag.RowsAffected() > 0 {
+					if _, err := tx.Exec(ctx, `INSERT INTO object_change (object_type, object_id, version, op, session_id, changed_at)
+						VALUES ('log', $1, 1, 'updated', $2, now())`, id, w.session); err != nil {
+						return false, err
+					}
+				}
+				continue
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return false, err
+			}
+			pos, _ := json.Marshal(count)
+			count++
+			text, err := line.with("_position", pos).MarshalJSON()
+			if err != nil {
 				return false, err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO session_log_line (id, session_id, body) VALUES ($1, $2, $3::text::json)`,

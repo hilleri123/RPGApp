@@ -6,7 +6,8 @@ services:
       context: ./RPGdata
       target: dev
     restart: unless-stopped
-    # Тесты идут внутри этого контейнера: половина ядер, чтобы рабочий стол не вставал.
+    # Ядро на Python больше ничего не обслуживает: здесь идут тесты стенда (половина ядер, чтобы
+    # рабочий стол не вставал), отсюда — alembic, а на 6609 его спрашивают сверочные тесты.
     cpus: 4
     environment:
       BASE_URL: http://localhost:6602/api
@@ -51,8 +52,8 @@ services:
 
 
   core:
-    # Ядро на Go: входная дверь перед app. После правки Go — docker compose up -d --build core.
-    mem_limit: 128m
+    # Ядро на Go. После правки Go — docker compose up -d --build core.
+    mem_limit: 256m
     cpus: 1
     build:
       context: ./go
@@ -68,7 +69,6 @@ services:
       SECRET_KEY: ${SECRET_KEY}
       AUTH_URL: http://auth:8091
       AUTH_SECRET_CORE: ${AUTH_SECRET_CORE:-dev-auth-core}
-      PYTHON_URL: http://app:8000
       RULES_URL: http://rules:8095
       MEDIA_ROOT: /app/media
       BASE_URL: http://localhost:6602/api
@@ -79,6 +79,8 @@ services:
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
       # Комментарии тестировщика: та же папка, что у app.
       DEV_FEEDBACK_DIR: /app/dev_feedback
+      # Журнал происшествий пишется (ops.incident), тревоги и сводка в Telegram с дева не уходят.
+      INCIDENT_ALERTS: "off"
       TZ: Europe/Moscow
     # Картинки карточек пишет в тот же том, что app; файлы там принадлежат root.
     user: "0:0"
@@ -88,8 +90,12 @@ services:
     ports:
       - "6601:8000"
     depends_on:
-      app:
-        condition: service_started
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
       auth:
         condition: service_started
       rules:
@@ -263,7 +269,7 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
-      app:
+      core:
         condition: service_started
 
   table:
@@ -286,7 +292,7 @@ services:
     volumes:
       - table_data:/data
     depends_on:
-      app:
+      core:
         condition: service_started
 
   mcp:
@@ -301,7 +307,7 @@ services:
       MASTER_API_URL: http://core:8000/api/v1
       TZ: Europe/Moscow
     depends_on:
-      app:
+      core:
         condition: service_started
 
   rules:
@@ -342,7 +348,7 @@ services:
     volumes:
       - transcript_data:/data
     depends_on:
-      app:
+      core:
         condition: service_started
       db:
         condition: service_healthy

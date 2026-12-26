@@ -21,8 +21,9 @@ import (
 // чего Go пока не умеет (операции над игрой, заготовленные рисунки, необычная строка журнала),
 // Go ничего не пишет и отдаёт сообщение Python как есть, а тот спрашивает правила снова.
 
-// errHandOff — действие выполнит Python: Go ещё ничего не записал.
-var errHandOff = errors.New("действие ведёт Python")
+// errHandOff — Go за действие не берётся (то, что Python разбирал с исключением или иначе): ничего
+// не записано, клиенту — отказ.
+var errHandOff = errors.New("действие Go без сомнений не разбирает")
 
 func parseTurnStep(b *Body, role, kind string) (wsAction, bool) {
 	id, okID := reqUUID(b, "action_id")

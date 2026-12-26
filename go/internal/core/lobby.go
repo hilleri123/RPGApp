@@ -29,7 +29,7 @@ func (s *Server) lobbyRoutes(mux *http.ServeMux) {
 	// путь разбирается сам.
 	mux.HandleFunc("GET /lobby/{lobby_id}/{what}", func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("what") != "user_search" {
-			s.toPython(w, r)
+			s.notFound(w, r)
 			return
 		}
 		s.searchLobbyUsers(w, r)

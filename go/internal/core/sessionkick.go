@@ -42,7 +42,6 @@ func (h *sessionHub) remove(p *sessionPipe) {
 }
 
 // drop — _drop_from_session: сообщение и закрытие (1000) всех сокетов человека в сессии.
-// Закрытый сокет к Python снимает у него подписку на изменения.
 func (h *sessionHub) drop(session string, user uuid.UUID, message []byte) {
 	h.mu.Lock()
 	var mine []*sessionPipe
@@ -55,9 +54,6 @@ func (h *sessionHub) drop(session string, user uuid.UUID, message []byte) {
 	for _, p := range mine {
 		_ = p.client.write(message)
 		p.client.close(1000)
-		if p.upstream != nil {
-			p.upstream.close(1000)
-		}
 	}
 }
 

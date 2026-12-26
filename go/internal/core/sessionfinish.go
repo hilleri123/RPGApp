@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,11 +16,11 @@ import (
 // Конец игры и удаление сессии — POST /session/{id}/finish и DELETE /session/{id}
 // (routes/websocket/session.py, SessionManager.finish_session). Итог персонажа ложится в строку
 // игрока, заявка игрока смотрит на ту же строку персонажа, у кампании сохраняется перенос,
-// сервису transcript — событие в outbox_event той же транзакцией. Отправляет его в RabbitMQ
-// пока Python: он опрашивает таблицу раз в 5 секунд.
+// сервису transcript — событие в outbox_event той же транзакцией. В RabbitMQ его отправляет
+// outbox.go: раз в 5 секунд и сразу после финиша.
 //
-// Старую игру не на запущенном сценарии (пул заявок снимается со сценария) и тело, которое
-// pydantic разобрал бы иначе, Go отдаёт Python как есть.
+// Старую игру не на запущенном сценарии (пул заявок снимается со сценария) можно только закрыть
+// без итогов (forced): иначе 409 errOldGame.
 
 func (s *Server) sessionFinishRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /session/{session_id}/finish", s.finishSession)
@@ -100,16 +99,9 @@ func (s *Server) finishSession(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
-	python := func() {
-		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
-		s.toPython(w, r)
-	}
-	sid, canonical := canonicalSession(r)
+	// id другого вида (заглавные, без дефисов) читается как обычный.
+	sid, _ := canonicalSession(r)
 	_, notID := uuid.Parse(r.PathValue("session_id"))
-	if !canonical && notID == nil && !s.NoPython {
-		python() // id другого вида (заглавные, без дефисов): что найдёт Python, решает он
-		return
-	} // без Python такой id Go просто читает как обычный
 	// Как FastAPI: сначала вход, потом тело.
 	u, err := s.Who(w, r)
 	if err != nil {
@@ -134,9 +126,6 @@ func (s *Server) finishSession(w http.ResponseWriter, r *http.Request) {
 	case !exists:
 		s.answer(w, r, nil, sessionNotFound)
 		return
-	case !known && !s.NoPython:
-		python()
-		return
 	case !known:
 		s.brokenData(w, r, "мастер стола", "session", sid)
 		return
@@ -151,10 +140,6 @@ func (s *Server) finishSession(w http.ResponseWriter, r *http.Request) {
 	}
 	ok, campaign, err := s.finishGame(ctx, sid, u, forced, closeLaunched)
 	release()
-	if errors.Is(err, errHandOff) && !s.NoPython {
-		python()
-		return
-	}
 	if errors.Is(err, errOldGame) {
 		s.answer(w, r, nil, failure{status: http.StatusConflict,
 			detail: "Игра идёт не по запущенному сценарию: такую можно только закрыть без итогов (forced)"})
@@ -331,10 +316,7 @@ func (s *Server) finishGame(ctx context.Context, sid uuid.UUID, u User, forced, 
 			return false, nil, err
 		}
 		if !snapshot {
-			if s.NoPython {
-				return false, nil, errOldGame
-			}
-			return false, nil, errHandOff // detach_application_pool_from_scenario — старые игры
+			return false, nil, errOldGame // detach_application_pool_from_scenario умел только Python
 		}
 	}
 
@@ -813,14 +795,11 @@ func saveCarryover(ctx context.Context, tx pgx.Tx, campaign uuid.UUID, carry *ot
 	return out, nil
 }
 
-// deleteSession — DELETE /session/{id}: рабочие строки стола и мир в Redis. Строку игры Python не трогает.
+// deleteSession — DELETE /session/{id}: рабочие строки стола и мир в Redis. Строку игры не трогает,
+// как и Python. id другого вида (заглавные, без дефисов) читается как обычный.
 func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
-	sid, canonical := canonicalSession(r)
+	sid, _ := canonicalSession(r)
 	_, notID := uuid.Parse(r.PathValue("session_id"))
-	if !canonical && notID == nil && !s.NoPython {
-		s.toPython(w, r)
-		return
-	}
 	u, err := s.Who(w, r)
 	if err != nil {
 		s.answer(w, r, nil, err)
@@ -838,9 +817,6 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	case !exists:
 		s.answer(w, r, nil, sessionNotFound)
-		return
-	case !known && !s.NoPython:
-		s.toPython(w, r)
 		return
 	case !known:
 		s.brokenData(w, r, "мастер стола", "session", sid)

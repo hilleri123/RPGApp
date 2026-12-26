@@ -44,7 +44,7 @@ func (s *Server) applicationRoutes(mux *http.ServeMux) {
 		case r.PathValue("what") == "item-requests":
 			s.updateItemRequest(w, r)
 		default:
-			s.toPython(w, r)
+			s.notFound(w, r)
 		}
 	})
 	mux.HandleFunc("DELETE /applications/{application_id}/item-requests/{request_id}", s.deleteItemRequest)

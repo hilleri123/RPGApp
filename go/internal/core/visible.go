@@ -31,7 +31,7 @@ func (s *Server) visibleRoutes(mux *http.ServeMux) {
 		case what == "objects":
 			s.getObjects(w, r)
 		default:
-			s.toPython(w, r)
+			s.notFound(w, r)
 		}
 	})
 }

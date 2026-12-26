@@ -6,69 +6,19 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
-
-	"github.com/gorilla/websocket"
 )
-
-// python — ядро на Python для тестов: отвечает путём и адресом, а на /ws — эхом.
-func python(t *testing.T) *url.URL {
-	t.Helper()
-	upgrade := websocket.Upgrader{}
-	py := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/ws" {
-			conn, err := upgrade.Upgrade(w, r, nil)
-			if err != nil {
-				return
-			}
-			defer conn.Close()
-			kind, msg, err := conn.ReadMessage()
-			if err == nil {
-				_ = conn.WriteMessage(kind, append([]byte("эхо: "), msg...))
-			}
-			return
-		}
-		w.Header().Set("X-Host", r.Host)
-		w.Header().Set("X-Forwarded-For-Seen", r.Header.Get("X-Forwarded-For"))
-		_, _ = io.WriteString(w, "python "+r.Method+" "+r.URL.RequestURI())
-	}))
-	t.Cleanup(py.Close)
-	target, _ := url.Parse(py.URL)
-	return target
-}
 
 func front(t *testing.T) *httptest.Server {
 	t.Helper()
-	s := &Server{Python: python(t), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	s := &Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	return srv
 }
 
-func TestWhatHasNotMovedGoesToPythonAsIs(t *testing.T) {
-	srv := front(t)
-	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/lobby/1/players?x=1", strings.NewReader("{}"))
-	req.Host = "testapp.example"
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	if string(body) != "python POST /api/lobby/1/players?x=1" {
-		t.Fatalf("Python получил не то: %q", body)
-	}
-	if resp.Header.Get("X-Host") != "testapp.example" {
-		t.Fatalf("адрес сайта потерялся: %q", resp.Header.Get("X-Host"))
-	}
-	if resp.Header.Get("X-Forwarded-For-Seen") == "" {
-		t.Fatal("Python не узнал, откуда пришёл запрос")
-	}
-}
-
-func TestMovedHandlerAnswersWithAndWithoutApi(t *testing.T) {
+func TestHandlerAnswersWithAndWithoutApi(t *testing.T) {
 	srv := front(t)
 	for _, path := range []string{"/api/auth/me", "/auth/me"} {
 		resp, err := http.Get(srv.URL + path)
@@ -78,44 +28,29 @@ func TestMovedHandlerAnswersWithAndWithoutApi(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), `"detail":"Не авторизован"`) {
-			t.Fatalf("%s: ответил не Go: %d %s", path, resp.StatusCode, body)
+			t.Fatalf("%s: %d %s", path, resp.StatusCode, body)
 		}
 	}
-	// Тот же путь другим методом в Go не заведён — его разбирает Python.
-	resp, err := http.Post(srv.URL+"/api/auth/me", "application/json", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if string(body) != "python POST /api/auth/me" {
-		t.Fatalf("POST должен уйти в Python: %q", body)
-	}
 }
 
-func TestSocketGoesThroughToPython(t *testing.T) {
+// Незнакомый путь и знакомый путь другим методом — 404, как FastAPI отвечал на незнакомый путь.
+func TestUnknownRouteIsNotFound(t *testing.T) {
 	srv := front(t)
-	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/api/ws", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	if err := conn.WriteMessage(websocket.TextMessage, []byte("привет")); err != nil {
-		t.Fatal(err)
-	}
-	_, msg, err := conn.ReadMessage()
-	if err != nil || string(msg) != "эхо: привет" {
-		t.Fatalf("сокет не дошёл: %q %v", msg, err)
-	}
-}
-
-func TestPythonDownIsBadGateway(t *testing.T) {
-	dead, _ := url.Parse("http://127.0.0.1:1")
-	s := &Server{Python: dead, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/scenarios/full/00000000-0000-0000-0000-000000000000", nil))
-	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "detail") {
-		t.Fatalf("ждали 502 с detail: %d %s", rec.Code, rec.Body)
+	for _, c := range []struct{ method, path string }{
+		{http.MethodGet, "/api/scenarios/full/00000000-0000-0000-0000-000000000000"},
+		{http.MethodPost, "/api/auth/me"},
+		{http.MethodGet, "/.env"},
+	} {
+		req, _ := http.NewRequest(c.method, srv.URL+c.path, nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound || strings.TrimSpace(string(body)) != `{"detail":"Not Found"}` {
+			t.Fatalf("%s %s: %d %s", c.method, c.path, resp.StatusCode, body)
+		}
 	}
 }
 

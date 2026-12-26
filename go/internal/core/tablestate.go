@@ -105,6 +105,7 @@ func (s *Server) tablesState(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
+	s.tablePolled.Store(time.Now().Unix())
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
 	if err != nil {
 		s.answer(w, r, nil, err)

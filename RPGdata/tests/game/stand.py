@@ -35,8 +35,9 @@ APP_ROOT = Path(__file__).resolve().parents[2]
 # Схемы auth-test и transcript-test общие, чистит их часть 0, и тесты transcript живут только в ней.
 PART = int(os.getenv("GAME_TESTS_PART") or 0)
 TEST_DB = f"rpg_test_{PART}" if PART else "rpg_test"
-# Go без Python (CORE_PYTHON=off): ручку, которой у Go нет, он не отдаёт дальше, а отвечает 404.
-NO_PYTHON = os.getenv("CORE_PYTHON", "").lower() == "off"
+# Ядро на Go больше ничего не отдаёт Python: на незнакомую ручку отвечает 404. Python на стенде
+# поднят только как вторая сторона сверочных тестов (test_go_prep.py) и для фикстур.
+NO_PYTHON = True
 REDIS_DB = 9 + PART
 PG_USER = os.getenv("POSTGRES_USER", "postgres")
 PG_PASSWORD = os.getenv("POSTGRES_PASSWORD") or "postgres"
@@ -186,6 +187,12 @@ class Rules:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def do_GET(self) -> None:  # /health: сводка ядра спрашивает, жив ли сервис
+                code = 503 if rules.down else httpx.get(f"http://{RULES_HOST}:{RULES_PORT}{self.path}", timeout=10).status_code
+                self.send_response(code)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
             def _pass(self, raw: bytes) -> tuple[int, bytes]:
                 done = httpx.post(f"http://{RULES_HOST}:{RULES_PORT}{self.path}", content=raw, timeout=10)
                 return done.status_code, done.content
@@ -262,15 +269,16 @@ class Server:
                 [str(CORE_BIN)], cwd=APP_ROOT, stdout=self.log_path.open("ab"), stderr=subprocess.STDOUT, env={
                     **os.environ,
                     "CORE_ADDR": f":{self.port}",
-                    "PYTHON_URL": f"http://127.0.0.1:{self.python_port}",
                     "PGHOST": PG_HOST, "PGUSER": PG_USER, "PGPASSWORD": PG_PASSWORD, "PGDATABASE": TEST_DB,
                     "PGSSLMODE": "disable",
                     "AUTH_URL": AUTH_URL, "AUTH_SECRET_CORE": "dev-auth-core", "COOKIE_SECURE": "0",
                     "REDIS_URL": f"redis://redis:6379/{REDIS_DB}", "RABBIT_URL": self.rabbit_url,
-                    # Тот же ключ, что у Python: им Go входит в Python, когда зовёт его от имени человека.
+                    # Тот же ключ, что у Python: старые входы, подписанные им, Go ещё понимает.
                     "SECRET_KEY": os.environ.get("SECRET_KEY") or DEFAULT_SECRET_KEY,
                     "RULES_URL": self.rules.url, "MEDIA_ROOT": str(self.media), "TRANSCRIPT_URL": TRANSCRIPT_URL,
                     "DEV_FEEDBACK_DIR": str(self.media.parent / f"rpg-game-tests-feedback-{self.port}"),
+                    # Журнал происшествий пишется, но тревоги и сводка в Telegram со стенда не уходят.
+                    "INCIDENT_ALERTS": "off",
                 })
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
@@ -278,8 +286,7 @@ class Server:
                 break
             try:
                 urllib.request.urlopen(f"{self.http}/health", timeout=1).close()
-                # Без Python (CORE_PYTHON=off) Go отвечает сам, не дожидаясь его: сверочным тестам
-                # Python нужен поднятым.
+                # Go отвечает сам, не дожидаясь Python, а сверочным тестам Python нужен поднятым.
                 if self.python_port != self.port:
                     urllib.request.urlopen(f"http://127.0.0.1:{self.python_port}/health", timeout=1).close()
                 return

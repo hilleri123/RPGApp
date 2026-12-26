@@ -6,22 +6,20 @@ import (
 	"net/http"
 	"slices"
 	"sort"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
 
-// Сокет наблюдателя — /session-obs/ws/{code} (routes/websocket/observers.py). Наблюдатель входит
-// без учётной записи, по коду. Сокет держит Go, а за ним, как за сокетом стола, стоит такой же сокет
-// к Python: игру ведёт он. Оболочку observer_init Go собирает рядом и сверяет; клиенту пока уходит
-// ответ Python.
+// Сокет наблюдателя — /session-obs/ws/{code} (было routes/websocket/observers.py). Наблюдатель входит
+// без учётной записи, по коду. observer_init и observer_update собирает Go (observerAlone); почту и
+// Telegram мастера и игроков экран по коду не получает: Python отдавал их всем, кто знает код.
 
 func (s *Server) observerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /session-obs/rooms", s.observerRooms)
 	mux.HandleFunc("GET /session-obs/ws/{code}", func(w http.ResponseWriter, r *http.Request) {
 		if !websocket.IsWebSocketUpgrade(r) {
-			s.toPython(w, r)
+			s.notFound(w, r)
 			return
 		}
 		s.observerSocket(w, r)
@@ -33,100 +31,7 @@ func (s *Server) observerSocket(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	client := &lobbyConn{ws: ws}
-	code := r.PathValue("code")
-	if s.NoPython {
-		s.observerAlone(context.WithoutCancel(r.Context()), code, client, ws)
-		return
-	}
-	up, closeCode := s.dialPython(r, "/session-obs/ws/"+code, nil, false)
-	if up == nil {
-		client.close(closeCode)
-		return
-	}
-	upstream := &lobbyConn{ws: up}
-	ctx := context.WithoutCancel(r.Context())
-	trail := &shadowTrail{}
-
-	stop := make(chan struct{})
-	defer close(stop)
-	go keepAlive(client, stop)
-	_ = ws.SetReadDeadline(time.Now().Add(3 * lobbyPing))
-	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(3 * lobbyPing)) })
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for {
-			kind, raw, err := up.ReadMessage()
-			if err != nil {
-				client.closeWith(closeOf(err))
-				return
-			}
-			if kind == websocket.TextMessage {
-				raw = s.observerFor(ctx, code, trail, slices.Clone(raw))
-			}
-			if client.writeKind(kind, raw) != nil {
-				_ = up.Close()
-				return
-			}
-		}
-	}()
-	for {
-		kind, raw, err := ws.ReadMessage()
-		if err != nil {
-			upstream.closeWith(closeOf(err))
-			break
-		}
-		_ = ws.SetReadDeadline(time.Now().Add(3 * lobbyPing))
-		if upstream.writeKind(kind, raw) != nil {
-			break
-		}
-	}
-	<-done
-	_ = ws.Close()
-	_ = up.Close()
-}
-
-// observerFor — что получит наблюдатель вместо observer_init и observer_update Python: сборку Go,
-// а если Go не взялся — сообщение Python. Почту и Telegram мастера и игроков экран по коду не
-// получает ни в том, ни в другом: Python отдавал их всем, кто знает код. Сверка — в журнал.
-func (s *Server) observerFor(ctx context.Context, code string, trail *shadowTrail, python []byte) []byte {
-	var head struct {
-		MsgType string   `json:"msg_type"`
-		Fields  []string `json:"fields"`
-	}
-	if json.Unmarshal(python, &head) != nil || (head.MsgType != "observer_init" && head.MsgType != "observer_update") {
-		return python
-	}
-	seq := trail.push(python)
-	build := func(ctx context.Context) ([]byte, string, error) {
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		if head.MsgType == "observer_init" {
-			return s.observerInit(ctx, code)
-		}
-		return s.observerUpdate(ctx, code, head.Fields)
-	}
-	if s.PythonShell {
-		go func() {
-			built, session, err := build(ctx)
-			s.shadowVerdict(trail, seq, head.MsgType, session, "observer", head.Fields, "python",
-				heroesByID(built), err, heroesByID(python))
-		}()
-		return python
-	}
-	built, session, err := build(ctx)
-	sent := "go"
-	if err != nil {
-		sent = "python"
-	}
-	go s.shadowVerdict(trail, seq, head.MsgType, session, "observer", head.Fields, sent,
-		heroesByID(built), err, heroesByID(python))
-	if err != nil {
-		return withoutContacts(python)
-	}
-	return withoutContacts(built)
+	s.observerAlone(context.WithoutCancel(r.Context()), r.PathValue("code"), &lobbyConn{ws: ws}, ws)
 }
 
 // withoutContacts — email и telegram_id в session и players становятся null: вид сообщения тот же.

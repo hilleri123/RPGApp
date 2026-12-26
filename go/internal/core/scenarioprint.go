@@ -422,12 +422,8 @@ func (s *Server) exportPDF(w http.ResponseWriter, r *http.Request) {
 		}
 		var v any
 		if json.Unmarshal(n.allowed, &v) != nil || hasObject(v) {
-			// repr словаря зависит от порядка ключей: с Python его печатает он, без Python Go
-			// идёт по тексту колонки (JSON, не jsonb — порядок тот же, что прочёл Python).
-			if !s.NoPython {
-				s.toPython(w, r)
-				return
-			}
+			// repr словаря зависит от порядка ключей: Go идёт по тексту колонки (JSON, не jsonb —
+			// порядок тот же, что прочёл бы Python).
 			text, ok := pyReprRaw(n.allowed)
 			if !ok {
 				s.brokenData(w, r, "кому показана заметка «"+n.name+"»")

@@ -310,7 +310,7 @@ func (s *Server) createRecap(w http.ResponseWriter, r *http.Request) {
 	run := runs[len(runs)-1]
 	runID, err := uuid.Parse(run.ID)
 	if err != nil {
-		s.pythonOr(w, r, nil, func() { s.brokenData(w, r, "id записи стола", "run", run.ID) })
+		s.brokenData(w, r, "id записи стола", "run", run.ID)
 		return
 	}
 	names := map[string]string{}
@@ -330,12 +330,7 @@ func (s *Server) createRecap(w http.ResponseWriter, r *http.Request) {
 		var text, started string
 		name, known := names[x.ParticipantID]
 		if json.Unmarshal(x.Text, &text) != nil || json.Unmarshal(x.Started, &started) != nil || !known {
-			// Python здесь падает (нет имени, текст не строкой): с Python пусть падает он. Без
-			// Python черновик собирается без этой реплики.
-			if !s.NoPython {
-				s.toPython(w, r)
-				return
-			}
+			// Python здесь падал (нет имени, текст не строкой); черновик собирается без этой реплики.
 			s.Log.Error("данные не по модели: реплика записи стола", "run", run.ID, "participant", x.ParticipantID)
 			continue
 		}
@@ -343,10 +338,6 @@ func (s *Server) createRecap(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, started)
-		if err != nil && !s.NoPython {
-			s.toPython(w, r)
-			return
-		}
 		if err != nil {
 			t, ok := pyDatetime(started)
 			if !ok {

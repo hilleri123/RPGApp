@@ -266,7 +266,7 @@ func (s *Server) startCampaignSession(w http.ResponseWriter, r *http.Request) {
 		docRaw, _ := json.Marshal(doc)
 		var found gameLobby
 		if err := json.Unmarshal(docRaw, &found); err != nil {
-			s.pythonOr(w, r, raw, func() { s.brokenData(w, r, "лобби "+*lobbyID, "err", err) })
+			s.brokenData(w, r, "лобби "+*lobbyID, "err", err)
 			return
 		}
 		if found.Master.ID != u.ID {

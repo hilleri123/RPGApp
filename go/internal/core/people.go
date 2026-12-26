@@ -61,6 +61,14 @@ var notSignedIn = failure{status: http.StatusUnauthorized, detail: "Не авт�
 // по второй куке, а новые куки уходят с ответом: картинки, музыка и сокет идут мимо
 // клиента, который умеет обновлять вход сам.
 func (s *Server) Who(w http.ResponseWriter, r *http.Request) (User, error) {
+	u, err := s.who(w, r)
+	if err == nil {
+		noteWho(r, u.ID)
+	}
+	return u, err
+}
+
+func (s *Server) who(w http.ResponseWriter, r *http.Request) (User, error) {
 	access := cookie(r, "access_token")
 	refresh := cookie(r, "refresh_token")
 	if access != "" {
