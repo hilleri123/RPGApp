@@ -219,9 +219,11 @@ services:
     image: redis/redis-stack:latest
     restart: unless-stopped
     environment:
+      # Мир идущих игр живёт только здесь. AOF: сбой стоит секунды игры, а не последних минут.
+      REDIS_ARGS: "--appendonly yes --appendfsync everysec"
       TZ: Europe/Moscow
     volumes:
-      - redis_data:/redis_data
+      - redis_data:/data
     ports:
       - "6606:6379"
     healthcheck:

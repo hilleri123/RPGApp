@@ -2,7 +2,6 @@ package core
 
 import (
 	"archive/zip"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -356,7 +356,7 @@ type archiveFile struct {
 }
 
 // archivePayload — build_archive_payload: файлы JSON по порядку, медиа и предупреждения.
-func (s *Server) archivePayload(ctx context.Context, sc Scenario) ([]archiveFile, map[string][]byte, []string, error) {
+func (s *Server) archivePayload(ctx context.Context, sc Scenario) ([]archiveFile, []string, []string, error) {
 	q := s.DB
 	id := sc.ID
 	scenario, err := s.dumpRows(ctx, q, archScenario, scenarioHidden, "id = $1", id)
@@ -497,7 +497,7 @@ func (s *Server) archivePayload(ctx context.Context, sc Scenario) ([]archiveFile
 		rels = append(rels, rel)
 	}
 	sort.Strings(rels)
-	media := map[string][]byte{}
+	media := []string{}
 	meta := []any{}
 	warnings := []string{}
 	for _, rel := range rels {
@@ -507,13 +507,13 @@ func (s *Server) archivePayload(ctx context.Context, sc Scenario) ([]archiveFile
 			warnings = append(warnings, "missing media file: "+rel)
 			continue
 		}
-		content, readErr := os.ReadFile(disk)
+		sum := sha256.New()
+		size, readErr := copyFile(sum, disk)
 		if readErr != nil {
 			return nil, nil, nil, readErr
 		}
-		media[rel] = content
-		sum := sha256.Sum256(content)
-		meta = append(meta, map[string]any{"path": rel, "sha256": hex.EncodeToString(sum[:]), "size": len(content)})
+		media = append(media, rel)
+		meta = append(meta, map[string]any{"path": rel, "sha256": hex.EncodeToString(sum.Sum(nil)), "size": size})
 	}
 	names := make([]string, len(files))
 	for i, f := range files {
@@ -664,6 +664,16 @@ func (s *Server) exportable(w http.ResponseWriter, r *http.Request) (Scenario, e
 	return sc, err
 }
 
+// copyFile — содержимое файла в dst, не держа его в памяти.
+func copyFile(dst io.Writer, path string) (int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	return io.Copy(dst, f)
+}
+
 func (s *Server) exportArchive(w http.ResponseWriter, r *http.Request) {
 	sc, err := s.exportable(w, r)
 	if err != nil {
@@ -681,8 +691,15 @@ func (s *Server) exportArchive(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
+	// Архив собирается на диске: музыки в сценарии бывает больше, чем у ядра памяти.
+	tmp, err := os.CreateTemp("", "scenario-*.zip")
+	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	zw := zip.NewWriter(tmp)
 	for _, f := range files {
 		fw, err := zw.Create(f.name)
 		if err != nil {
@@ -697,22 +714,25 @@ func (s *Server) exportArchive(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	rels := make([]string, 0, len(media))
-	for rel := range media {
-		rels = append(rels, rel)
-	}
-	sort.Strings(rels)
-	for _, rel := range rels {
+	for _, rel := range media {
 		fw, err := zw.Create("media/" + rel)
 		if err == nil {
-			_, err = fw.Write(media[rel])
+			_, err = copyFile(fw, filepath.Join(s.Media.Root, rel))
 		}
 		if err != nil {
 			s.answer(w, r, nil, err)
 			return
 		}
 	}
-	if err := zw.Close(); err != nil {
+	err = zw.Close()
+	size, seekErr := tmp.Seek(0, io.SeekCurrent)
+	if err == nil {
+		err = seekErr
+	}
+	if err == nil {
+		_, err = tmp.Seek(0, io.SeekStart)
+	}
+	if err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
@@ -734,8 +754,9 @@ func (s *Server) exportArchive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="scenario_%s.zip"; filename*=UTF-8''%s`,
 		sc.ID, pyQuote(filename)))
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(buf.Bytes())
+	_, _ = io.Copy(w, tmp)
 }
 
 // ── загрузка ─────────────────────────────────────────────────────────────────
@@ -1145,17 +1166,12 @@ func (s *Server) importArchive(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
-	body, err := io.ReadAll(f)
-	f.Close()
-	if err != nil {
-		s.answer(w, r, nil, err)
-		return
-	}
-	if len(body) == 0 {
+	defer f.Close()
+	if header.Size == 0 {
 		s.answer(w, r, nil, failure{status: http.StatusBadRequest, detail: "Пустой файл"})
 		return
 	}
-	report, err := s.importZip(r.Context(), body, u.ID)
+	report, err := s.importZip(r.Context(), f, header.Size, u.ID)
 	var bad archiveError
 	if errors.As(err, &bad) {
 		err = failure{status: http.StatusBadRequest, detail: string(bad)}
@@ -1164,8 +1180,8 @@ func (s *Server) importArchive(w http.ResponseWriter, r *http.Request) {
 }
 
 // importZip — import_scenario_archive одной транзакцией; не завели сценарий — откат.
-func (s *Server) importZip(ctx context.Context, body []byte, owner uuid.UUID) (*importReport, error) {
-	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+func (s *Server) importZip(ctx context.Context, body io.ReaderAt, size int64, owner uuid.UUID) (*importReport, error) {
+	zr, err := zip.NewReader(body, size)
 	if err != nil {
 		return nil, archiveError("Файл не является ZIP-архивом")
 	}
@@ -1831,6 +1847,22 @@ func (im *importer) packs() error {
 	return each("template_entity_links", archTplLink, "scenario_template_entity_links", nil, root)
 }
 
+// writeNew — новый файл из потока; недописанный убирается, иначе следующая загрузка сочла бы его готовым.
+func writeNew(dest string, src io.Reader) error {
+	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, src)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(dest)
+	}
+	return err
+}
+
 // mediaFiles — файлы media/… в MEDIA_ROOT; уже лежащие не перезаписываются.
 func (im *importer) mediaFiles() error {
 	root := filepath.Clean(im.s.Media.Root)
@@ -1860,12 +1892,9 @@ func (im *importer) mediaFiles() error {
 		if err != nil {
 			return err
 		}
-		content, err := io.ReadAll(rc)
+		err = writeNew(dest, rc)
 		rc.Close()
 		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(dest, content, 0o644); err != nil {
 			return err
 		}
 		im.created("media_files")

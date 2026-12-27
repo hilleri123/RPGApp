@@ -12,8 +12,8 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// Список идущих игр человека — GET /session (session_manager.list_sessions у Python). Игра, которую
-// Redis уже не держит, закрывается как брошенная и в список не попадает.
+// Список идущих игр человека — GET /session (session_manager.list_sessions у Python). Игра, которой
+// Redis не держит, в список не попадает; закрывает её следующий старт (closeLostApproaches), а не чтение.
 
 func (s *Server) sessionListRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /session", s.listSessions)
@@ -63,7 +63,21 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := s.sessionPreviews(r.Context(), &u.ID)
+	for i := range out {
+		out[i].hideContacts(u.ID)
+	}
 	s.answer(w, r, out, err)
+}
+
+// hideContacts — почта и Telegram в списке видны только свои.
+func (p *sessionPreview) hideContacts(me uuid.UUID) {
+	p.Master = p.Master.publicFor(me)
+	if p.Scenario != nil {
+		p.Scenario.User = p.Scenario.User.publicFor(me)
+	}
+	for i := range p.Players {
+		p.Players[i].User = p.Players[i].User.publicFor(me)
+	}
 }
 
 // sessionPreviews — идущие игры человека; user nil — все (так их видит админ).
@@ -118,12 +132,6 @@ func (s *Server) sessionPreviews(ctx context.Context, user *uuid.UUID) ([]sessio
 			return nil, err
 		}
 		if !live {
-			if _, err := s.DB.Exec(ctx, `UPDATE game_session SET is_active = false,
-					status = CASE WHEN status = 'active' THEN 'finished_forced'::gamesessionstatus ELSE status END,
-					finished_at = coalesce(finished_at, now()) WHERE id = $1 AND is_active`, x.preview.ID); err != nil {
-				return nil, err
-			}
-			s.Log.Info("закрыт брошенный подход", "session", x.preview.ID)
 			continue
 		}
 		p := x.preview

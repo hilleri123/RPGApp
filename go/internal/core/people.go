@@ -306,3 +306,13 @@ func (s *Server) setCookies(w http.ResponseWriter, in session) {
 			HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	}
 }
+
+// publicFor — человек глазами me: у чужого нет почты и Telegram. Оригинал не меняется.
+func (u *userOut) publicFor(me uuid.UUID) *userOut {
+	if u == nil || u.ID == me {
+		return u
+	}
+	o := *u
+	o.Email, o.TelegramID = nil, nil
+	return &o
+}

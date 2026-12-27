@@ -129,7 +129,8 @@ func (s *Server) trySessionAction(ctx context.Context, p *sessionPipe, raw []byt
 			if errors.Is(err, tableBusy) {
 				s.Log.Warn("действие отклонено: стол занят", "session", p.session)
 			} else {
-				s.Log.Error("действие стола упало", "session", p.session, "msg_type", act.kind, "err", err)
+				s.Log.Error("действие стола упало", "session", p.session, "user", p.user.ID, "msg_type", act.kind, "err", err,
+					incidentRaw(raw))
 			}
 			ok, failed = false, true
 		}

@@ -37,7 +37,7 @@ func isImageFile(name string) bool {
 }
 
 func (s *Server) gallery(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Who(w, r); err != nil {
+	if _, err := s.master(w, r); err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
@@ -107,6 +107,11 @@ func (s *Server) uploadImage(folder string) http.HandlerFunc {
 		}
 		if !strings.HasPrefix(file.Header.Get("Content-Type"), "image/") {
 			s.answer(w, r, nil, errBadRequest("File must be an image"))
+			return
+		}
+		// Тип называет клиент, а отдаётся файл по расширению: страница под видом картинки не нужна.
+		if !isImageFile(file.Filename) {
+			s.answer(w, r, nil, errBadRequest("Нужен файл картинки: PNG, JPEG, WebP, GIF или SVG"))
 			return
 		}
 		url, err := s.Media.Save(folder, uuid.NewString(), file)

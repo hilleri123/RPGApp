@@ -11,9 +11,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -28,7 +30,9 @@ import (
 // и всё, чего Go не умеет («нет у Go: …» — отказ клиенту). К нему кладётся слепок: запрос
 // или сообщение сокета как есть, строка game_session и мир игры из Redis, если в записи
 // была сессия. Одинаковые происшествия (отпечаток: вид, сообщение, ручка, статус, тип
-// сообщения) за час сливаются в одну строку со счётчиком, слепок остаётся от первого.
+// сообщения) за час сливаются в одну строку со счётчиком, слепок остаётся от первого. Строка
+// живёт не дольше 6 часов и не переходит через 9:00: ошибка, которая не кончается, напоминает
+// о себе новой тревогой и попадает в каждую сводку.
 //
 // Новое происшествие уходит админам (user.is_admin с telegram_id) через бота, не чаще раза
 // в 10 минут. Каждый день в 9:00 по Москве — сводка: происшествия за сутки, сервисы, игры,
@@ -40,6 +44,7 @@ import (
 
 const (
 	incidentMerge     = time.Hour
+	incidentSpan      = 6 * time.Hour
 	incidentKeep      = 30 * 24 * time.Hour
 	incidentAlertGap  = 10 * time.Minute
 	incidentBodyCap   = 64 << 10
@@ -176,13 +181,27 @@ func (i Incident) fingerprint() string {
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
+// mergeSince — с какого начала строка ещё годится для слияния: не старше 6 часов и той же сводки.
+func mergeSince(at time.Time) time.Time {
+	local := at.In(moscow)
+	digest := time.Date(local.Year(), local.Month(), local.Day(), 9, 0, 0, 0, moscow)
+	if digest.After(at) {
+		digest = digest.AddDate(0, 0, -1)
+	}
+	if since := at.Add(-incidentSpan); since.After(digest) {
+		return since
+	}
+	return digest
+}
+
 func (inc *Incidents) write(ctx context.Context, i Incident) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
+	i.Message, i.Method, i.Path, i.Stack = pgText(i.Message), pgText(i.Method), pgText(i.Path), pgText(i.Stack)
 	fp := i.fingerprint()
 	tag, err := inc.DB.Exec(ctx, `UPDATE ops.incident SET count = count + 1, last_at = $2
-		WHERE id = (SELECT id FROM ops.incident WHERE fingerprint = $1 AND last_at > $3 ORDER BY last_at DESC LIMIT 1)`,
-		fp, i.At, i.At.Add(-incidentMerge))
+		WHERE id = (SELECT id FROM ops.incident WHERE fingerprint = $1 AND last_at > $3 AND first_at >= $4 ORDER BY last_at DESC LIMIT 1)`,
+		fp, i.At, i.At.Add(-incidentMerge), mergeSince(i.At))
 	if err != nil {
 		return err
 	}
@@ -199,12 +218,43 @@ func (inc *Incidents) write(ctx context.Context, i Incident) error {
 		}
 		i.Detail["dropped_before"] = n
 	}
-	_, err = inc.DB.Exec(ctx, `INSERT INTO ops.incident (id, kind, fingerprint, message, method, path, status,
+	insert := func(request, detail, snapshot any) error {
+		_, err := inc.DB.Exec(ctx, `INSERT INTO ops.incident (id, kind, fingerprint, message, method, path, status,
 		session_id, user_id, request, detail, snapshot, stack, first_at, last_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14)`,
-		uuid.New(), i.Kind, fp, cut(i.Message, 2000), i.Method, i.Path, i.Status, i.Session, i.User,
-		incidentJSON(i.Request), incidentJSON(i.Detail), incidentJSON(snapshot), i.Stack, i.At)
+			uuid.New(), i.Kind, fp, cut(i.Message, 2000), i.Method, i.Path, i.Status, i.Session, i.User,
+			incidentJSON(request), incidentJSON(detail), incidentJSON(snapshot), i.Stack, i.At)
+		return err
+	}
+	if err = insert(i.Request, i.Detail, snapshot); err != nil && ctx.Err() == nil {
+		// Лучше происшествие без слепка, чем никакого.
+		err = insert(nil, map[string]any{"write_error": err.Error()}, nil)
+	}
 	return err
+}
+
+// pgText — строка, которую примет Postgres: без нулевого байта и битого UTF-8.
+func pgText(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
+}
+
+// pgValue — то же на любой глубине разобранного JSON.
+func pgValue(v any) any {
+	switch x := v.(type) {
+	case string:
+		return pgText(x)
+	case []any:
+		for i := range x {
+			x[i] = pgValue(x[i])
+		}
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, item := range x {
+			out[pgText(k)] = pgValue(item)
+		}
+		return out
+	}
+	return v
 }
 
 // snapshot — состояние игры на момент записи: строка сессии и мир в Redis.
@@ -250,7 +300,18 @@ func incidentJSON(v any) []byte {
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
-		b, _ = json.Marshal(map[string]string{"unmarshalable": fmt.Sprint(v)})
+		text := fmt.Sprint(v)
+		if raw, ok := v.(json.RawMessage); ok {
+			text = string(raw)
+		}
+		b, _ = json.Marshal(map[string]string{"unmarshalable": text})
+	}
+	var clean any
+	if decodeNumbers(b, &clean) != nil {
+		return b
+	}
+	if out, err := json.Marshal(pgValue(clean)); err == nil {
+		return out
 	}
 	return b
 }
@@ -335,6 +396,9 @@ func (h *incidentHandler) Handle(ctx context.Context, r slog.Record) error {
 		}
 		if holder, _ := ctx.Value(incidentReqKey{}).(*incidentReq); holder != nil {
 			holder.fillFrom(&i)
+			if holder.hold(i) {
+				return h.inner.Handle(ctx, plain)
+			}
 		}
 		h.inc.Record(i)
 	}
@@ -381,6 +445,30 @@ type incidentReq struct {
 	r    *http.Request
 	user atomic.Pointer[uuid.UUID]
 	body *cappedBody
+
+	// Записи журнала этого запроса ждут его ответа: ошибка и вызванный ею 5xx — одно происшествие.
+	mu     sync.Mutex
+	causes []Incident
+	open   bool
+}
+
+// hold придерживает запись до ответа. false — запрос уже закончился (или это сокет).
+func (q *incidentReq) hold(i Incident) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.open {
+		return false
+	}
+	q.causes = append(q.causes, i)
+	return true
+}
+
+func (q *incidentReq) release() []Incident {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	out := q.causes
+	q.causes, q.open = nil, false
+	return out
 }
 
 func (q *incidentReq) fillFrom(i *Incident) {
@@ -412,7 +500,7 @@ var secretKey = regexp.MustCompile(`(?i)pass|token|secret|code`)
 func (q *incidentReq) request() map[string]any {
 	out := map[string]any{"url": q.r.URL.Path}
 	if q.r.URL.RawQuery != "" {
-		out["query"] = q.r.URL.RawQuery
+		out["query"] = redactQuery(q.r.URL.RawQuery)
 	}
 	if q.body == nil || q.body.buf.Len() == 0 {
 		return out
@@ -424,13 +512,29 @@ func (q *incidentReq) request() map[string]any {
 	var v any
 	if err := json.Unmarshal(q.body.buf.Bytes(), &v); err == nil {
 		out["body"] = redact(v)
+	} else if text := q.body.buf.String(); secretKey.MatchString(text) {
+		// Обрезанный или битый JSON по полям не разобрать, а пароль в нём может быть.
+		out["body"] = fmt.Sprintf("скрыто: не разобрано, %d байт", len(text))
 	} else {
-		out["body"] = q.body.buf.String()
+		out["body"] = text
 	}
 	if q.body.cut {
 		out["body_cut"] = true
 	}
 	return out
+}
+
+func redactQuery(raw string) string {
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		return "скрыто: не разобрано"
+	}
+	for k := range q {
+		if secretKey.MatchString(k) {
+			q[k] = []string{"***"}
+		}
+	}
+	return q.Encode()
 }
 
 func redact(v any) any {
@@ -545,8 +649,11 @@ func (inc *Incidents) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		rec := &statusRecorder{ResponseWriter: w}
+		q.open = true
 		defer func() {
+			causes := q.release()
 			if p := recover(); p != nil {
+				inc.recordAll(causes)
 				if p == http.ErrAbortHandler {
 					panic(p)
 				}
@@ -565,11 +672,27 @@ func (inc *Incidents) Middleware(next http.Handler) http.Handler {
 				if r.Pattern != "" {
 					i.Path = r.Pattern
 				}
+				// Первая ошибка журнала и есть причина ответа: отдельной строкой она только удвоила бы счёт.
+				for n, c := range causes {
+					if c.Kind == "error" {
+						c.Detail["cause"] = c.Message
+						i.Detail = c.Detail
+						causes = append(causes[:n:n], causes[n+1:]...)
+						break
+					}
+				}
 				inc.Record(i)
 			}
+			inc.recordAll(causes)
 		}()
 		next.ServeHTTP(rec, r)
 	})
+}
+
+func (inc *Incidents) recordAll(list []Incident) {
+	for _, i := range list {
+		inc.Record(i)
+	}
 }
 
 func (inc *Incidents) panicked(q *incidentReq, p any, status int) {

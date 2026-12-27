@@ -184,13 +184,14 @@ func (s *Server) listScenarios(w http.ResponseWriter, r *http.Request) {
 }
 
 // defaultPack — основной набор шаблонов сценария; нет — заводится (ensure_default_template_set).
+// Набор всегда принадлежит правилам: у сценария без правил его нет, пока их не выберут.
 func defaultPack(ctx context.Context, tx pgx.Tx, scenario uuid.UUID, name string, rule *string) (uuid.UUID, error) {
 	var pack uuid.UUID
 	var packRule string
 	err := tx.QueryRow(ctx, `SELECT p.id, p.rule_id_str FROM scenario_entity_pack_link l JOIN entity_pack p ON p.id = l.pack_id
 		WHERE l.scenario_id = $1 ORDER BY l.order_num LIMIT 1`, scenario).Scan(&pack, &packRule)
 	if err == nil {
-		if rule == nil || packRule != *rule {
+		if rule != nil && packRule != *rule {
 			if _, err := tx.Exec(ctx, `UPDATE entity_pack SET rule_id_str = $2 WHERE id = $1`, pack, rule); err != nil {
 				return pack, err
 			}
@@ -199,6 +200,9 @@ func defaultPack(ctx context.Context, tx pgx.Tx, scenario uuid.UUID, name string
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return pack, err
+	}
+	if rule == nil {
+		return uuid.Nil, nil
 	}
 	pack = uuid.New()
 	if _, err := tx.Exec(ctx, `INSERT INTO entity_pack (id, rule_id_str, name, tags) VALUES ($1, $2, $3, '["default"]')`,
@@ -248,7 +252,9 @@ func (s *Server) getScenario(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return out, err
 		}
-		out.TemplateSetID = &pack
+		if pack != uuid.Nil {
+			out.TemplateSetID = &pack
+		}
 		if err := tx.QueryRow(ctx, `SELECT
 				coalesce((SELECT array_agg(pack_id ORDER BY order_num) FROM scenario_entity_pack_link WHERE scenario_id = $1 AND enabled), '{}'),
 				coalesce((SELECT array_agg(name_pack_id ORDER BY order_num) FROM scenario_name_pack_link WHERE scenario_id = $1 AND enabled), '{}'),

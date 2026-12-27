@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -35,15 +36,23 @@ func (b *Bot) Send(event any) {
 	if b == nil || b.URL == "" {
 		return
 	}
-	body, err := json.Marshal(event)
-	if err != nil {
-		return
-	}
 	go func() {
-		if err := b.publish(body); err != nil {
+		if err := b.Deliver(event); err != nil {
 			b.Log.Warn("событие боту не ушло", "err", err)
 		}
 	}()
+}
+
+// Deliver — отправить и дождаться: ошибка значит, что брокер сообщения не взял.
+func (b *Bot) Deliver(event any) error {
+	if b == nil || b.URL == "" {
+		return errors.New("брокер не настроен")
+	}
+	body, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	return b.publish(body)
 }
 
 func (b *Bot) publish(body []byte) error {

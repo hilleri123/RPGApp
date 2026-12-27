@@ -11,6 +11,12 @@ export class ImagesApiService extends BaseApiClient {
     return images;
   }
 
+  async uploadImage(file: File): Promise<string> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.postMultipart<string>(`${this.endpoint}/general`, form);
+  }
+
 }
 
 export const imagesApiService = new ImagesApiService();

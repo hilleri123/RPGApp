@@ -165,7 +165,7 @@ func (s *Server) broadcastLobby(ctx context.Context, id string) error {
 	}
 	payload := s.lobbyPayload(room, doc)
 	for _, member := range lobbyMembers(doc) {
-		room.send(member, payload)
+		room.send(member, contactsOnlyOf(payload, member))
 	}
 	return nil
 }
@@ -362,7 +362,7 @@ func (s *Server) lobbyMessage(ctx context.Context, id string, room *lobbyRoom, u
 	var kind string
 	_ = json.Unmarshal(msg["msg_type"], &kind)
 	if kind == "request_sync" {
-		room.send(u.ID, s.lobbyPayload(room, doc))
+		room.send(u.ID, contactsOnlyOf(s.lobbyPayload(room, doc), u.ID))
 		return false, nil
 	}
 	action, err := parseLobbyAction(msg)
