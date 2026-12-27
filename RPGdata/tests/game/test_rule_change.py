@@ -10,7 +10,7 @@ import zipfile
 import asyncpg
 import pytest
 import world
-from stand import TEST_DB, Person, pg_dsn
+from stand import TEST_DB, Person, eventually, pg_dsn
 from world import Table
 
 pytestmark = pytest.mark.asyncio
@@ -202,10 +202,52 @@ async def test_template_packs_follow_the_rules(server):
         await gm.close()
 
 
+async def test_new_templates_go_into_the_own_pack(server):
+    """У своего и общего набора один номер по порядку: основным всё равно остаётся свой, а у копии сценария — её собственный."""
+    gm = await master(server)
+    try:
+        prep = await world.build_scenario(gm)
+        own = (await gm.get(f"/scenarios/{prep.id}"))["template_set_id"]
+        await world.add_extras(gm, prep)
+
+        async def main(scenario: str) -> str:
+            return (await gm.get(f"/scenarios/{scenario}"))["template_set_id"]
+
+        async def move_to_the_end(scenario: str, pack: str) -> None:
+            """Строка привязки ложится в таблицу последней, как после любой её правки."""
+            (row,) = await sql("DELETE FROM scenario_entity_pack_link WHERE scenario_id = $1 AND pack_id = $2 RETURNING id, order_num",
+                               uuid.UUID(scenario), uuid.UUID(pack))
+            await sql("INSERT INTO scenario_entity_pack_link (id, scenario_id, pack_id, enabled, order_num) VALUES ($1, $2, $3, true, $4)",
+                      row["id"], uuid.UUID(scenario), uuid.UUID(pack), row["order_num"])
+
+        await move_to_the_end(prep.id, own)
+        assert await main(prep.id) == own, "новые шаблоны ушли бы в общий набор"
+        common = {"description_for_master": "м", "description_for_players": "и", "force": True}
+        await gm.post(f"/template_sets/{own}/npcs", form={"name": "Орк", "data": {"hp": 9}, **common})
+
+        twin = (await gm.post(f"/scenarios/{prep.id}/duplicate", {}))["id"]
+        twin_own = await main(twin)
+        assert twin_own != own, "копия писала бы шаблоны в набор оригинала"
+        copied = await sql("SELECT n.name FROM entity_pack_member m JOIN npc n ON n.id = m.entity_id WHERE m.pack_id = $1", uuid.UUID(twin_own))
+        assert [r["name"] for r in copied] == ["Орк"], "скопирован свой набор, а не общий"
+        shown = sorted(n["name"] for n in await gm.get(f"/scenarios/{twin}/template_npcs"))
+        assert shown == ["Орк", "Тролль"], "шаблоны в копии не двоятся"
+
+        # Копия копии: к набору первой копии привязаны уже двое, как и к набору оригинала.
+        third = await main((await gm.post(f"/scenarios/{twin}/duplicate", {}))["id"])
+        await move_to_the_end(twin, twin_own)
+        assert await main(twin) == twin_own and await main(prep.id) == own and third not in (own, twin_own)
+    finally:
+        await gm.close()
+
+
 async def test_launched_game_keeps_its_rules(server):
     t = Table(server)
     try:
         await t.gather(extras=True)
+        own = (await t.gm.get(f"/scenarios/{t.prep.id}"))["template_set_id"]
+        await t.gm.post(f"/template_sets/{own}/npcs", form={
+            "name": "Орк", "data": {"hp": 9}, "description_for_master": "м", "description_for_players": "и", "force": True})
         await t.start()
         copy_before = await cards(t.launched_id)
         assert copy_before
@@ -217,7 +259,8 @@ async def test_launched_game_keeps_its_rules(server):
         assert (await put(t.gm, t.prep.id, rule_id_str="gumshoe")).status_code == 200
         assert {i: c["data"] for i, c in (await cards(t.launched_id)).items()} == {i: c["data"] for i, c in copy_before.items()}
         shown = await t.gm.get(f"/scenarios/{t.launched_id}/template_npcs")
-        assert {"Тролль"} <= {n["name"] for n in shown}, "шаблоны запущенной игры на месте"
+        assert sorted((n["name"], n["data"]["rule_id_str"]) for n in shown) == [
+            ("Орк", "dungeon_world"), ("Тролль", "dungeon_world")], "шаблоны запущенной игры на месте, и свои, и общие"
 
         # Между сторонами с разными правилами переносится всё, кроме data.
         base = f"/scenarios/{t.launched_id}/entity-lineage"
@@ -271,3 +314,194 @@ async def test_rules_service_down_changes_nothing(server):
         assert now["rule_id_str"] == "dungeon_world" and now["intro"] != "не сохранится", now
     finally:
         await gm.close()
+
+
+def as_client_sends(exposures: list[dict]) -> list[dict]:
+    """Заготовки сцены из ответа карточки в том виде, в каком их шлёт редактор (sceneExposure.ts)."""
+    return [{
+        "id": e["id"], "name": e["name"], "order_num": e["order_num"], "tags": e["tags"] or [],
+        "npc_ids": [n["id"] for n in e["npcs"]], "item_ids": [i["id"] for i in e["items"]],
+        "template_npc_ids": [{"id": x["template_npc"]["id"], "qty": x["qty"]} for x in e["template_npc_links"]],
+        "template_item_ids": [{"id": x["template_item"]["id"], "qty": x["qty"]} for x in e["template_item_links"]],
+        "audio_ids": [{"audio_track_id": a["audio_track_id"]} for a in e["audio_tracks"]],
+        "obstacles": [{k: o[k] for k in ("id", "name", "description_for_master", "description_for_players", "data", "tags")}
+                      for o in e["obstacles"]],
+    } for e in exposures]
+
+
+async def save_place(gm: Person, scenario: str, place: str, **changed):
+    full = await gm.get(f"/scenarios/{scenario}/locations/{place}")
+    body = {"name": full["name"], "description_for_master": full["description_for_master"],
+            "description_for_players": full["description_for_players"], "data": full["data"] or {}, "force": True,
+            "sublocations": [], "scene_exposures": as_client_sends(full["scene_exposures"]), **changed}
+    return await gm.http.put(f"/scenarios/{scenario}/locations/{place}", data={"data": json.dumps(body)})
+
+
+async def test_scene_exposures_survive_the_change(server):
+    """Заготовка сцены с шаблоном из общего набора прежних правил сохраняется и срабатывает за столом."""
+    t = Table(server)
+    try:
+        await t.gather(extras=True)
+        assert (await put(t.gm, t.prep.id, rule_id_str="gumshoe")).status_code == 200
+        saved = await save_place(t.gm, t.prep.id, t.prep.places["лес"])
+        assert saved.status_code == 200 and saved.json().get("ok", True), saved.text
+        await t.start()
+        scene = await t.open_scene("Лес")
+        forest = next(b for b in t.m.all("location") if b["name"] == "Лес")
+        await t.m.act("apply_exposition", scene_id=scene, from_location_id=forest["id"],
+                      exposition_id=forest["scene_exposures"][0]["id"])
+        fresh = await eventually(lambda: [b for b in t.m.all("npc") if b["name"] == "Тролль"], what="тролль вышел на сцену")
+        for body in fresh:
+            assert body["data"]["rule_id_str"] == "gumshoe" and "hp" not in body["data"], body["data"]
+    finally:
+        await t.close()
+
+
+async def test_saved_exposure_keeps_its_obstacles(server):
+    """Раньше каждое сохранение заводило препятствия заново, а прежние строки оставались в сценарии навсегда."""
+    gm = await master(server)
+    try:
+        prep = await world.build_scenario(gm)
+        await world.add_extras(gm, prep)
+        forest, sid = prep.places["лес"], uuid.UUID(prep.id)
+
+        async def rows() -> dict[str, dict]:
+            found = await sql("SELECT id::text, name, data::text AS data, tags::text AS tags FROM obstacle WHERE scenario_id = $1", sid)
+            return {r["id"]: dict(r) for r in found}
+
+        (wood, before), = (await rows()).items()
+        await sql("""UPDATE obstacle SET data = '{"сучья": 3}', tags = '["hidden"]' WHERE id = $1""", uuid.UUID(wood))
+        assert (await put(gm, prep.id, rule_id_str="gumshoe")).status_code == 200
+        full = await gm.get(f"/scenarios/{prep.id}/locations/{forest}")
+        sent = as_client_sends(full["scene_exposures"])
+        sent[0]["obstacles"][0]["name"] = "Бурелом у ручья"
+        sent[0]["obstacles"].append({"id": None, "name": "Ров", "data": {}, "tags": []})
+        for _ in range(2):
+            saved = await save_place(gm, prep.id, forest, scene_exposures=sent)
+            assert saved.status_code == 200, saved.text
+            sent = as_client_sends(saved.json()["location"]["scene_exposures"])
+        now = await rows()
+        assert sorted(r["name"] for r in now.values()) == ["Бурелом у ручья", "Ров"], now
+        assert now[wood]["name"] == "Бурелом у ручья" and json.loads(now[wood]["tags"]) == ["hidden"], now
+        assert (await put(gm, prep.id, rule_id_str="dungeon_world")).status_code == 200
+        assert json.loads((await rows())[wood]["data"])["сучья"] == 3, "прежние поля вернулись и после правки"
+
+        # Убрали из заготовки — строки больше нет; удалили локацию — нет и остальных.
+        sent[0]["obstacles"] = [o for o in sent[0]["obstacles"] if o["name"] == "Ров"]
+        assert (await save_place(gm, prep.id, forest, scene_exposures=sent)).status_code == 200
+        assert [r["name"] for r in (await rows()).values()] == ["Ров"]
+        assert (await gm.http.delete(f"/scenarios/{prep.id}/locations/{forest}")).status_code == 204
+        assert await rows() == {}
+        assert before
+    finally:
+        await gm.close()
+
+
+async def test_campaign_brings_things_into_other_rules(server):
+    """Перенос кампании в сценарий с другими правилами: вещи и NPC приезжают с их чистым листом, а не с чужими полями."""
+    gm = await master(server)
+    try:
+        prep = (await gm.post("/scenarios", {"name": "Дело", "rule_id_str": "gumshoe"}))["id"]
+        camp = (await gm.post("/campaigns", {"name": "Поход", "scenarios": [{"scenario_id": prep, "order_num": 1}]}))["id"]
+        dw = {"hp": 3, "rule_id_str": "dungeon_world"}
+        carry = {"version": 2, "player_user_ids": [], "characters_by_user": {}, "npcs": [
+            {"name": "Пленник", "data": dw, "owned_items": [{"name": "Нож", "data": {"damage": "d6", "rule_id_str": "dungeon_world"}}]}],
+            "items": [{"name": "Карта", "data": {"rule_id_str": "gumshoe", "own": 1}}]}
+        await sql("UPDATE campaign SET carryover_state = $1::json, current_step_index = 1 WHERE id = $2", json.dumps(carry), uuid.UUID(camp))
+        done = await gm.http.post(f"/campaigns/{camp}/start-session", json={"step_index": 0})
+        assert done.status_code == 200, done.text
+        (launched,) = await sql("SELECT launched_scenario_id AS id FROM game_session WHERE id = $1", uuid.UUID(done.json()["session_id"]))
+        now = {c["name"]: c["data"] for c in (await cards(str(launched["id"]))).values()}
+        assert now["Пленник"]["rule_id_str"] == "gumshoe" and "hp" not in now["Пленник"], now["Пленник"]
+        assert now["Нож"]["rule_id_str"] == "gumshoe" and "damage" not in now["Нож"], now["Нож"]
+        assert now["Карта"]["own"] == 1, "своё не тронуто"
+    finally:
+        await gm.close()
+
+
+async def test_open_lobby_follows_the_rules(server):
+    """Правила сменили, пока сценарий выбран в лобби: лобби показывает новые, а заявка по прежним снимается."""
+    t = Table(server)
+    try:
+        await t.gather()
+        hero, app = uuid.uuid4(), uuid.uuid4()
+        await sql("INSERT INTO player_character (id, name, tags, data) VALUES ($1, 'Гость', '[]', '{\"rule_id_str\": \"dungeon_world\"}')", hero)
+        await sql("""INSERT INTO character_application (id, user_id, rule_id_str, name, tags, data, status, created_at, updated_at,
+                         is_result_snapshot, player_character_id)
+                     VALUES ($1, $2, 'dungeon_world', 'Гость', 'null', '{}', 'approved', now(), now(), false, $3)""",
+                  app, uuid.UUID(t.p1.id), hero)
+        lobby = (await t.gm.post("/lobby", {"name": "Вечер", "max_players": 4}))["id"]
+        gm = await t.gm.lobby(lobby, "master")
+        await gm.send("set_lobby_open", is_open=True)
+        await gm.send("select_scenario", scenario_id=t.prep.id)
+        await eventually(lambda: gm.state.get("scenario"), what="сценарий выбран")
+        seats = []
+        for person in (t.p1, t.p2):
+            seat = await person.lobby(lobby, "user")
+            seats.append(seat)
+            await seat.send("user_become_player", player={"name": person.name})
+            await eventually(lambda: any(p["user"]["id"] == person.id for p in gm.state["players"]), what="стал игроком")
+            seat.role = "player"
+        await seats[0].send("select_application_character", application_id=str(app))
+        await seats[1].send("select_character", character_id=t.prep.heroes["Искра"])
+        chosen = lambda p: next(x for x in gm.state["players"] if x["user"]["id"] == p.id).get("character_id")
+        await eventually(lambda: chosen(t.p1) and chosen(t.p2), what="персонажи выбраны")
+        assert (await put(t.gm, t.prep.id, rule_id_str="gumshoe")).status_code == 200
+        await eventually(lambda: gm.state["scenario"]["rule_id_str"] == "gumshoe", what="лобби видит новые правила")
+        assert not chosen(t.p1), "персонаж заявки Dungeon World в GUMSHOE не играет"
+        assert chosen(t.p2) == t.prep.heroes["Искра"], "персонаж сценария остался выбран"
+        assert all(c["data"].get("rule_id_str") == "gumshoe" for c in gm.state["characters"]), gm.state["characters"]
+        for seat in (*seats, gm):
+            await seat.close()
+    finally:
+        await t.close()
+
+
+async def test_hero_of_other_rules_does_not_sit_down(server):
+    """За столом игрок меняет персонажа по своей заявке: по правилам стола — да, по чужим правилам — отказ."""
+    t = Table(server)
+    try:
+        await t.gather()
+        await t.start()
+        made = {}
+        for rule in ("gumshoe", "dungeon_world"):
+            hero, app = uuid.uuid4(), uuid.uuid4()
+            await sql("INSERT INTO player_character (id, name, tags, data) VALUES ($1, $2, '[]', $3::json)",
+                      hero, f"Гость {rule}", json.dumps({"rule_id_str": rule}))
+            await sql("""INSERT INTO character_application (id, user_id, rule_id_str, name, tags, data, status, created_at,
+                             updated_at, is_result_snapshot, player_character_id)
+                         VALUES ($1, $2, $3, 'Гость', 'null', '{}', 'approved', now(), now(), false, $4)""",
+                      app, uuid.UUID(t.p2.id), rule, hero)
+            made[rule] = {"character_id": str(hero), "application_id": str(app)}
+        before = t.b.init["self_player"]["character_id"]
+        await t.b.refuse("player_replace_character", **made["gumshoe"])
+        assert t.b.init["self_player"]["character_id"] == before
+        await t.b.act("player_replace_character", **made["dungeon_world"])
+        await eventually(lambda: t.b.init["self_player"]["character_id"] == made["dungeon_world"]["character_id"], what="новый персонаж")
+    finally:
+        await t.close()
+
+
+async def test_place_edits_leave_the_obstacle_in_the_scene(server):
+    """У сцены своя копия препятствия: сохранение и чистка заготовки посреди игры ни урона, ни его самого не отнимают."""
+    t = Table(server)
+    try:
+        await t.gather(extras=True)
+        await t.start()
+        scene, forest = await t.open_scene("Лес"), t.place("Лес")
+        card = await t.gm.get(f"/scenarios/{t.launched_id}/locations/{forest}")
+        await t.m.act("apply_exposition", scene_id=scene, from_location_id=forest, exposition_id=card["scene_exposures"][0]["id"])
+        wood = lambda: [o for part in ("public", "private") for o in t.m.scene(scene)[part]["obstacles"] if o["name"] == "Бурелом"]
+        (pile,) = await eventually(wood, what="бурелом в сцене")
+        await t.m.act("update_obstacle", scene_id=scene, obstacle={**pile, "data": {**pile["data"], "hp": 2}, "force": True})
+        await eventually(lambda: wood()[0]["data"].get("hp") == 2, what="урон в сцене")
+
+        sent = as_client_sends(card["scene_exposures"])
+        for left in (sent[0]["obstacles"], []):
+            sent[0]["obstacles"] = left
+            saved = await save_place(t.gm, t.launched_id, forest, scene_exposures=sent)
+            assert saved.status_code == 200, saved.text
+            await t.settle()
+            assert [o["data"].get("hp") for o in wood()] == [2], wood()
+    finally:
+        await t.close()

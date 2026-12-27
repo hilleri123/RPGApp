@@ -42,6 +42,42 @@ const activePacks = `(SELECT l.* FROM scenario_entity_pack_link l JOIN entity_pa
 	JOIN scenario s ON s.id = l.scenario_id
 	WHERE coalesce(s.rule_id_str, '') = '' OR coalesce(k.rule_id_str, '') IN ('', s.rule_id_str))`
 
+// ownMark — набор p заведён самому сценарию, а не взят из общих.
+const ownMark = `(coalesce(p.tags, '[]')::jsonb ? 'default' OR p.name LIKE 'Default templates for %')`
+
+// mainPackFirst — порядок наборов сценария (l — привязка, p — набор), первым идёт основной: в него попадают новые
+// шаблоны. Номер почти у всех привязок нулевой, и у Python основным становился случайный. Свой набор важнее общего.
+// У старых копий сценария своих два — её и оригинала, и к набору оригинала привязано больше сценариев.
+const mainPackFirst = `l.order_num, NOT ` + ownMark + `,
+	(SELECT count(*) FROM scenario_entity_pack_link o WHERE o.pack_id = p.id), l.id`
+
+// ownRows — строки table, чьи поля правил ведёт сценарий $1. Персонаж, который есть и в другом сценарии или
+// числится за заявкой игрока, живёт по их правилам.
+func ownRows(table string) string {
+	if table != "player_character" {
+		return `scenario_id = $1`
+	}
+	return `id IN (SELECT character_id FROM character_scenario WHERE scenario_id = $1)
+		AND NOT EXISTS (SELECT 1 FROM character_scenario o WHERE o.character_id = t.id AND o.scenario_id <> $1)
+		AND NOT EXISTS (SELECT 1 FROM character_application a WHERE a.player_character_id = t.id)`
+}
+
+// systemList — системы правил, которые знает ядро, списком для SQL.
+var systemList = func() string {
+	ids := make([]string, 0, len(Systems))
+	for id := range Systems {
+		ids = append(ids, `'`+id+`'`)
+	}
+	slices.Sort(ids)
+	return strings.Join(ids, ", ")
+}()
+
+// foreignMark — data помечена другими, известными ядру правилами: перемаркировать её нельзя, только перевести.
+func foreignMark(mark, to string) bool {
+	_, known := Systems[mark]
+	return known && mark != to
+}
+
 type sheetRow struct {
 	table, entity string
 	id            uuid.UUID
@@ -94,15 +130,11 @@ func (s *Server) changeRules(ctx context.Context, tx pgx.Tx, scenario uuid.UUID,
 
 	var rows []sheetRow
 	for _, k := range ruleSheets {
-		mine, template := `scenario_id = $1`, `scenario_id IS NULL AND `
+		template := `scenario_id IS NULL AND `
 		if k.table == "player_character" {
-			// Персонаж, который есть и в другом сценарии или числится за заявкой игрока, живёт по их правилам.
-			mine = `id IN (SELECT character_id FROM character_scenario WHERE scenario_id = $1)
-				AND NOT EXISTS (SELECT 1 FROM character_scenario o WHERE o.character_id = t.id AND o.scenario_id <> $1)
-				AND NOT EXISTS (SELECT 1 FROM character_application a WHERE a.player_character_id = t.id)`
 			template = ``
 		}
-		if err := readSheets(ctx, tx, &rows, k.table, k.entity, mine, scenario); err != nil {
+		if err := readSheets(ctx, tx, &rows, k.table, k.entity, ownRows(k.table), scenario); err != nil {
 			return err
 		}
 		if k.table == "obstacle" {
@@ -126,19 +158,16 @@ func (s *Server) changeRules(ctx context.Context, tx pgx.Tx, scenario uuid.UUID,
 	return err
 }
 
-// ownPack — основной набор шаблонов сценария, который переедет на новые правила вместе с ним. Копии
-// сценария тоже привязаны к нему, хотя свой набор с такими же шаблонами у них есть: запущенным копиям его
-// переезд не мешает. Если же по нему живёт другая заготовка, сценарий получает собственную копию.
+// ownPack — основной набор шаблонов сценария, который переедет на новые правила вместе с ним. Если по нему живёт
+// кто-то ещё (запущенная игра, прежняя копия сценария), набор остаётся им, а сценарий получает собственную копию.
 func ownPack(ctx context.Context, tx pgx.Tx, scenario uuid.UUID, from string) ([]uuid.UUID, error) {
 	var pack uuid.UUID
 	var shared bool
 	err := tx.QueryRow(ctx, `SELECT p.id, EXISTS (
-				SELECT 1 FROM scenario_entity_pack_link o JOIN scenario s ON s.id = o.scenario_id
-				WHERE o.pack_id = p.id AND o.scenario_id <> $1 AND NOT (coalesce(s.is_session_snapshot, false) AND EXISTS (
-					SELECT 1 FROM scenario_entity_pack_link x WHERE x.scenario_id = o.scenario_id AND x.pack_id <> p.id))) AS shared
+				SELECT 1 FROM scenario_entity_pack_link o WHERE o.pack_id = p.id AND o.scenario_id <> $1) AS shared
 		FROM entity_pack p JOIN scenario_entity_pack_link l ON l.pack_id = p.id AND l.scenario_id = $1
-		WHERE p.rule_id_str = $2 AND (coalesce(p.tags, '[]')::jsonb ? 'default' OR p.name LIKE 'Default templates for %')
-		ORDER BY shared, l.order_num LIMIT 1`, scenario, from).Scan(&pack, &shared)
+		WHERE p.rule_id_str = $2 AND `+ownMark+`
+		ORDER BY shared, `+mainPackFirst+` LIMIT 1`, scenario, from).Scan(&pack, &shared)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return []uuid.UUID{}, nil
 	}
@@ -185,6 +214,9 @@ func (o ordered) split() (rule, own ordered) {
 
 // convertSheets меняет data карточек на data по правилам to.
 func (s *Server) convertSheets(ctx context.Context, tx pgx.Tx, rows []sheetRow, from, to string) error {
+	if len(rows) == 0 {
+		return nil
+	}
 	type foreign struct {
 		Entity string  `json:"entity"`
 		From   string  `json:"from"`
@@ -296,4 +328,84 @@ func (s *Server) adoptSheet(ctx context.Context, tx pgx.Tx, table string, id, so
 		return s.convertSheets(ctx, tx, rows, from, to)
 	}
 	return nil
+}
+
+// adoptForeign переводит карточки сценария, которые приехали с чужими правилами: переносом кампании или в копии
+// заготовки, где такие остались.
+func (s *Server) adoptForeign(ctx context.Context, tx pgx.Tx, scenario uuid.UUID) error {
+	to, err := rulesOf(ctx, tx, scenario)
+	if err != nil || to == "" {
+		return err
+	}
+	var rows []sheetRow
+	for _, k := range ruleSheets {
+		where := ownRows(k.table) + ` AND data->>'rule_id_str' IN (` + systemList + `) AND data->>'rule_id_str' <> (
+			SELECT rule_id_str FROM scenario WHERE id = $1)`
+		if err := readSheets(ctx, tx, &rows, k.table, k.entity, where, scenario); err != nil {
+			return err
+		}
+	}
+	return s.convertSheets(ctx, tx, rows, "", to)
+}
+
+// adoptData — data шаблона чужих правил по правилам to: копия шаблона в игре живёт по правилам сценария.
+func (s *Server) adoptData(ctx context.Context, entity string, data map[string]any, to string) (map[string]any, error) {
+	from, _ := data["rule_id_str"].(string)
+	if to == "" || !foreignMark(from, to) {
+		return data, nil
+	}
+	var got []map[string]any
+	card := map[string]any{"entity": entity, "from": from, "data": data}
+	if err := s.Rules.Ask(ctx, "/convert", map[string]any{"system": to, "cards": []any{card}}, &got); err != nil {
+		return nil, err
+	}
+	if len(got) != 1 {
+		return nil, rulesDown
+	}
+	return got[0], nil
+}
+
+// lobbiesFollowRules — лобби хранит слепок выбранной заготовки. Правила сменились — слепок берём заново, а
+// персонажей заявок снимаем: они сделаны по прежним.
+func (s *Server) lobbiesFollowRules(ctx context.Context, scenario uuid.UUID) error {
+	iter := s.Redis.Scan(ctx, 0, lobbyPrefix+":*", 0).Iterator()
+	for iter.Next(ctx) {
+		id := strings.TrimPrefix(iter.Val(), lobbyPrefix+":")
+		doc, err := s.lobbyDoc(ctx, id)
+		if err != nil || doc == nil || doc.object("scenario").str("id") != scenario.String() {
+			continue
+		}
+		payload, err := s.scenarioByID(ctx, s.DB, scenario)
+		if err != nil {
+			return err
+		}
+		heroes, err := s.heroesOf(ctx, s.DB, scenario)
+		if err != nil {
+			return err
+		}
+		players, err := s.lobbyList(ctx, id, "players")
+		if err != nil {
+			return err
+		}
+		for i, p := range players {
+			if p.str("application_id") != "" {
+				players[i] = p.without("character_id").without("application_id").without("character").set("is_ready", false)
+			}
+		}
+		if err := s.setLobbyList(ctx, id, "players", players); err != nil {
+			return err
+		}
+		for _, f := range []struct {
+			name  string
+			value any
+		}{{"scenario", payload}, {"characters", heroes}, {"imported_characters", []any{}}} {
+			if err := s.setLobbyField(ctx, id, f.name, f.value); err != nil {
+				return err
+			}
+		}
+		if err := s.broadcastLobby(ctx, id); err != nil {
+			return err
+		}
+	}
+	return iter.Err()
 }

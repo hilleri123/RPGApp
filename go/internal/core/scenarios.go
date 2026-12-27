@@ -193,7 +193,7 @@ func defaultPack(ctx context.Context, tx pgx.Tx, scenario uuid.UUID, name string
 	err := tx.QueryRow(ctx, `SELECT p.id, p.rule_id_str,
 			EXISTS (SELECT 1 FROM scenario_entity_pack_link o WHERE o.pack_id = p.id AND o.scenario_id <> $1)
 		FROM scenario_entity_pack_link l JOIN entity_pack p ON p.id = l.pack_id
-		WHERE l.scenario_id = $1 ORDER BY (p.rule_id_str IS DISTINCT FROM $2), l.order_num LIMIT 1`, scenario, rule).
+		WHERE l.scenario_id = $1 ORDER BY (p.rule_id_str IS DISTINCT FROM $2), `+mainPackFirst+` LIMIT 1`, scenario, rule).
 		Scan(&pack, &packRule, &shared)
 	// Набор с другими правилами, по которому играют и другие, не трогаем: сценарию заведём свой.
 	if err == nil && rule != nil && packRule != *rule && shared {
@@ -559,6 +559,11 @@ func (s *Server) updateScenario(w http.ResponseWriter, r *http.Request) {
 	})
 	if err == nil {
 		s.notify(ctx, sc, []string{"timeline"}, nil)
+		if rule != nil {
+			if err := s.lobbiesFollowRules(ctx, id); err != nil {
+				s.Log.Warn("лобби не узнало о новых правилах сценария", "scenario", id, "err", err)
+			}
+		}
 	}
 	s.answer(w, r, out, err)
 }

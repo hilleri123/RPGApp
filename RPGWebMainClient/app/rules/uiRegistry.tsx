@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { RulesActionHandlerStub, RulesDataEditorStub, RulesDataViewer } from './mock';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { UI_LOADERS } from './loaders';
 import { RulesUI } from './types';
 import DefaultActionLaunchButton from '@/app/components/session/common/actions/DefaultActionLaunchButton';
@@ -34,6 +34,29 @@ function dynFromRules<P>(
       return fallback as any;
     }
   }, { ssr: false }) as any;
+}
+
+
+/**
+ * Есть ли у системы хоть один из экранов. Пока её код грузится — нет: блок лучше показать чуть позже, чем
+ * показать и убрать.
+ */
+export function useHasRulesScreen(system: string | null | undefined, ...names: (keyof RulesUI)[]): boolean {
+  const [has, setHas] = useState(false);
+  const wanted = names.join(',');
+  useEffect(() => {
+    let alive = true;
+    setHas(false);
+    const loader = system ? UI_LOADERS[system] : undefined;
+    loader?.().then(
+      (m) => alive && setHas(wanted.split(',').some((name) => Boolean(m?.[name]))),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [system, wanted]);
+  return has;
 }
 
 

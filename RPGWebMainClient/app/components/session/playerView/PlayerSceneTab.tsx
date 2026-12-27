@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { useHasRulesScreen } from '@/app/rules/uiRegistry';
 import { usePlayerSessionWebSocket } from '@/app/services/hooks/usePlayerSessionWebSocket';
 import { ContextActions } from '@/app/components/common/DraggableSquare';
 import { SessionEntityDialogs } from '@/app/components/session/common/SessionEntityDialogs';
@@ -33,7 +34,7 @@ export default function PlayerSceneTab({ sessionId }: PlayerSceneTabProps) {
   const entityDialogs = useSessionEntityDialogs();
 
   const SceneDataView = rulesUI?.SceneDataView;
-  const canRenderView = typeof SceneDataView === 'function';
+  const hasSceneView = useHasRulesScreen(session?.rule_id_str, 'SceneDataView');
 
   const players: Player[] = session?.players ?? [];
 
@@ -164,13 +165,11 @@ export default function PlayerSceneTab({ sessionId }: PlayerSceneTabProps) {
           />
         </div>
 
-        {canRenderView ? (
+        {hasSceneView && SceneDataView ? (
           <div className="space-y-4 mt-4">
             <SceneDataView scene={scene} players={players} data={scene.data ?? {}} />
           </div>
-        ) : (
-          <div className="text-xs text-white/50 mt-4">У этих правил нет полей сцены.</div>
-        )}
+        ) : null}
 
         <div className="space-y-4 mt-4">
           <div>

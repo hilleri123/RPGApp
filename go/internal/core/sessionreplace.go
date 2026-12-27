@@ -64,17 +64,18 @@ func (s *Server) replaceCharacter(ctx context.Context, w *liveWorld, user, chara
 			return false, nil
 		}
 		var owner uuid.UUID
-		var status string
+		var status, system string
 		var pc *uuid.UUID
-		err := s.DB.QueryRow(ctx, `SELECT user_id, status::text, player_character_id FROM character_application WHERE id = $1`,
-			*app).Scan(&owner, &status, &pc)
+		err := s.DB.QueryRow(ctx, `SELECT user_id, status::text, player_character_id, rule_id_str FROM character_application WHERE id = $1`,
+			*app).Scan(&owner, &status, &pc, &system)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
 		}
 		if err != nil {
 			return false, err
 		}
-		if owner != user || status != "approved" || pc == nil || *pc != character {
+		// Персонаж других правил за этим столом не заиграет: в списке замены таких нет, отказываем и по прямому сообщению.
+		if owner != user || status != "approved" || pc == nil || *pc != character || w.rule != "" && system != w.rule {
 			return false, nil
 		}
 	}

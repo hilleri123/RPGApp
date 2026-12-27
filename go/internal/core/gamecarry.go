@@ -48,7 +48,8 @@ func orName(name *string, fallback string) string {
 	return *name
 }
 
-// carryStamp — stamp_entity_data(data or {}, rule or rule_id_str из самих данных).
+// carryStamp — stamp_entity_data(data or {}, rule or rule_id_str из самих данных). У Python пометку прошлого шага
+// перебивали правила нового, и чужие поля оставались; такие карточки переводит adoptForeign.
 func carryStamp(raw json.RawMessage, rule *string) string {
 	var data ordered
 	if rawTruthy(raw) {
@@ -59,11 +60,9 @@ func carryStamp(raw json.RawMessage, rule *string) string {
 	if rule != nil {
 		stamp = *rule
 	}
-	if stamp == "" {
-		var own string
-		if json.Unmarshal(data.get("rule_id_str"), &own) == nil {
-			stamp = strings.TrimSpace(own)
-		}
+	var own string
+	if json.Unmarshal(data.get("rule_id_str"), &own) == nil && (stamp == "" || foreignMark(own, stamp)) {
+		stamp = strings.TrimSpace(own)
 	}
 	if stamp != "" {
 		v, _ := json.Marshal(stamp)

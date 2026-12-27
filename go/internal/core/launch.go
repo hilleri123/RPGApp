@@ -109,6 +109,9 @@ func (s *Server) launchPrep(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return result{}, err
 		}
+		if err := s.adoptForeign(ctx, tx, c.dst); err != nil {
+			return result{}, err
+		}
 		party, err := defaultParty(ctx, tx, c.dst)
 		if err != nil {
 			return result{}, err
@@ -191,6 +194,9 @@ func (s *Server) duplicateScenario(w http.ResponseWriter, r *http.Request) {
 		}
 		c, err := cloneScenario(ctx, tx, id, title, u.ID, false)
 		if err != nil {
+			return scenarioOut{}, err
+		}
+		if err := s.adoptForeign(ctx, tx, c.dst); err != nil {
 			return scenarioOut{}, err
 		}
 		if err := c.copyTemplateSet(); err != nil {

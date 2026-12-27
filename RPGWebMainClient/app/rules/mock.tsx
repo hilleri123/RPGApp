@@ -1,6 +1,9 @@
 import { ActionHandlerProps } from "./types";
 
+/** Поля правил, для которых у системы нет своего экрана. Пустые показывать незачем. */
 export function RulesDataViewer({ data }: { data: any }) {
+  const filled = Object.keys(data ?? {}).some((key) => key !== 'rule_id_str' && !key.startsWith('_'));
+  if (!filled) return null;
   return (
     <pre className="text-xs bg-black/30 border border-gray-700 rounded-md p-2 overflow-x-auto">
       {JSON.stringify(data ?? {}, null, 2)}

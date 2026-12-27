@@ -56,7 +56,8 @@ export function ScenarioProvider({
   children,
 }: React.PropsWithChildren<{ scenarioId: string }>) {
   const [scenario, setScenario] = useState<ScenarioWithCounts | null>(null);
-  const [loading, setLoading] = useState(false);
+  // С загрузки, а не с пустого места: иначе до первого ответа видно «не найдено».
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
   const [todos, setTodos] = useState<ScenarioTodo[]>([]);

@@ -8,9 +8,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// inFactory — условие npcIn/itemIn/characterIn: шаблон этого вида из включённого набора сценария $2.
+// inFactory — условие npcIn/itemIn/characterIn: шаблон этого вида из включённого набора сценария $2. Набор чужих
+// правил мастеру не предлагают, но заготовка сцены могла сослаться на него раньше: такой шаблон переводится.
 func inFactory(setKind string) string {
-	return `id IN (SELECT m.entity_id FROM ` + activePacks + ` l JOIN entity_pack_member m ON m.pack_id = l.pack_id
+	return `id IN (SELECT m.entity_id FROM scenario_entity_pack_link l JOIN entity_pack_member m ON m.pack_id = l.pack_id
 		WHERE l.scenario_id = $2 AND l.enabled IS TRUE AND m.entity_kind = '` + setKind + `')`
 }
 
@@ -92,6 +93,9 @@ func (t *templateCloner) copy(ctx context.Context, tx pgx.Tx, kind string, templ
 		return uuid.Nil, false, nil
 	}
 	if err != nil {
+		return uuid.Nil, false, err
+	}
+	if f.Data, err = s.adoptData(ctx, kind, f.Data, orDefault(t.sc.RuleID, "")); err != nil {
 		return uuid.Nil, false, err
 	}
 	res, err := s.check(ctx, *t.sc, kind, f)

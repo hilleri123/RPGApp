@@ -367,11 +367,18 @@ func (s *Server) deleteStoryBeat(w http.ResponseWriter, r *http.Request) {
 		if err := launchedDeletable(e.Scenario, source); err != nil {
 			return struct{}{}, err
 		}
+		obstacles, err := ownerObstacles(ctx, tx, "story_beat_id", id)
+		if err != nil {
+			return struct{}{}, err
+		}
 		// Как SQLAlchemy: вложенные узлы остаются без родителя.
 		if _, err := tx.Exec(ctx, `UPDATE story_beat SET parent_story_beat_id = NULL WHERE parent_story_beat_id = $1`, id); err != nil {
 			return struct{}{}, err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM story_beat WHERE id = $1`, id); err != nil {
+			return struct{}{}, err
+		}
+		if err := dropLooseObstacles(ctx, tx, obstacles); err != nil {
 			return struct{}{}, err
 		}
 		return struct{}{}, TouchEdited(ctx, tx, e.Scenario.ID)
