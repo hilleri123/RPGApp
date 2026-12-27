@@ -3,6 +3,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { Music2, Volume2, VolumeX } from 'lucide-react';
+import { testPlayer } from '@/app/services/testPlayer';
 import { create } from 'zustand';
 import { usePlayerSessionWebSocket } from '@/app/services/hooks/usePlayerSessionWebSocket';
 import { cutOf, watchCut, withinCut } from '@/app/components/audio/cutPlayback';
@@ -17,7 +18,8 @@ type AudioPlayerStore = {
 
 export const useAudioPlayerStore = create<AudioPlayerStore>((set) => ({
   localVolume: 1.0,
-  muted: false,
+  // Окна пробной игры открыты рядом с мастером: играли бы хором.
+  muted: testPlayer() !== null,
   setLocalVolume: (localVolume) => set({ localVolume }),
   toggleMute: () => set((s) => ({ muted: !s.muted })),
 }));

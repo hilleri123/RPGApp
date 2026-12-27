@@ -12,7 +12,7 @@ export default function LocationMapPage() {
   if (!scenarioId || !locationId) return null;
 
   return (
-    <div className="min-h-screen bg-gray-900 text-white flex flex-col">
+    <div className="theme-root min-h-screen bg-gray-900 text-white flex flex-col">
       <div className="px-6 py-4 text-lg font-semibold border-b border-gray-800">Карта локации</div>
       <div className="flex-1 overflow-y-auto px-6 py-4">
         <LocationMapEditor

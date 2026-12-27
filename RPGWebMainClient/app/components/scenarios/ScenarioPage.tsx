@@ -30,6 +30,7 @@ import { useActivateWorkTags } from '@/app/services/stores/workTags';
 import { ScenarioSettingsTab } from './tabs/ScenarioSettingsTab';
 import { ScenarioTableArchive } from './tabs/ScenarioTableArchive';
 import { ScenarioSearch } from './ScenarioSearch';
+import { TestTableButton } from './TestTableButton';
 import { useUrlTab } from '@/app/services/hooks/useUrlTab';
 import { ScenarioPlayersTab } from './tabs/ScenarioPlayersTab';
 import { ScenarioMark } from '@/app/components/scenarios/ScenarioMark';
@@ -97,7 +98,7 @@ export default function ScenarioPage() {
   const NoteIcon     = TYPE_ICONS.note;
 
   return (
-    <div className="min-h-screen bg-gray-900">
+    <div className="theme-root min-h-screen bg-gray-900">
       <Header
         section={`${canEditEntities ? 'Редактирование' : 'Просмотр'}: ${scenario.name}`}
         sectionMark={<ScenarioMark name={scenario.name} iconUrl={scenario.icon_url} color={scenario.color} size="sm" />}
@@ -136,7 +137,10 @@ export default function ScenarioPage() {
         ) : null}
         <div className="mb-3 flex items-start justify-between gap-3">
           <ScenarioWorkTags scenarioId={scenario.id} />
-          <ScenarioSearch scenarioId={scenario.id} onNavigate={(tab) => setActiveTab(tab)} />
+          <div className="flex items-center gap-2">
+            {canEditEntities && !scenario.is_session_snapshot ? <TestTableButton scenarioId={scenario.id} /> : null}
+            <ScenarioSearch scenarioId={scenario.id} onNavigate={(tab) => setActiveTab(tab)} />
+          </div>
         </div>
         <Tabs
           value={activeTab}

@@ -310,7 +310,7 @@ func (s *Server) apiScenarios(w http.ResponseWriter, r *http.Request) {
 	if slices.Contains(c.scopes, "launched") {
 		shown = `(is_session_snapshot IS false OR lifecycle_status IS DISTINCT FROM 'closed')`
 	}
-	rows, err := s.DB.Query(ctx, `SELECT `+apiScenarioCols+` FROM scenario WHERE `+shown+`
+	rows, err := s.DB.Query(ctx, `SELECT `+apiScenarioCols+` FROM scenario WHERE `+shown+` AND test_owner_id IS NULL
 		ORDER BY name, is_session_snapshot`)
 	if err != nil {
 		s.answer(w, r, nil, err)

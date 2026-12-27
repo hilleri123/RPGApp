@@ -1,6 +1,7 @@
 import { BaseApiClient, toWebSocketUrl } from './base';
 import { GameSessionPreview } from '../types/session';
 import { SessionFinishResponse } from '../types/campaign';
+import { withTestPlayer } from '../testPlayer';
 
 export class SessionApiService extends BaseApiClient {
   private readonly endpoint = '/session';
@@ -35,7 +36,7 @@ export class SessionApiService extends BaseApiClient {
     this.get(`${this.endpoint}/${sessionId}/theme`);
 
   openWebSocket(sessionId: string): WebSocket {
-    return new WebSocket(toWebSocketUrl(`${this.baseURL}${this.endpoint}/ws/${sessionId}`));
+    return new WebSocket(toWebSocketUrl(withTestPlayer(`${this.baseURL}${this.endpoint}/ws/${sessionId}`)));
   }
 }
 

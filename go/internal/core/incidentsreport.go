@@ -248,7 +248,7 @@ func (s *Server) incidentReport(ctx context.Context) (string, error) {
 	}
 
 	var games, pending int
-	_ = s.DB.QueryRow(ctx, `SELECT count(*) FROM game_session WHERE status = 'active'`).Scan(&games)
+	_ = s.DB.QueryRow(ctx, `SELECT count(*) FROM game_session WHERE status = 'active' AND NOT is_test`).Scan(&games)
 	_ = s.DB.QueryRow(ctx, `SELECT count(*) FROM outbox_event`).Scan(&pending)
 	fmt.Fprintf(&b, "\nИгр идёт: %d · событий в outbox ждёт отправки: %d", games, pending)
 	if s.Media != nil && s.Media.Root != "" {

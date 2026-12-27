@@ -1,5 +1,6 @@
 // app/scenarios/[scenarioId]/layout.tsx
 import { ScenarioProvider } from '@/app/components/scenarios/ScenarioContext';
+import { ScenarioTheme } from '@/app/components/scenarios/ScenarioTheme';
 import { ScenarioCommentButton } from '@/app/components/scenarios/ScenarioCommentButton';
   
 export default async function ScenarioLayout({
@@ -12,8 +13,10 @@ export default async function ScenarioLayout({
   const { id } = await params;
   return (
     <ScenarioProvider scenarioId={id}>
-      {children}
-      <ScenarioCommentButton />
+      <ScenarioTheme>
+        {children}
+        <ScenarioCommentButton />
+      </ScenarioTheme>
     </ScenarioProvider>
   );
 }

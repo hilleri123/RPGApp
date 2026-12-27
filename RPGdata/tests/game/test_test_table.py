@@ -1,0 +1,163 @@
+"""Пробная игра мастера: настоящий стол с подставными игроками, после которого ничего не остаётся."""
+
+from __future__ import annotations
+
+import uuid
+
+import asyncpg
+import httpx
+import pytest
+import websockets
+import world
+from stand import TEST_DB, Person, Seat, eventually, pg_dsn
+
+pytestmark = pytest.mark.asyncio
+
+TABLES = ("scenario", "game_session", "player", "user", "player_character", "npc", "location", "game_item", "note",
+          "inventory", "wallet", "session_scene", "session_log_line", "object_change", "visibility_member",
+          "outbox_event", "map_object_polygon", "scene_exposure", "roll_record", "character_application")
+
+
+async def counts() -> dict[str, int]:
+    conn = await asyncpg.connect(pg_dsn(TEST_DB))
+    try:
+        return {t: await conn.fetchval(f'SELECT count(*) FROM "{t}"') for t in TABLES}
+    finally:
+        await conn.close()
+
+
+async def sql(query: str, *args):
+    conn = await asyncpg.connect(pg_dsn(TEST_DB))
+    try:
+        return await conn.fetchval(query, *args)
+    finally:
+        await conn.close()
+
+
+class Double:
+    """Окно подставного игрока: куки мастера, но назвалось игроком."""
+
+    def __init__(self, owner: Person, user_id: str) -> None:
+        self.owner, self.id = owner, user_id
+        self.server, self.sockets = owner.server, owner.sockets
+        self.headers = {"X-Test-Player": user_id}
+        self.http = httpx.AsyncClient(base_url=owner.server.http, timeout=30, cookies=owner.http.cookies, headers=self.headers)
+
+    def cookie(self) -> str:
+        return self.owner.cookie()
+
+    async def get(self, path: str):
+        done = await self.http.get(path)
+        assert done.status_code < 300, done.text
+        return done.json()
+
+
+class DoubleSeat(Seat):
+    async def open(self) -> "DoubleSeat":
+        real = websockets.connect
+        try:
+            websockets.connect = lambda url, **kw: real(f"{url}?test_player={self.person.id}", **kw)
+            return await super().open()
+        finally:
+            websockets.connect = real
+
+
+async def test_test_table_leaves_nothing(server):
+    gm = await Person(server, f"Мастер {uuid.uuid4().hex[:6]}").sign_up(master=True)
+    stranger = await Person(server, f"Чужой {uuid.uuid4().hex[:6]}").sign_up(master=True)
+    try:
+        prep = await world.build_scenario(gm)
+        path = f"/scenarios/{prep.id}/test-table"
+        assert await gm.get(path) == {"test_table": None}
+        before, prep_before = await counts(), await gm.get(f"/scenarios/{prep.id}")
+        assert (await stranger.http.post(path, json={})).status_code == 403
+        for wrong in (0, 5, "два"):
+            assert (await gm.http.post(path, json={"players": wrong})).status_code == 422
+
+        game = (await gm.post(path, {"players": 2}))["test_table"]
+        sid, players = game["session_id"], game["players"]
+        assert len(players) == 2 and players[0]["character_name"], game
+        assert (await gm.get(path))["test_table"] == game
+
+        # Окно игрока — это игрок, но только в руках своего мастера.
+        one = Double(gm, players[0]["user_id"])
+        assert (await one.get("/auth/me"))["id"] == one.id
+        assert (await gm.get("/auth/me"))["id"] == gm.id
+        for who, target in ((stranger, one.id), (gm, stranger.id), (gm, "мусор-id")):
+            seen = await who.http.get("/auth/me", params={"test_player": target})
+            assert seen.status_code == 410, seen.text
+        assert (await one.http.post(path, json={})).status_code == 403
+
+        master = await gm.sit(sid, "master")
+        seat = await DoubleSeat(one, sid, "player").open()
+        assert master.init and seat.init, (master.messages, seat.messages)
+        clone = await sql("SELECT launched_scenario_id::text FROM game_session WHERE id = $1", uuid.UUID(sid))
+        place = await sql("SELECT id::text FROM location WHERE scenario_id = $1 ORDER BY name LIMIT 1", uuid.UUID(clone))
+        await master.act("add_scene", location_id=place)
+        await eventually(lambda: master.all("scene"), what="сцена у мастера")
+
+        # Правка персонажа за столом остаётся в копии; перенести её в заготовку нельзя.
+        npc = await sql("SELECT id::text FROM npc WHERE scenario_id = $1 LIMIT 1", uuid.UUID(clone))
+        body = {"entity_type": "npc", "entity_id": npc}
+        changed = await gm.http.post(f"/scenarios/{clone}/entity-lineage/patch",
+                                     json={**body, "side": "current", "fields": {"name": "Подменыш"}})
+        assert changed.status_code == 200, changed.text
+        for call, extra in (("sync", {"direction": "to_prep"}), ("patch", {"side": "prep", "fields": {"name": "Беда"}})):
+            no = await gm.http.post(f"/scenarios/{clone}/entity-lineage/{call}", json={**body, **extra})
+            assert no.status_code == 409, no.text
+
+        # Правку своего персонажа игрок видит сразу и дочитывает как обычный игрок.
+        hero = await sql("SELECT character_id::text FROM player WHERE user_id = $1", uuid.UUID(one.id))
+        renamed = await gm.http.post(f"/scenarios/{clone}/entity-lineage/patch", json={
+            "entity_type": "character", "entity_id": hero, "side": "current", "fields": {"name": "Пробный герой"}})
+        assert renamed.status_code == 200, renamed.text
+        await eventually(lambda: (seat.one("player_character", hero) or {}).get("name") == "Пробный герой",
+                         what="правка дошла до игрока")
+
+        # Нигде, кроме редактора, пробной игры не видно.
+        assert sid not in str(await gm.get("/session"))
+        assert clone not in str(await gm.get("/launched-scenarios"))
+        lobby = (await gm.post("/lobby", {"name": "Проба", "max_players": 4}))["id"]
+        found = await gm.http.get(f"/lobby/{lobby}/user_search", params={"q": "Пробный"})
+        assert found.status_code == 200 and found.json() == [], found.text
+        assert (await gm.http.post(f"/sessions/{sid}/table/ticket")).status_code == 409
+
+        # Конец со стола: окно игрока узнаёт сразу, а в базе всё как было.
+        ended = await gm.http.post(f"/session/{sid}/finish", json={"forced": False})
+        assert ended.status_code == 200 and ended.json()["status"] == "finished", ended.text
+        await eventually(lambda: any(m.get("msg_type") == "session_finished" for m in seat.messages), what="конец у игрока")
+        assert await gm.get(path) == {"test_table": None}
+        assert (await one.http.get("/auth/me")).status_code == 410
+        assert await counts() == before
+        assert await gm.get(f"/scenarios/{prep.id}") == prep_before
+        await one.http.aclose()
+    finally:
+        await stranger.close()
+        await gm.close()
+
+
+async def test_new_test_table_replaces_old_one(server):
+    gm = await Person(server, f"Мастер {uuid.uuid4().hex[:6]}").sign_up(master=True)
+    try:
+        prep = await world.build_scenario(gm)
+        path = f"/scenarios/{prep.id}/test-table"
+        before = await counts()
+        first = (await gm.post(path, {}))["test_table"]
+        master = await gm.sit(first["session_id"], "master")
+        # Игроков больше, чем персонажей: лишние садятся без персонажа.
+        second = (await gm.post(path, {"players": 4}))["test_table"]
+        assert len(second["players"]) == 4 and second["session_id"] != first["session_id"]
+        await eventually(lambda: any(m.get("msg_type") == "session_finished" for m in master.messages), what="старая кончилась")
+        assert await sql("SELECT count(*) FROM game_session WHERE id = $1", uuid.UUID(first["session_id"])) == 0
+
+        done = await gm.http.delete(path)
+        assert done.status_code == 200 and done.json() == {"test_table": None}, done.text
+        assert await counts() == before
+        assert (await gm.http.delete(path)).status_code == 200, "закончить нечего — не ошибка"
+
+        # Заготовку после пробы можно удалить: связанных игр у неё нет.
+        await gm.post(path, {})
+        assert (await gm.http.delete(path)).status_code == 200
+        assert (await gm.http.delete(f"/scenarios/{prep.id}")).status_code == 204
+    finally:
+        await gm.close()

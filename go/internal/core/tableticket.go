@@ -43,7 +43,8 @@ func (s *Server) sessionTableTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	var master *uuid.UUID
 	var active *bool
-	err = s.DB.QueryRow(r.Context(), `SELECT master_id, is_active FROM game_session WHERE id = $1`, id).Scan(&master, &active)
+	var test bool
+	err = s.DB.QueryRow(r.Context(), `SELECT master_id, is_active, is_test FROM game_session WHERE id = $1`, id).Scan(&master, &active, &test)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		err = failure{status: http.StatusNotFound, detail: "Сессия не найдена"}
@@ -52,6 +53,8 @@ func (s *Server) sessionTableTicket(w http.ResponseWriter, r *http.Request) {
 		err = failure{status: http.StatusForbidden, detail: "Только мастер этой сессии"}
 	case active == nil || !*active:
 		err = failure{status: http.StatusConflict, detail: "Игра закончена"}
+	case test:
+		err = testNoMeetings
 	}
 	if err != nil {
 		s.answer(w, r, nil, err)

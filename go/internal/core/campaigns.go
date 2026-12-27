@@ -363,7 +363,7 @@ func (s *Server) campaignProfile(w http.ResponseWriter, r *http.Request) {
 			CASE WHEN c.id IS NULL THEN NULL ELSE (SELECT count(*)::int FROM campaign_scenario l WHERE l.campaign_id = c.id) END,
 			g.created_at, g.finished_at, g.master_id IS NOT DISTINCT FROM $1, coalesce(g.is_active, false)
 		FROM game_session g LEFT JOIN campaign c ON c.id = g.campaign_id
-		WHERE g.master_id = $1 OR EXISTS (SELECT 1 FROM player p WHERE p.game_session_id = g.id AND p.user_id = $1)
+		WHERE NOT g.is_test AND (g.master_id = $1 OR EXISTS (SELECT 1 FROM player p WHERE p.game_session_id = g.id AND p.user_id = $1))
 		ORDER BY g.created_at DESC LIMIT 100`, u.ID)
 	if err != nil {
 		s.answer(w, r, nil, err)

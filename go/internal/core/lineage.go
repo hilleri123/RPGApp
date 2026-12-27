@@ -260,6 +260,17 @@ func (s *Server) ensurePrep(w http.ResponseWriter, r *http.Request) {
 // Ошибка сервиса — 400; ответ — связка, прочитанная заново.
 func (s *Server) lineageWrite(ctx context.Context, u User, targets []*uuid.UUID, kind string, sid, eid uuid.UUID,
 	change func(pgx.Tx) error) (lineageOut, error) {
+	here, err := s.scenario(ctx, s.DB, sid)
+	if err != nil {
+		return lineageOut{}, err
+	}
+	if here.IsTest {
+		for _, t := range targets {
+			if t != nil && *t != sid {
+				return lineageOut{}, testKeepsPrep
+			}
+		}
+	}
 	touched := make([]Scenario, 0, len(targets))
 	ids := make([]uuid.UUID, 0, len(targets))
 	for _, t := range targets {

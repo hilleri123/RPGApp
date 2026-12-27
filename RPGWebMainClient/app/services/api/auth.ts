@@ -1,6 +1,7 @@
 import { BaseApiClient } from './base';
 import { LoginRequest, RegisterRequest, AuthResponse, User } from '../types/auth';
 import { refreshAccessToken } from './tokenRefresh';
+import { testPlayer } from '../testPlayer';
 
 export class AuthApiService extends BaseApiClient {
   private readonly USER_KEY = 'current_user';
@@ -98,6 +99,8 @@ export class AuthApiService extends BaseApiClient {
   }
 
   async logout(): Promise<void> {
+    // Куки общие: выход подставного игрока вывел бы самого мастера.
+    if (testPlayer()) return;
     try {
       await fetch(`${this.baseURL}/auth/logout`, {
         method: 'POST',
@@ -121,7 +124,7 @@ export class AuthApiService extends BaseApiClient {
   }
 
   getCurrentUserFromStorage(): User | null {
-    if (typeof window === 'undefined') return null;
+    if (typeof window === 'undefined' || testPlayer()) return null;
     try {
       const userStr = localStorage.getItem(this.USER_KEY);
       return userStr ? JSON.parse(userStr) : null;
@@ -131,7 +134,7 @@ export class AuthApiService extends BaseApiClient {
   }
 
   private setUser(user: User): void {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && !testPlayer()) {
       localStorage.setItem(this.USER_KEY, JSON.stringify(user));
     }
   }
@@ -142,7 +145,7 @@ export class AuthApiService extends BaseApiClient {
   }
 
   private clearUser(): void {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && !testPlayer()) {
       localStorage.removeItem(this.USER_KEY);
     }
   }
@@ -156,7 +159,7 @@ export class AuthApiService extends BaseApiClient {
 
   // auth.ts
   public saveUser(user: User): void {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && !testPlayer()) {
       localStorage.setItem(this.USER_KEY, JSON.stringify(user));
     }
   }
