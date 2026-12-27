@@ -301,7 +301,8 @@
   - поднимает своё ядро на Go и Python на соседнем порту;
   - ходит через Go, как браузер на проде;
   - подменяет правила посредником, который умеет «лечь»;
-  - у каждой части своя база `rpg_test_N` и своя база Redis.
+  - у каждой части своя база `rpg_test_N` и своя база Redis;
+  - `transcript-test` один на всех и спрашивает только ядро части 0, а игру, которой оно не знает, стирает. Тесты, которые в него ходят, держать в части 0.
 - Сверочные тесты (`test_go_prep.py`) шлют один и тот же запрос или сообщение сокета в Go и напрямую в Python и сравнивают ответы. Где Go отвечает иначе нарочно (Python падал), тест говорит это сам.
 - `cd go && go test -p 2 ./...` — тесты Go, у правил есть образцы в `testdata`.
 - Бот: `docker run --rm -v "$PWD/telegram-bot:/src:ro" -w /src -e PYTHONPATH=/src rpgapp-telegram-bot sh -c "pip install -q pytest pytest-asyncio; python -m pytest -q -p no:cacheprovider tests"`.

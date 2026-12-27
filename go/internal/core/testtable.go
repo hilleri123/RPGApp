@@ -277,12 +277,11 @@ func (s *Server) dropTests(ctx context.Context, where string, arg any) error {
 	if err != nil {
 		return err
 	}
+	var failed error // одна неудача не мешает убрать остальные
 	for _, g := range games {
-		if err := s.dropTest(ctx, g, uuid.Nil); err != nil {
-			return err
-		}
+		failed = errors.Join(failed, s.dropTest(ctx, g, uuid.Nil))
 	}
-	return nil
+	return failed
 }
 
 // dropTest стирает пробную игру: сессию, копию сценария, подставных игроков и мир в Redis. Окна узнают
@@ -295,20 +294,12 @@ func (s *Server) dropTest(ctx context.Context, session, except uuid.UUID) error 
 	defer release()
 	s.sayFinished(session, except)
 	clone, err := inTx(ctx, s, func(tx pgx.Tx) (*uuid.UUID, error) {
-		var clone uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT launched_scenario_id FROM game_session WHERE id = $1 AND is_test FOR UPDATE`, session).Scan(&clone)
+		var clone, owner uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT c.id, c.test_owner_id FROM game_session g JOIN scenario c ON c.id = g.launched_scenario_id
+			WHERE g.id = $1 AND g.is_test FOR UPDATE OF g`, session).Scan(&clone, &owner)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil // стёрли раньше нас
 		}
-		if err != nil {
-			return nil, err
-		}
-		rows, err := tx.Query(ctx, `SELECT u.id FROM "user" u JOIN player p ON p.user_id = u.id
-			WHERE p.game_session_id = $1 AND u.test_owner_id IS NOT NULL`, session)
-		if err != nil {
-			return nil, err
-		}
-		people, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 		if err != nil {
 			return nil, err
 		}
@@ -337,7 +328,9 @@ func (s *Server) dropTest(ctx context.Context, session, except uuid.UUID) error 
 		if err := dropScenario(ctx, tx, clone); err != nil {
 			return nil, err
 		}
-		_, err = tx.Exec(ctx, `DELETE FROM "user" WHERE id = ANY($1)`, people)
+		// Не по списку игроков: выгнанного со стола в нём уже нет.
+		_, err = tx.Exec(ctx, `DELETE FROM "user" u WHERE u.test_owner_id = $1
+			AND NOT EXISTS (SELECT 1 FROM player p WHERE p.user_id = u.id)`, owner)
 		return &clone, err
 	})
 	if err != nil || clone == nil {

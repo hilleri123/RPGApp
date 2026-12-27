@@ -17,10 +17,10 @@ run() { # run <имя> <номер части> <аргументы pytest…>
 game() { printf 'tests/game/test_%s.py ' "$@"; }
 
 run unit 0 tests --ignore=tests/game & jobs=($!)
-run game-0 0 $(game auth transcript master_api blades_and_john) & jobs+=($!)
+run game-0 0 $(game auth transcript master_api blades_and_john go_reports) & jobs+=($!)
 run game-1 1 $(game access actions concurrency connection table) & jobs+=($!)
 run game-2 2 tests/game $(printf -- '--ignore=tests/game/test_%s.py ' \
-  auth transcript master_api blades_and_john access actions concurrency connection table speed) & jobs+=($!)
+  auth transcript master_api blades_and_john go_reports access actions concurrency connection table speed) & jobs+=($!)
 failed=0
 for job in "${jobs[@]}"; do wait "$job" || failed=1; done
 run speed 0 tests/game/test_speed.py || failed=1

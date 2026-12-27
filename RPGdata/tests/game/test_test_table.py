@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import asyncpg
@@ -159,5 +160,56 @@ async def test_new_test_table_replaces_old_one(server):
         await gm.post(path, {})
         assert (await gm.http.delete(path)).status_code == 200
         assert (await gm.http.delete(f"/scenarios/{prep.id}")).status_code == 204
+    finally:
+        await gm.close()
+
+
+async def test_kicked_double_and_forgotten_game_are_erased(server):
+    """Выгнанный игрок стирается вместе с игрой, а забытую игру ядро убирает само."""
+    gm = await Person(server, f"Мастер {uuid.uuid4().hex[:6]}").sign_up(master=True)
+    try:
+        prep = await world.build_scenario(gm)
+        path = f"/scenarios/{prep.id}/test-table"
+        before = await counts()
+        game = (await gm.post(path, {"players": 2}))["test_table"]
+        master = await gm.sit(game["session_id"], "master")
+        out = await sql("SELECT id::text FROM player WHERE user_id = $1", uuid.UUID(game["players"][0]["user_id"]))
+        await master.act("kick_player", player_id=out)
+        assert await sql("SELECT count(*) FROM player WHERE id = $1", uuid.UUID(out)) == 0
+
+        # Свежую игру уборка не трогает, старую стирает: ядро убирает и сразу при старте.
+        server.stop(front=True)
+        server.start()
+        assert (await gm.get(path))["test_table"]["session_id"] == game["session_id"]
+        await sql("UPDATE game_session SET created_at = now() - interval '13 hours' WHERE id = $1", uuid.UUID(game["session_id"]))
+        server.stop(front=True)
+        server.start()
+
+        for _ in range(50):
+            if await counts() == before:
+                break
+            await asyncio.sleep(0.2)
+        assert await counts() == before
+        assert await gm.get(path) == {"test_table": None}
+    finally:
+        await gm.close()
+
+
+async def test_test_table_keeps_suggested_tags(server):
+    """Лобби, созданное во время пробы, подсказывает теги прошлой настоящей игры, а не пробной."""
+    gm = await Person(server, f"Мастер {uuid.uuid4().hex[:6]}").sign_up(master=True)
+    try:
+        prep = await world.build_scenario(gm)
+        tag = (await gm.post(f"/scenarios/{prep.id}/tags", {"key": "swiss", "label": "Швейцария"}))["key"]
+        played = uuid.uuid4()
+        await sql("""INSERT INTO game_session (id, name, master_id, scenario_id, is_active, status, created_at, default_tags)
+                     VALUES ($1, 'Вечер', $2, $3, false, 'active', now() - interval '1 day', $4::text::json)""",
+                  played, uuid.UUID(gm.id), uuid.UUID(prep.id), f'["{tag}"]')
+        await gm.post(f"/scenarios/{prep.id}/test-table", {})
+        lobby = (await gm.post("/lobby", {"name": "Настоящая", "max_players": 4}))["id"]
+        seat = await gm.lobby(lobby, "master")
+        await seat.send("select_scenario", scenario_id=prep.id)
+        await eventually(lambda: seat.state.get("session_tags") == [tag], what="тег прошлого вечера")
+        assert (await gm.http.delete(f"/scenarios/{prep.id}/test-table")).status_code == 200
     finally:
         await gm.close()
