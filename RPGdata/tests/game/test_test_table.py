@@ -213,3 +213,33 @@ async def test_test_table_keeps_suggested_tags(server):
         assert (await gm.http.delete(f"/scenarios/{prep.id}/test-table")).status_code == 200
     finally:
         await gm.close()
+
+
+@pytest.mark.parametrize("rule", [None, "dungeon_world", "gumshoe", "gumshoe_with_tasks", "blades_in_the_dark", "everyone_is_john"])
+async def test_empty_scenario_can_be_tried(server, rule):
+    """Кнопку нажмут и на пустой заготовке: без персонажей, локаций и даже без системы правил."""
+    gm = await Person(server, f"Мастер {uuid.uuid4().hex[:6]}").sign_up(master=True)
+    try:
+        prep = (await gm.post("/scenarios", {"name": "Пустой", "data": {}, **({"rule_id_str": rule} if rule else {})}))["id"]
+        assert (await gm.http.get(f"/scenarios/{prep}")).status_code == 200
+        path = f"/scenarios/{prep}/test-table"
+        before = await counts()
+        game = (await gm.post(path, {"players": 2}))["test_table"]
+        sid = game["session_id"]
+        assert [p["character_name"] for p in game["players"]] == [None, None]
+        master = await gm.sit(sid, "master")
+        one = Double(gm, game["players"][0]["user_id"])
+        seat = await DoubleSeat(one, sid, "player").open()
+        assert master.init and seat.init, (master.messages, seat.messages)
+        for who in (gm, one):
+            for part in ("visible", "theme"):
+                seen = await who.http.get(f"/session/{sid}/{part}")
+                assert seen.status_code == 200, (part, seen.text)
+        for p in await sql("SELECT array_agg(id::text) FROM player WHERE game_session_id = $1", uuid.UUID(sid)):
+            await master.act("kick_player", player_id=p)
+        assert (await gm.get(path))["test_table"]["players"] == []
+        assert (await gm.http.delete(path)).status_code == 200
+        assert await counts() == before
+        await one.http.aclose()
+    finally:
+        await gm.close()
