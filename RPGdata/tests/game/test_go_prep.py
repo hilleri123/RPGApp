@@ -4242,14 +4242,19 @@ async def test_clone_answers_like_python(server):
             same(go, py, f"запуск: {what}")
 
         # Копия мастеру: со своим набором шаблонов.
+        main_pack = (await gm.get(f"/scenarios/{prep.id}"))["template_set_id"]
         for what, kwargs in {"с именем": {"json": {"name": "Дубль"}}, "пустое тело": {"json": {}}, "без тела": {},
                              "null": {"json": None}}.items():
             go, py = await twin.both("POST", f"/scenarios/{prep.id}/duplicate", **kwargs)
             assert go.status_code == py.status_code == 201, (what, go.text, py.text)
             strip = lambda body: {k: v for k, v in body.items() if k not in ("id", "created")}  # noqa: E731
             assert strip(go.json()) == strip(py.json()), f"копия: {what}:\n{differ(strip(go.json()), strip(py.json()))}"
-            same_dump(await copy_dump(conn, go.json()["id"], prep.id), await copy_dump(conn, py.json()["id"], prep.id),
-                      f"копия: {what}")
+            go_dump, py_dump = await copy_dump(conn, go.json()["id"], prep.id), await copy_dump(conn, py.json()["id"], prep.id)
+            # У Python копия привязана ещё и к своему набору оригинала: шаблоны в ней двоились, а новые уходили в оригинал.
+            theirs = [r for r in py_dump["scenario_entity_pack_link"] if r["pack_id"] == main_pack]
+            assert theirs and not [r for r in go_dump["scenario_entity_pack_link"] if r["pack_id"] == main_pack], what
+            py_dump["scenario_entity_pack_link"] = [r for r in py_dump["scenario_entity_pack_link"] if r not in theirs]
+            same_dump(go_dump, py_dump, f"копия: {what}")
 
         # Шаблоны основного набора: Python тут падает (tags передаётся дважды), Go копирует.
         await fill_primary_pack(conn, prep)

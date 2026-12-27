@@ -72,6 +72,13 @@ func stamp(col string) string {
 		ELSE %[1]s END`, col)
 }
 
+// stampSheet — stamp для полей правил: data другой системы остаётся со своей пометкой, её потом переводит
+// adoptForeign.
+func stampSheet(col string) string {
+	return fmt.Sprintf(`CASE WHEN json_typeof(%[1]s) = 'object' AND %[1]s->>'rule_id_str' IN (%[2]s) THEN %[1]s ELSE %[3]s END`,
+		col, systemList, stamp(col))
+}
+
 // register заносит в карту строки выборки: старый id → новый.
 func register(kind, from string) string {
 	return fmt.Sprintf(`INSERT INTO clone_map (old, new, kind) SELECT s.id, gen_random_uuid(), '%s' %s
@@ -176,7 +183,7 @@ func cloneScenario(ctx context.Context, tx pgx.Tx, src uuid.UUID, name string, o
 	}
 	err := c.runAll(
 		register("obstacle", `FROM obstacle s WHERE s.scenario_id = :src`),
-		copyRows("obstacle", "obstacle", obstacleCols, map[string]string{"scenario_id": ":dst", "data": stamp("s.data")}),
+		copyRows("obstacle", "obstacle", obstacleCols, map[string]string{"scenario_id": ":dst", "data": stampSheet("s.data")}),
 
 		register("location", srcLocations),
 		copyRows("location", "location", locationCols, map[string]string{
@@ -187,14 +194,14 @@ func cloneScenario(ctx context.Context, tx pgx.Tx, src uuid.UUID, name string, o
 			"source_location_id": remap("s.source_location_id"), "target_location_id": remap("s.target_location_id")}),
 
 		register("npc", `FROM npc s WHERE s.scenario_id = :src`),
-		copyRows("npc", "npc", npcCols, map[string]string{"scenario_id": ":dst", "data": stamp("s.data")}),
+		copyRows("npc", "npc", npcCols, map[string]string{"scenario_id": ":dst", "data": stampSheet("s.data")}),
 
 		register("item", `FROM game_item s WHERE s.scenario_id = :src`),
-		copyRows("game_item", "item", itemCols, map[string]string{"scenario_id": ":dst", "data": stamp("s.data")}),
+		copyRows("game_item", "item", itemCols, map[string]string{"scenario_id": ":dst", "data": stampSheet("s.data")}),
 
 		register("character", srcHeroes),
 		copyRows("player_character", "character", heroCols, map[string]string{
-			"data": stamp("s.data"), "location_id": remap("s.location_id"), "bound_user_id": "NULL"}),
+			"data": stampSheet("s.data"), "location_id": remap("s.location_id"), "bound_user_id": "NULL"}),
 		`INSERT INTO character_scenario (character_id, scenario_id, origin)
 			SELECT new, :dst, 'native' FROM clone_map WHERE kind = 'character'`,
 
@@ -337,20 +344,26 @@ func columnsWith(alias string, cols []string, override map[string]string) string
 }
 
 // copyTemplateSet — _copy_owned_template_sets: копия получает свой основной набор заготовок
-// (первый по порядку у источника) с копиями его NPC, предметов и персонажей. Заготовки сцен
-// копии потом ссылаются на новые шаблоны.
+// (основной у источника) с копиями его NPC, предметов и персонажей. Заготовки сцен копии потом ссылаются на
+// новые шаблоны. У Python копия оставалась привязана и к набору оригинала: шаблоны в ней двоились, а новые
+// попадали в оригинал. Здесь её набор встаёт на место прежнего; общий набор остаётся.
 func (c *cloner) copyTemplateSet() error {
 	var pack uuid.UUID
 	var packRule *string
-	err := c.tx.QueryRow(c.ctx, `SELECT p.id, p.rule_id_str FROM `+activePacks+` l JOIN entity_pack p ON p.id = l.pack_id
-		WHERE l.scenario_id = $1 ORDER BY l.order_num ASC LIMIT 1`, c.src).Scan(&pack, &packRule)
+	var own bool
+	err := c.tx.QueryRow(c.ctx, `SELECT p.id, p.rule_id_str, `+ownMark+` FROM `+activePacks+` l JOIN entity_pack p ON p.id = l.pack_id
+		WHERE l.scenario_id = $1 ORDER BY `+mainPackFirst+` LIMIT 1`, c.src).Scan(&pack, &packRule, &own)
 	if err == pgx.ErrNoRows {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return c.copyPack(pack, uuid.New(), packRule)
+	if err := c.copyPack(pack, uuid.New(), packRule); err != nil || !own {
+		return err
+	}
+	_, err = c.tx.Exec(c.ctx, `DELETE FROM scenario_entity_pack_link WHERE scenario_id = $1 AND pack_id = $2`, c.dst, pack)
+	return err
 }
 
 // copyPack — набор pack с копиями шаблонов под номером fresh: он привязан к c.dst, и заготовки сцен c.dst

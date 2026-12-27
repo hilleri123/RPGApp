@@ -26,7 +26,8 @@ function fmtBytes(n?: number | null) {
 export default function AudioLibraryPage({ exposureId = null }: Props) {
   const [items, setItems] = useState<AudioTrack[]>([]);
   const [linked, setLinked] = useState<ExposureAudioLink[]>([]);
-  const [loading, setLoading] = useState(false);
+  // С загрузки, а не с пустого места: иначе до первого ответа видно «не найдено».
+  const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
 
   const [search, setSearch] = useState('');

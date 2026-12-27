@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Panel from './Panel';
 
 import type { Scene } from '@/app/services/types/session';
+import { useHasRulesScreen } from '@/app/rules/uiRegistry';
 import { useSessionWebSocket } from '@/app/services/hooks/useSessionWebSocket';
 import { useParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -21,10 +22,14 @@ export default function SceneRulesPanel({ scene }: Props) {
   const SceneDataView = rulesUI?.SceneDataView;
   const SceneDataEditor = rulesUI?.SceneDataEditor;
 
+  const hasScreen = useHasRulesScreen(session?.rule_id_str, 'SceneDataView', 'SceneDataEditor');
+
   const [open, setOpen] = useState(false);
 
   const canRenderView = typeof SceneDataView === 'function';
   const canRenderEditor = typeof SceneDataEditor === 'function';
+
+  if (!hasScreen) return null; // у этих правил нет полей сцены
 
   return (
     <Panel

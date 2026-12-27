@@ -1,12 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { ApiError } from '@/app/services/api/base';
 import { preparedSeedsApi, type PreparedSeed } from '@/app/services/api/preparedSeeds';
 
 const listeners = new Set<() => void>();
 // Последний известный запас по сессии: окно хода открывается уже с ним и сразу берёт жест,
 // не дожидаясь своей загрузки списка.
 const known = new Map<string, PreparedSeed[]>();
+// Игры, где человек не игрок (мастер): запаса у него нет, и спрашивать на каждый ход незачем.
+const notPlaying = new Set<string>();
 
 export function notifyPreparedSeedsChanged() {
   listeners.forEach((listener) => listener());
@@ -30,10 +33,14 @@ export function usePreparedSeeds(sessionId: string | undefined) {
       setItems([]);
       return;
     }
+    if (notPlaying.has(sessionId)) return;
     try {
       const rows = await preparedSeedsApi.list(sessionId);
       setItems(Array.isArray(rows) ? rows : []);
-    } catch {
+    } catch (e) {
+      // Обрыв сети запаса не отнимает: остаётся последний известный.
+      if (!(e instanceof ApiError) || e.status !== 404) return;
+      notPlaying.add(sessionId);
       setItems([]);
     }
   }, [sessionId, setItems]);

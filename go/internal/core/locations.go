@@ -856,6 +856,10 @@ func (s *Server) deleteLocation(w http.ResponseWriter, r *http.Request) {
 		if err := s.notInPlay(ctx, e.Scenario, &id, nil); err != nil {
 			return struct{}{}, err
 		}
+		obstacles, err := ownerObstacles(ctx, tx, "location_id", id)
+		if err != nil {
+			return struct{}{}, err
+		}
 		// Как SQLAlchemy: вложенные места, ведущие сюда объекты карт и персонажи отвязываются.
 		for _, sql := range []string{
 			`UPDATE location SET parent_location_id = NULL WHERE parent_location_id = $1`,
@@ -866,6 +870,9 @@ func (s *Server) deleteLocation(w http.ResponseWriter, r *http.Request) {
 			if _, err := tx.Exec(ctx, sql, id); err != nil {
 				return struct{}{}, err
 			}
+		}
+		if err := dropLooseObstacles(ctx, tx, obstacles); err != nil {
+			return struct{}{}, err
 		}
 		return struct{}{}, TouchEdited(ctx, tx, e.Scenario.ID)
 	})

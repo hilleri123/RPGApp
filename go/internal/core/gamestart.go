@@ -205,6 +205,9 @@ func (s *Server) launchAndStart(ctx context.Context, tx pgx.Tx, plan startPlan) 
 			return uuid.Nil, err
 		}
 	}
+	if err := s.adoptForeign(ctx, tx, launched); err != nil {
+		return uuid.Nil, err
+	}
 	party, err := defaultParty(ctx, tx, launched)
 	if err != nil {
 		return uuid.Nil, err

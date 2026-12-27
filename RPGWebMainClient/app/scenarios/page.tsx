@@ -48,7 +48,8 @@ export default function ScenariosListPage() {
     setSort(value as ScenarioSort);
     localStorage.setItem(SORT_KEY, value);
   };
-  const [loading, setLoading] = useState(false);
+  // С загрузки, а не с пустого места: иначе до первого ответа видно «не найдено».
+  const [loading, setLoading] = useState(true);
   const ruleLabel = useRuleSystemLabels();
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [exportingArchiveId, setExportingArchiveId] = useState<string | null>(null);

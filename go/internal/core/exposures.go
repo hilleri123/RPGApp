@@ -518,6 +518,7 @@ type qtyLink struct {
 }
 
 type obstacleIn struct {
+	id                    *uuid.UUID
 	name, master, players *string
 	tags                  []string
 	data                  map[string]any
@@ -573,7 +574,7 @@ func readExposures(b *Body) []exposureIn {
 		x.templateItems = readQtyLinks(e, "template_item_ids")
 		for _, o := range e.Objects("obstacles") {
 			o.Required("name")
-			in := obstacleIn{name: o.Str("name", false), tags: o.Strs("tags"),
+			in := obstacleIn{id: o.UUID("id"), name: o.Str("name", false), tags: o.Strs("tags"),
 				master: o.Str("description_for_master", true), players: o.Str("description_for_players", true),
 				data: o.Object("data")}
 			x.obstacles = append(x.obstacles, in)
@@ -594,12 +595,13 @@ func readExposures(b *Body) []exposureIn {
 
 var errBadRequest = func(detail string) error { return failure{status: http.StatusBadRequest, detail: detail} }
 
-// templateIDs — шаблоны, доступные сценарию: из включённых наборов и привязанные напрямую.
+// templateIDs — шаблоны, доступные сценарию: из включённых наборов и привязанные напрямую. Наборы чужих правил
+// тоже считаются: заготовка, где их шаблон остался после смены правил, должна сохраняться.
 func templateIDs(ctx context.Context, tx pgx.Tx, scenario uuid.UUID, kind string) ([]uuid.UUID, error) {
 	var ids []uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT id), '{}') FROM (
 			SELECT m.entity_id AS id FROM entity_pack_member m
-			JOIN `+activePacks+` p ON p.pack_id = m.pack_id AND p.enabled
+			JOIN scenario_entity_pack_link p ON p.pack_id = m.pack_id AND p.enabled
 			WHERE p.scenario_id = $1 AND m.entity_kind = $2
 			UNION SELECT entity_id FROM scenario_template_entity_link
 			WHERE scenario_id = $1 AND entity_kind = $2 AND enabled) t`, scenario, kind).Scan(&ids)
@@ -658,10 +660,15 @@ func syncExposures(ctx context.Context, tx pgx.Tx, r *http.Request, scenario uui
 			keep = append(keep, *e.id)
 		}
 	}
+	had, err := ownerObstacles(ctx, tx, column, owner)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM scene_exposure WHERE `+column+` = $1 AND NOT (id = ANY($2))`,
 		owner, keepList(keep)); err != nil {
 		return err
 	}
+	free := slices.Clone(had)
 	var location, storyBeat *uuid.UUID
 	if column == "location_id" {
 		location = &owner
@@ -744,8 +751,22 @@ func syncExposures(ctx context.Context, tx pgx.Tx, r *http.Request, scenario uui
 				}
 			}
 		}
-		// Препятствия заготовки Python каждый раз заводит заново.
+		// Препятствие, которое уже было у владельца, правится на месте. Python каждый раз заводил его заново, а
+		// прежняя строка оставалась в сценарии навсегда и ехала в каждую его копию.
 		for _, o := range e.obstacles {
+			if at := indexOf(free, o.id); at >= 0 {
+				free = slices.Delete(free, at, at+1)
+				if _, err := tx.Exec(ctx, `UPDATE obstacle SET name = $2, description_for_master = $3,
+					description_for_players = $4, data = $5, tags = $6 WHERE id = $1`,
+					*o.id, strings.TrimSpace(*o.name), o.master, o.players, jsonText(o.data), jsonText(orEmpty(o.tags))); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO scene_exposure_obstacle (scene_exposure_id, obstacle_id) VALUES ($1, $2)`,
+					id, *o.id); err != nil {
+					return err
+				}
+				continue
+			}
 			oid := uuid.New()
 			tags, err := NewTags(ctx, tx, r, scenario, orEmpty(o.tags))
 			if err != nil {
@@ -775,7 +796,35 @@ func syncExposures(ctx context.Context, tx pgx.Tx, r *http.Request, scenario uui
 			}
 		}
 	}
-	return nil
+	return dropLooseObstacles(ctx, tx, had)
+}
+
+func indexOf(ids []uuid.UUID, id *uuid.UUID) int {
+	if id == nil {
+		return -1
+	}
+	return slices.Index(ids, *id)
+}
+
+// ownerObstacles — препятствия заготовок локации или сюжетной точки.
+func ownerObstacles(ctx context.Context, tx pgx.Tx, column string, owner uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := tx.Query(ctx, `SELECT DISTINCT l.obstacle_id FROM scene_exposure_obstacle l
+		JOIN scene_exposure e ON e.id = l.scene_exposure_id WHERE e.`+column+` = $1`, owner)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+// dropLooseObstacles стирает те из ids, которых больше нет ни в одной заготовке: вне заготовок препятствия
+// сценария нигде не видны.
+func dropLooseObstacles(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM obstacle o WHERE o.id = ANY($1)
+		AND NOT EXISTS (SELECT 1 FROM scene_exposure_obstacle l WHERE l.obstacle_id = o.id)`, ids)
+	return err
 }
 
 // keepList — пустой список для NOT (id = ANY(...)) без NULL.
