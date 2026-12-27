@@ -29,6 +29,8 @@ class ScenarioBase(BaseModel):
     icon_url: Optional[HttpUrl] = None
     # Цвет сценария в списках: #rrggbb или None.
     color: Optional[str] = None
+    # Тема оформления стола: id из клиента.
+    theme: Optional[str] = None
 
 class ScenarioCreate(ScenarioBase):
     pass

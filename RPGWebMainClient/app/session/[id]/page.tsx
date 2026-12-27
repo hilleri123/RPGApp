@@ -12,6 +12,9 @@ import PlayerMirrorPage from "@/app/components/session/masterView/playerMirror/P
 import SessionPlayerPage from "@/app/components/session/playerView/SessionPlayerPage";
 import { RequireAuth } from "@/app/components/auth/RequireAuth";
 import { Button } from "@/components/ui/button";
+import { TableThemeProvider } from "@/app/components/theme/TableThemeProvider";
+import { useStoredTheme } from "@/app/services/hooks/useStoredTheme";
+import { sessionApiService } from "@/app/services/api/session";
 
 
 /** Сколько ждём session_init, прежде чем признать, что он не придёт. */
@@ -39,10 +42,14 @@ function SessionPageWithSocket({ sessionId }: { sessionId: string }) {
   const searchParams = useSearchParams();
   const viewAsPlayer = searchParams.get('viewAsPlayer');
   const commandReadOnly = Boolean(viewAsPlayer);
+  const theme = useStoredTheme(sessionId, sessionApiService.getTheme);
+  const scenarioId = useSessionsStore(s => s.sessions[sessionId]?.session?.scenario_id);
 
   return (
     <SessionWebSocketProvider sessionId={sessionId} commandReadOnly={commandReadOnly}>
-      <SessionGate sessionId={sessionId} />
+      <TableThemeProvider scenarioTheme={theme} scope={[sessionId, scenarioId ? String(scenarioId) : null]}>
+        <SessionGate sessionId={sessionId} themeReady={theme !== undefined} />
+      </TableThemeProvider>
     </SessionWebSocketProvider>
   );
 }
@@ -70,7 +77,7 @@ function SessionScreen({
   );
 }
 
-function SessionGate({ sessionId }: { sessionId: string }) {
+function SessionGate({ sessionId, themeReady }: { sessionId: string; themeReady: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const isPopout = searchParams.get('popout') === '1';
@@ -93,8 +100,8 @@ function SessionGate({ sessionId }: { sessionId: string }) {
     return () => clearTimeout(timer);
   }, [sessionData, sessionId]);
 
-  if (!sessionData) {
-    if (initTimedOut) {
+  if (!sessionData || !themeReady) {
+    if (!sessionData && initTimedOut) {
       return (
         <SessionScreen
           icon={<AlertTriangle className="w-10 h-10 text-amber-500" />}

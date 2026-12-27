@@ -13,6 +13,7 @@ import { useRouter } from 'next/navigation';
 
 import { useAuth } from '@/app/services/hooks/useAuth';
 import { useLobbiesStore } from '@/app/services/stores/lobbies';
+import { carryChoice, lobbyThemeScope } from '@/app/lib/themes/choice';
 import { lobbyApiService } from '@/app/services/api/lobby';
 import type { Lobby, LobbyAction, LobbyErrorMessage, Player } from '@/app/services/types/lobby';
 import { toast } from 'sonner';
@@ -148,6 +149,8 @@ export const LobbyWebSocketProvider = ({ lobbyId, children }: LobbyWebSocketProv
           const rawData = JSON.parse(event.data);
 
           if (rawData?.msg_type === 'session_started' && rawData?.session_id) {
+            const scenarioId = useLobbiesStore.getState().lobbies[lobbyId]?.scenario?.id;
+            carryChoice(lobbyThemeScope(lobbyId, scenarioId), String(rawData.session_id));
             router.push(`/session/${rawData.session_id}`);
             return;
           }

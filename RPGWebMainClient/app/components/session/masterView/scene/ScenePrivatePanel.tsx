@@ -82,7 +82,7 @@ export default function ScenePrivatePanel({
   );
 
   return (
-    <Panel title="Приватные элементы">
+    <Panel title="Приватные элементы" zone="hidden">
       <div
         className="rounded border border-zinc-800/80 bg-zinc-950/20 px-3 py-2 min-h-[4.5rem] max-h-[13.5rem] flex flex-wrap items-start gap-2 overflow-y-auto"
         onDragOver={handleDragOver}

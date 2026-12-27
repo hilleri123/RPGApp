@@ -97,7 +97,10 @@ export function SessionContainersPanel({
       {list.map((c) => {
         const targets = list.filter((x) => x.id !== c.id && (isMaster || own(x) || (!x.owner_id && x.open_to_players)));
         return (
-          <div key={c.id} className="rounded border border-gray-700 bg-gray-900/40 p-2 space-y-1.5">
+          <div
+            key={c.id}
+            className={`theme-zone ${own(c) || c.open_to_players ? 'theme-open' : 'theme-hidden'} rounded border border-gray-700 bg-gray-900/40 p-2 space-y-1.5`}
+          >
             <div className="flex items-center gap-2">
               <Package className="w-4 h-4 text-gray-400 shrink-0" />
               <span className="text-sm text-gray-100 truncate">{c.name}</span>

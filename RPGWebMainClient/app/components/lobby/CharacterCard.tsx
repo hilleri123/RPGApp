@@ -55,8 +55,8 @@ export const CharacterCard: React.FC<CharacterCardProps> = ({ lobbyId, character
   return (
     <div>
       <div
-        className="rounded-xl border border-gray-700 bg-[#0b1020] overflow-hidden transition
-                   hover:border-white/15 hover:bg-[#0b1020]/95 cursor-pointer"
+        className="rounded-xl border border-gray-700 bg-[rgb(var(--theme-deep,11_16_32))] overflow-hidden transition
+                   hover:border-white/15 hover:bg-[rgb(var(--theme-deep,11_16_32)/0.95)] cursor-pointer"
         style={{ boxShadow: '0 0 0 1px rgba(255,255,255,0.03) inset' }}
         onClick={() => setInfoOpen(true)}
         role="button"

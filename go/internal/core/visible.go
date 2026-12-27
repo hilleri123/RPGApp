@@ -28,6 +28,8 @@ func (s *Server) visibleRoutes(mux *http.ServeMux) {
 			s.sessionSocket(w, r)
 		case what == "visible":
 			s.getVisible(w, r)
+		case what == "theme":
+			s.getSessionTheme(w, r)
 		case what == "objects":
 			s.getObjects(w, r)
 		default:
@@ -65,6 +67,30 @@ func (s *Server) sessionMember(w http.ResponseWriter, r *http.Request) (*liveWor
 		return nil, uuid.Nil, false, failure{status: http.StatusForbidden, detail: "not a session member"}
 	}
 	return world, user.ID, master, nil
+}
+
+type themeOut struct {
+	Theme *string `json:"theme"`
+}
+
+// getSessionTheme — тема стола для мастера и игроков: GET /session/{id}/theme.
+func (s *Server) getSessionTheme(w http.ResponseWriter, r *http.Request) {
+	world, _, _, err := s.sessionMember(w, r)
+	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
+	s.answerTheme(w, r, world.session)
+}
+
+func (s *Server) answerTheme(w http.ResponseWriter, r *http.Request, session uuid.UUID) {
+	var out themeOut
+	err := s.DB.QueryRow(r.Context(), `SELECT sc.theme FROM game_session g LEFT JOIN scenario sc ON sc.id = g.scenario_id
+		WHERE g.id = $1`, session).Scan(&out.Theme)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = failure{status: http.StatusNotFound, detail: "session not found"}
+	}
+	s.answer(w, r, out, err)
 }
 
 func (s *Server) getObjects(w http.ResponseWriter, r *http.Request) {

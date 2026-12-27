@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import Header from '@/app/components/layout/Header';
 import { Characters } from '@/app/components/lobby/Characters';
 import { Players } from '@/app/components/lobby/Players';
+import { ThemeButton } from '@/app/components/theme/ThemePicker';
 import { LobbyRoomPrompt } from '@/app/components/lobby/LobbyRoomPrompt';
 import { useLobbyWebSocket } from '@/app/services/hooks/useLobbyWebSocket';
 import { applicationApiService } from '@/app/services/api/application';
@@ -203,7 +204,7 @@ export function LobbyPlayerView({ lobbyId }: { lobbyId: string }) {
 
   return (
     <div
-      className="h-[100dvh] flex flex-col bg-gray-900 overflow-hidden"
+      className="theme-root h-[100dvh] flex flex-col bg-gray-900 overflow-hidden"
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingLeft: 'env(safe-area-inset-left)',
@@ -328,6 +329,7 @@ export function LobbyPlayerView({ lobbyId }: { lobbyId: string }) {
             />
             <span className="text-xs text-gray-400 truncate">Цвет на карте</span>
           </button>
+          <ThemeButton compact className="h-[38px] w-[38px] shrink-0 border-white/10" />
 
           <Dialog open={colorDialogOpen} onOpenChange={setColorDialogOpen}>
             <DialogContent className="bg-gray-900 border border-white/10 text-white">

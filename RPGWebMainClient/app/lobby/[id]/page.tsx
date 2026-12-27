@@ -21,6 +21,10 @@ import { useLobbyWebSocket } from '@/app/services/hooks/useLobbyWebSocket';
 import { playerHasCharacterAssignment } from '@/app/components/lobby/lobbyCharacterOccupancy';
 import { launchedScenariosApi } from '@/app/services/api/launchedScenarios';
 import { RequireAuth } from '@/app/components/auth/RequireAuth';
+import { TableThemeProvider } from '@/app/components/theme/TableThemeProvider';
+import { ThemeButton } from '@/app/components/theme/ThemePicker';
+import { lobbyThemeScope } from '@/app/lib/themes/choice';
+import { useLobbiesStore } from '@/app/services/stores/lobbies';
 
 
 export default function LobbyPageWrapper() {
@@ -28,9 +32,19 @@ export default function LobbyPageWrapper() {
   return (
     <RequireAuth>
       <LobbyWebSocketProvider lobbyId={params.id}>
-        <LobbyPage lobbyId={params.id} />
+        <ThemedLobby lobbyId={params.id} />
       </LobbyWebSocketProvider>
     </RequireAuth>
+  );
+}
+
+
+function ThemedLobby({ lobbyId }: { lobbyId: string }) {
+  const scenario = useLobbiesStore((s) => s.lobbies[lobbyId]?.scenario);
+  return (
+    <TableThemeProvider scenarioTheme={scenario?.theme} scope={lobbyThemeScope(lobbyId, scenario?.id)}>
+      <LobbyPage lobbyId={lobbyId} />
+    </TableThemeProvider>
   );
 }
 
@@ -86,7 +100,7 @@ function LobbyMasterView({ lobbyId }: { lobbyId: string }) {
 
   return (
     <div
-      className="min-h-[100dvh] flex flex-col bg-gray-900"
+      className="theme-root min-h-[100dvh] flex flex-col bg-gray-900"
       style={{
         paddingTop: 'env(safe-area-inset-top)',
         paddingLeft: 'env(safe-area-inset-left)',
@@ -100,7 +114,8 @@ function LobbyMasterView({ lobbyId }: { lobbyId: string }) {
           <MasterCard lobbyId={lobbyId} />
 
           <Tabs defaultValue="scenario" className="w-full">
-            <TabsList className="h-auto bg-gray-800 border border-gray-700">
+            <div className="flex items-center gap-2">
+            <TabsList className="h-auto min-w-0 flex-1 bg-gray-800 border border-gray-700">
               <TabsTrigger value="scenario" className="text-gray-200 data-[state=active]:bg-gray-700 data-[state=active]:text-white">
                 Сценарий
               </TabsTrigger>
@@ -114,6 +129,8 @@ function LobbyMasterView({ lobbyId }: { lobbyId: string }) {
                 Jitsi
               </TabsTrigger>
             </TabsList>
+            <ThemeButton compact className="shrink-0" />
+            </div>
 
             <TabsContent value="scenario" className="mt-4 space-y-4 md:space-y-6">
               <ScenarioInfo lobbyId={lobbyId} />

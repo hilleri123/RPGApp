@@ -16,6 +16,10 @@ export class ObserverApiService extends BaseApiClient {
     return this.get<ObserverRoomPreview[]>(`${this.endpoint}/rooms`, params);
   }
 
+  /** Тема оформления сценария, который смотрят по коду. */
+  getTheme = (code: string): Promise<{ theme: string | null }> =>
+    this.get(`${this.endpoint}/theme/${encodeURIComponent(code)}`);
+
   openWebSocket(code: string): WebSocket {
     return new WebSocket(toWebSocketUrl(`${this.baseURL}${this.endpoint}/ws/${encodeURIComponent(code)}`));
   }

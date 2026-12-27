@@ -91,7 +91,7 @@ export function SubscenesBoard({ sessionId, scene }: { sessionId: string; scene:
           e.dataTransfer.dropEffect = 'move';
         }}
         onDrop={drop(s, side)}
-        className={`min-h-[4.5rem] rounded border px-2 py-2 flex flex-wrap items-start gap-2 ${
+        className={`theme-zone ${side === 'public' ? 'theme-open' : 'theme-hidden'} min-h-[4.5rem] rounded border px-2 py-2 flex flex-wrap items-start gap-2 ${
           side === 'public' ? 'border-emerald-800/60 bg-emerald-950/10' : 'border-zinc-800 bg-zinc-950/30'
         }`}
       >

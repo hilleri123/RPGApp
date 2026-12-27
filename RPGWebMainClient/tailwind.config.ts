@@ -1,4 +1,15 @@
 import type { Config } from "tailwindcss";
+import { hexToRgb, STEPS, TAILWIND } from "./app/lib/themes/palette";
+
+// Ступени серого и синего читают CSS-переменные темы стола. Без темы переменных нет, и цвета обычные.
+const themedRamps = Object.fromEntries(
+  Object.entries(TAILWIND).map(([name, ramp]) => [
+    name,
+    Object.fromEntries(STEPS.map((step, i) => [
+      step, `rgb(var(--tw-${name}-${step}, ${hexToRgb(ramp[i]).join(' ')}) / <alpha-value>)`,
+    ])),
+  ]),
+);
 
 const config: Config = {
     darkMode: ["class"],
@@ -12,6 +23,7 @@ const config: Config = {
   theme: {
   	extend: {
   		colors: {
+  			...themedRamps,
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',
   			card: {

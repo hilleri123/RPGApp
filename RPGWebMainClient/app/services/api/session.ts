@@ -30,6 +30,10 @@ export class SessionApiService extends BaseApiClient {
     return this.post<SessionFinishResponse>(`${this.endpoint}/${session_id}/finish`, { forced });
   }
 
+  /** Тема оформления сценария этой игры. */
+  getTheme = (sessionId: string): Promise<{ theme: string | null }> =>
+    this.get(`${this.endpoint}/${sessionId}/theme`);
+
   openWebSocket(sessionId: string): WebSocket {
     return new WebSocket(toWebSocketUrl(`${this.baseURL}${this.endpoint}/ws/${sessionId}`));
   }

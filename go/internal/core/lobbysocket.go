@@ -177,7 +177,25 @@ func (s *Server) lobbyPayload(room *lobbyRoom, doc ordered) json.RawMessage {
 			online = append(online, id)
 		}
 	}
-	return lobbyPayload(doc, online)
+	return lobbyPayload(s.withFreshTheme(doc), online)
+}
+
+// withFreshTheme — лобби хранит слепок сценария на момент выбора, а тему мастер может сменить и потом.
+func (s *Server) withFreshTheme(doc ordered) ordered {
+	scenario := doc.object("scenario")
+	id, err := uuid.Parse(scenario.str("id"))
+	if err != nil {
+		return doc
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var theme *string
+	if err := s.DB.QueryRow(ctx, `SELECT theme FROM scenario WHERE id = $1`, id).Scan(&theme); err != nil {
+		return doc // сценарий удалён или база молчит: лобби живёт и со старой темой
+	}
+	value, _ := json.Marshal(theme)
+	raw, _ := json.Marshal(scenario.with("theme", value))
+	return doc.with("scenario", raw)
 }
 
 // Run — фоновые дела ядра до конца ctx: журнал стола, музыка без комнаты, отправка outbox_event.
