@@ -3,9 +3,11 @@
 // новая тема — новая запись в THEMES, на сервере менять ничего не нужно.
 
 import {
-  Anchor, Backpack, Bomb, Bot, Briefcase, Building, Building2, Castle, Cog, Cpu, Droplets, Eye, Factory,
-  Fingerprint, Gem, Glasses, HardHat, Leaf, type LucideIcon, Moon, PawPrint, Scroll, Shell, Sword, Trees,
-  Wrench, Zap,
+  Anchor, Backpack, Bell, Bird, Bomb, Bot, Briefcase, Bug, Building, Building2, Cake, Candy, Castle, Cat, Cherry,
+  Cog, Cpu, Drama, Droplets, Eye, Factory, FerrisWheel, Fingerprint, Fish, Flower2, Gem, Ghost, Gift, Glasses,
+  HardHat, Heart, HeartCrack, IceCreamCone, Leaf, type LucideIcon, Mail, Moon, MoonStar, PartyPopper, PawPrint,
+  Sailboat, Scroll, Shell, Snowflake, Sprout, Star, Sword, TreeDeciduous, TreePalm, TreePine, Trees, Turtle,
+  WandSparkles, Wrench, Zap,
 } from 'lucide-react';
 import type { TypeColors, TypeIcons } from '@/lib/constants';
 import { ornamentVars, type OrnamentName } from './ornaments';
@@ -15,6 +17,8 @@ export interface TableTheme {
   id: string;
   name: string;
   hint: string;
+  /** Праздники и времена года: в выборе они идут отдельной группой. */
+  festive?: boolean;
   neutral: Tint;
   accent: Tint;
   /** Цвет орнаментов и рамок. */
@@ -94,6 +98,78 @@ export const THEMES: readonly TableTheme[] = [
     ornament: 'deco',
     colors: { npc: '#6fa07f', enemy_npc: '#c43c3c', dead_npc: '#55534f', item: '#9a7bb0', character: '#5f8fbf', location: '#7a5f1c', obstacle: '#d6992f' },
     icons: { npc: Glasses, enemy_npc: Fingerprint, item: Briefcase, location: Building },
+  },
+  {
+    id: 'newyear',
+    name: 'Новый год',
+    hint: 'Ёлка, снег, золотые шары',
+    festive: true,
+    neutral: { hue: 212, saturation: 0.36 },
+    accent: { hue: 152, saturation: 0.62 },
+    ink: '#f2d58a',
+    ornament: 'fir',
+    colors: { npc: '#3fae6b', enemy_npc: '#d62f3f', dead_npc: '#505a66', item: '#e0b23c', character: '#4aa3e0', location: '#1f5c4a', obstacle: '#e07a2e' },
+    icons: { npc: Bell, enemy_npc: Snowflake, item: Gift, character: Star, location: TreePine },
+  },
+  {
+    id: 'summer',
+    name: 'Лето',
+    hint: 'Море, солнце, каникулы',
+    festive: true,
+    neutral: { hue: 197, saturation: 0.42 },
+    accent: { hue: 16, saturation: 0.82 },
+    ink: '#ffd166',
+    ornament: 'seaside',
+    colors: { npc: '#3dbf8a', enemy_npc: '#e0435a', dead_npc: '#53606a', item: '#f0785a', character: '#3aa0e8', location: '#0f7a86', obstacle: '#f2b632' },
+    icons: { npc: Turtle, enemy_npc: Fish, item: IceCreamCone, character: Sailboat, location: TreePalm },
+  },
+  {
+    id: 'halloween',
+    name: 'Хэллоуин',
+    hint: 'Тыквы, паутина, призраки',
+    festive: true,
+    neutral: { hue: 272, saturation: 0.26 },
+    accent: { hue: 24, saturation: 0.9 },
+    ink: '#ff9f45',
+    ornament: 'cobweb',
+    colors: { npc: '#7fb04a', enemy_npc: '#d9304a', dead_npc: '#565060', item: '#a066d6', character: '#5b8fe0', location: '#4a2c78', obstacle: '#f08a24' },
+    icons: { npc: Cat, enemy_npc: Ghost, item: Candy, character: WandSparkles, location: MoonStar },
+  },
+  {
+    id: 'valentine',
+    name: 'День влюблённых',
+    hint: 'Сердца, письма, розовый вечер',
+    festive: true,
+    neutral: { hue: 320, saturation: 0.22 },
+    accent: { hue: 333, saturation: 0.82 },
+    ink: '#ffb3cf',
+    ornament: 'hearts',
+    colors: { npc: '#5fb08a', enemy_npc: '#c4243f', dead_npc: '#5d525a', item: '#e0a04a', character: '#f0709f', location: '#8a2f6b', obstacle: '#e8743c' },
+    icons: { npc: Bird, enemy_npc: HeartCrack, item: Mail, character: Heart, location: Flower2 },
+  },
+  {
+    id: 'spring',
+    name: '8 Марта',
+    hint: 'Весна, цветы, первая зелень',
+    festive: true,
+    neutral: { hue: 112, saturation: 0.17 },
+    accent: { hue: 84, saturation: 0.62 },
+    ink: '#ffc2dc',
+    ornament: 'blossom',
+    colors: { npc: '#6cc04a', enemy_npc: '#d64545', dead_npc: '#565e54', item: '#e58ab8', character: '#5aa6e0', location: '#2f7a4f', obstacle: '#ecc23a' },
+    icons: { npc: Bird, enemy_npc: Bug, item: Cherry, character: Flower2, location: TreeDeciduous, obstacle: Sprout },
+  },
+  {
+    id: 'party',
+    name: 'День рождения',
+    hint: 'Флажки, салют, торт — на любой праздник',
+    festive: true,
+    neutral: { hue: 236, saturation: 0.3 },
+    accent: { hue: 190, saturation: 0.85 },
+    ink: '#ffd75e',
+    ornament: 'fireworks',
+    colors: { npc: '#35c08f', enemy_npc: '#f0405e', dead_npc: '#565a70', item: '#b06af0', character: '#3fa9f5', location: '#2f3f9e', obstacle: '#f7a02c' },
+    icons: { npc: PartyPopper, enemy_npc: Drama, item: Gift, character: Cake, location: FerrisWheel },
   },
 ];
 
