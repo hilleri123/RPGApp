@@ -86,7 +86,7 @@ func poolTagKeys(ctx context.Context, q querier, scenario uuid.UUID) (map[string
 func suggestedTags(ctx context.Context, q querier, scenario uuid.UUID) ([]string, error) {
 	var raw *string
 	err := q.QueryRow(ctx, `SELECT gs.default_tags::text FROM game_session gs JOIN scenario c ON c.id = gs.scenario_id
-		WHERE (c.id = $1 OR c.source_scenario_id = $1) AND gs.default_tags IS NOT NULL
+		WHERE (c.id = $1 OR c.source_scenario_id = $1) AND gs.default_tags IS NOT NULL AND NOT gs.is_test
 		ORDER BY gs.created_at DESC LIMIT 1`, scenario).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return []string{}, nil
