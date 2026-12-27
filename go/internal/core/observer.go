@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"sort"
@@ -16,6 +17,7 @@ import (
 // Telegram мастера и игроков экран по коду не получает: Python отдавал их всем, кто знает код.
 
 func (s *Server) observerRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /session-obs/theme/{code}", s.observerTheme)
 	mux.HandleFunc("GET /session-obs/rooms", s.observerRooms)
 	mux.HandleFunc("GET /session-obs/ws/{code}", func(w http.ResponseWriter, r *http.Request) {
 		if !websocket.IsWebSocketUpgrade(r) {
@@ -24,6 +26,19 @@ func (s *Server) observerRoutes(mux *http.ServeMux) {
 		}
 		s.observerSocket(w, r)
 	})
+}
+
+// observerTheme — тема стола для экрана наблюдателя.
+func (s *Server) observerTheme(w http.ResponseWriter, r *http.Request) {
+	session, err := s.observerSession(r.Context(), r.PathValue("code"))
+	if errors.Is(err, errUnsure) {
+		err = failure{status: http.StatusNotFound, detail: "session not found"}
+	}
+	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
+	s.answerTheme(w, r, session)
 }
 
 func (s *Server) observerSocket(w http.ResponseWriter, r *http.Request) {

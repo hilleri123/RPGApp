@@ -2237,7 +2237,8 @@ async def test_master_api_answers_like_python(server):
                                              "data": {"map_grid": {"size": 5}}})
         await create("locations", "пещера", {"name": "Пещера", "parent_location_id": "@поляна@"})
         await create("npcs", "орк", {"name": "Орк", "data": orc, "tags": ["враг", "враг"]})
-        await create("npcs", "гоблин", {"name": "Гоблин", "data": {**orc, "hp": 3},
+        # Данные гоблина длиннее: примером в схеме идёт самый заполненный, при ничьей порядок строк случаен.
+        await create("npcs", "гоблин", {"name": "Гоблин", "data": {**orc, "hp": 3, "instinct": "Грабить и прятаться"},
                                         "description_for_master": "<p onclick='x()'>Хитрый <b>и <i>злой</p>"})
         await create("characters", "бран", {"name": "Бран", "data": world.HERO, "short_desc": "Воин", "story": "Жил-был"})
         await create("items", "меч", {"name": "Меч", "owner": {"kind": "characters", "id": "@бран@"}})

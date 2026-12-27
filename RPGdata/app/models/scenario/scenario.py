@@ -22,6 +22,8 @@ class Scenario(Base):
     icon_url = Column(ValidatedURL(256))
     # Цвет сценария в списках: #rrggbb или NULL (ведёт ядро на Go).
     color = Column(String(7), nullable=True)
+    # Тема оформления стола: id из клиента (ведёт ядро на Go).
+    theme = Column(String(32), nullable=True)
 
     user_id = Column(Uuid, ForeignKey("user.id"))
 

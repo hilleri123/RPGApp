@@ -70,7 +70,7 @@ export default function SessionMasterPage() {
 
   return (
     <MasterNotesProvider sessionId={sessionId}>
-    <div className="flex h-screen min-h-0 bg-gray-900 text-white overflow-hidden flex-col">
+    <div className="theme-root flex h-screen min-h-0 bg-gray-900 text-white overflow-hidden flex-col">
       <ConnectionLostBanner />
       <CampaignSessionBanner sessionId={sessionId} />
       <div className="flex flex-1 min-h-0 overflow-hidden">

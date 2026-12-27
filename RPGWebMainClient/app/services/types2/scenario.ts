@@ -12,6 +12,8 @@ export interface ScenarioBase {
   icon_url?: string | null;
   /** Цвет сценария в списках: #rrggbb или null. */
   color?: string | null;
+  /** Тема оформления стола: id из app/lib/themes, null — обычная. */
+  theme?: string | null;
   created_at?: string;
   updated_at?: string;
 

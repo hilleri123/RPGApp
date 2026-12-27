@@ -60,7 +60,7 @@ export function ObserverView() {
   }[conn] ?? null;
 
   return (
-    <div className="min-h-screen bg-gray-900 text-white flex flex-col">
+    <div className="theme-root min-h-screen bg-gray-900 text-white flex flex-col">
       {/* шапка */}
       <div className="border-b border-gray-800 bg-gray-950 px-2 py-1 flex items-center gap-3 shrink-0">
         <div className="text-sm text-gray-300">

@@ -74,7 +74,7 @@ export default function MasterScenePopoutPage({ sceneId }: { sceneId: string }) 
 
   return (
     <MasterNotesProvider sessionId={sessionId}>
-      <div className="flex h-screen min-h-0 bg-gray-900 text-white overflow-hidden flex-col">
+      <div className="theme-root flex h-screen min-h-0 bg-gray-900 text-white overflow-hidden flex-col">
         <ConnectionLostBanner />
         <div className="shrink-0 flex items-center gap-2 px-3 py-2 border-b border-gray-800 bg-gray-950">
           <ExternalLink className="w-4 h-4 text-violet-300 shrink-0" />

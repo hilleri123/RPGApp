@@ -159,3 +159,44 @@ body {
 .excalidraw-compact .zoom-actions {
   display: none !important;
 }
+/* ── Темы стола (app/lib/themes) ─────────────────────────
+   Только фон: он не ловит мышь и не двигает вёрстку. Без темы ни одно правило не действует. */
+html[data-table-theme] .theme-root {
+  background-image: var(--theme-mark);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: min(80vmin, 720px);
+}
+html[data-table-theme] .theme-panel {
+  --zone: none;
+  --corner: 44px;
+  background-image: var(--theme-corner-tl), var(--theme-corner-tr), var(--theme-corner-bl), var(--theme-corner-br), var(--zone);
+  background-repeat: no-repeat;
+  background-position: left top, right top, left bottom, right bottom, right 44px top 6px;
+  background-size: var(--corner), var(--corner), var(--corner), var(--corner), 32px;
+}
+/* Панель с узкими полями: угол не лезет под заголовок. */
+html[data-table-theme] .theme-tight {
+  --corner: 32px;
+}
+html[data-table-theme] .theme-zone {
+  background-image: var(--zone);
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 44px;
+}
+html[data-table-theme] .theme-open {
+  --zone: var(--theme-open);
+}
+html[data-table-theme] .theme-hidden {
+  --zone: var(--theme-hidden);
+}
+html[data-table-theme] .theme-frame {
+  border-color: var(--theme-ink);
+}
+html[data-table-theme] .theme-dialog {
+  background-image: var(--theme-corner-bl), var(--theme-corner-br);
+  background-repeat: no-repeat;
+  background-position: left bottom, right bottom;
+  background-size: 64px;
+}

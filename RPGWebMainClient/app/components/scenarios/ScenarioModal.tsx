@@ -11,6 +11,7 @@ import { useAuth } from '@/app/services/hooks/useAuth';
 import type { Scenario, ScenarioCreate } from '@/app/services/types2';
 import { RuleSystemSelect } from '@/app/components/rules/RuleSystemSelect';
 import { ScenarioLookFields } from '@/app/components/scenarios/ScenarioMark';
+import { ThemeTiles } from '@/app/components/theme/ThemePicker';
 
 interface ScenarioModalProps {
   isOpen: boolean;
@@ -75,6 +76,7 @@ export default function ScenarioModal({
       user_id: user?.id,
       scenario_starts_at: scenario?.scenario_starts_at || undefined,
       color: scenario?.color ?? null,
+      theme: scenario?.theme ?? null,
     });
     setIconFile(null);
     setCreated(null);
@@ -148,6 +150,14 @@ export default function ScenarioModal({
             onFile={setIconFile}
             onColor={(color) => setForm((f) => ({ ...f, color }))}
           />
+
+          <div>
+            <Label>Оформление стола</Label>
+            <p className="mb-2 text-xs text-gray-400">
+              Цвета, украшения и значки в лобби и за столом. Каждый может взять себе другое.
+            </p>
+            <ThemeTiles value={form.theme ?? null} onChange={(theme) => setForm((f) => ({ ...f, theme }))} />
+          </div>
 
           <div>
             <Label>Описание</Label>

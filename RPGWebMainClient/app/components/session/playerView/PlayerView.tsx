@@ -123,7 +123,7 @@ export default function PlayerPage({
   );
 
   return (
-    <div className="flex flex-col min-h-0 h-full bg-gray-900">
+    <div className="theme-root flex flex-col min-h-0 h-full bg-gray-900">
       <div className={cn("flex min-h-0 flex-1 overflow-hidden px-2 pt-1 pb-1", split && left ? "flex-row" : "flex-col")}>
         {split && left ? (
           <>
@@ -176,8 +176,8 @@ export default function PlayerPage({
                 className={cn(
                   "flex flex-col items-center justify-center gap-0.5 rounded-md py-1.5 px-0.5 min-h-[52px] transition-colors",
                   sole && "bg-blue-600 text-white",
-                  isLeft && "bg-[linear-gradient(to_bottom_right,#2563eb_50%,transparent_50%)] text-white",
-                  isRight && "bg-[linear-gradient(to_bottom_right,transparent_50%,#2563eb_50%)] text-white",
+                  isLeft && "bg-[linear-gradient(to_bottom_right,rgb(var(--tw-blue-600,37_99_235))_50%,transparent_50%)] text-white",
+                  isRight && "bg-[linear-gradient(to_bottom_right,transparent_50%,rgb(var(--tw-blue-600,37_99_235))_50%)] text-white",
                   !sole && !isLeft && !isRight && "text-gray-400 hover:bg-gray-700/60 hover:text-gray-200",
                 )}
                 aria-current={sole || isLeft || isRight ? "page" : undefined}

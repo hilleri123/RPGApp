@@ -3,7 +3,7 @@ import { LucideIcon, Package, User, MapPin, Crown, PersonStanding, Skull, Smile,
 
 
 
-export const TYPE_ICONS = {
+const BASE_ICONS = {
   story_beat: ActivityIcon,
   item: Package,
   user: User,
@@ -18,7 +18,7 @@ export const TYPE_ICONS = {
 };
 
 
-export const TYPE_COLORS = {
+const BASE_COLORS = {
   story_beat: "#ffffff",
   item: "#a259ff",
   user: "#fbbf24",
@@ -32,6 +32,31 @@ export const TYPE_COLORS = {
   note: "#388ff7",
   counter: "#388ff7",
 };
+
+export type TypeIcons = Record<keyof typeof BASE_ICONS, LucideIcon>;
+export type TypeColors = Record<keyof typeof BASE_COLORS, string>;
+
+// Тема стола (app/lib/themes) может заменить базовые значки и цвета. Поэтому читать их нужно при
+// отрисовке, а не запоминать в константе модуля.
+let look: { icons?: Partial<TypeIcons>; colors?: Partial<TypeColors> } | null = null;
+
+export function setEntityLook(next: typeof look): void {
+  look = next;
+}
+
+function themed<T extends object>(base: T, override: () => Partial<T> | undefined): Readonly<T> {
+  return new Proxy(base, {
+    get: (target, key) => override()?.[key as keyof T] ?? target[key as keyof T],
+  });
+}
+
+/** Значок темы, если она его меняет: для экранов со своим набором значков. */
+export function themeIcon(kind: keyof TypeIcons): LucideIcon | undefined {
+  return look?.icons?.[kind];
+}
+
+export const TYPE_ICONS = themed<TypeIcons>(BASE_ICONS, () => look?.icons);
+export const TYPE_COLORS = themed<TypeColors>(BASE_COLORS, () => look?.colors);
 
 interface NpcStyle {
   color: string;

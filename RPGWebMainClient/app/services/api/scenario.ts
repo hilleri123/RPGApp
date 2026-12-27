@@ -57,6 +57,7 @@ export class ScenariosApiService extends BaseApiClient {
     }
     // Пустая строка стирает цвет; без поля цвет не трогается.
     if (data.color !== undefined) formData.append('color', data.color ?? '');
+    if (data.theme !== undefined) formData.append('theme', data.theme ?? '');
     if (file) formData.append('icon', file);
 
     return this.request<Scenario>(

@@ -38,7 +38,7 @@ const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-[50%] top-[50%] z-50 flex flex-col min-h-0 max-h-full max-w-full w-full sm:w-auto sm:max-w-lg translate-x-[-50%] translate-y-[-50%] border bg-background shadow-lg duration-200 sm:rounded-lg",
+        "theme-frame fixed left-[50%] top-[50%] z-50 flex flex-col min-h-0 max-h-full max-w-full w-full sm:w-auto sm:max-w-lg translate-x-[-50%] translate-y-[-50%] border bg-background shadow-lg duration-200 sm:rounded-lg",
         className
       )}
       {...props}
@@ -67,7 +67,7 @@ const DialogContent = React.forwardRef<
       </div>
 
       {/* Скроллибл контент */}
-      <div className="bg-gray-800 text-white px-6 py-4 flex-1 overflow-y-auto">
+      <div className="theme-dialog bg-gray-800 text-white px-6 py-4 flex-1 overflow-y-auto">
         {/* filtered children: убираем те, что шапка/футер */}
         {React.Children.toArray(children).filter(
           child =>

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { ChevronRight, MapPin, Package, User, Users } from 'lucide-react';
-import { TYPE_COLORS } from '@/lib/constants';
+import { TYPE_COLORS, themeIcon } from '@/lib/constants';
 import { getNpcStyle } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 
@@ -37,8 +37,9 @@ export function SeenEntityListItem({
   npcTags,
   onClick,
 }: SeenEntityListItemProps) {
-  const color = TYPE_COLORS[kind === 'game_item' ? 'item' : kind === 'player_character' ? 'character' : kind];
-  const FallbackIcon = KIND_ICONS[kind];
+  const type = kind === 'game_item' ? 'item' : kind === 'player_character' ? 'character' : kind;
+  const color = TYPE_COLORS[type];
+  const FallbackIcon = themeIcon(type) ?? KIND_ICONS[kind];
 
   let npcIcon: React.ReactNode = <FallbackIcon className="w-7 h-7 text-white/85" />;
   if (kind === 'npc' && npcTags) {
