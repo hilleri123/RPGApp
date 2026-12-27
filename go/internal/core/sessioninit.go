@@ -362,7 +362,7 @@ type factoryOut struct {
 // initFactories — build_factories_payload_for_scenario: включённые наборы шаблонов по порядку.
 // Шаблоны с предметами и контейнерами Python собирает из своих связей — их Go не берёт.
 func (s *Server) initFactories(ctx context.Context, scenario uuid.UUID) ([]factoryOut, error) {
-	rows, err := s.DB.Query(ctx, `SELECT l.pack_id FROM scenario_entity_pack_link l JOIN entity_pack p ON p.id = l.pack_id
+	rows, err := s.DB.Query(ctx, `SELECT l.pack_id FROM `+activePacks+` l JOIN entity_pack p ON p.id = l.pack_id
 		WHERE l.scenario_id = $1 AND l.enabled IS true ORDER BY l.order_num ASC`, scenario)
 	if err != nil {
 		return nil, err

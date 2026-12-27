@@ -189,8 +189,16 @@ func (s *Server) listScenarios(w http.ResponseWriter, r *http.Request) {
 func defaultPack(ctx context.Context, tx pgx.Tx, scenario uuid.UUID, name string, rule *string) (uuid.UUID, error) {
 	var pack uuid.UUID
 	var packRule string
-	err := tx.QueryRow(ctx, `SELECT p.id, p.rule_id_str FROM scenario_entity_pack_link l JOIN entity_pack p ON p.id = l.pack_id
-		WHERE l.scenario_id = $1 ORDER BY l.order_num LIMIT 1`, scenario).Scan(&pack, &packRule)
+	var shared bool
+	err := tx.QueryRow(ctx, `SELECT p.id, p.rule_id_str,
+			EXISTS (SELECT 1 FROM scenario_entity_pack_link o WHERE o.pack_id = p.id AND o.scenario_id <> $1)
+		FROM scenario_entity_pack_link l JOIN entity_pack p ON p.id = l.pack_id
+		WHERE l.scenario_id = $1 ORDER BY (p.rule_id_str IS DISTINCT FROM $2), l.order_num LIMIT 1`, scenario, rule).
+		Scan(&pack, &packRule, &shared)
+	// Набор с другими правилами, по которому играют и другие, не трогаем: сценарию заведём свой.
+	if err == nil && rule != nil && packRule != *rule && shared {
+		err = pgx.ErrNoRows
+	}
 	if err == nil {
 		if rule != nil && packRule != *rule {
 			if _, err := tx.Exec(ctx, `UPDATE entity_pack SET rule_id_str = $2 WHERE id = $1`, pack, rule); err != nil {
@@ -257,7 +265,7 @@ func (s *Server) getScenario(w http.ResponseWriter, r *http.Request) {
 			out.TemplateSetID = &pack
 		}
 		if err := tx.QueryRow(ctx, `SELECT
-				coalesce((SELECT array_agg(pack_id ORDER BY order_num) FROM scenario_entity_pack_link WHERE scenario_id = $1 AND enabled), '{}'),
+				coalesce((SELECT array_agg(pack_id ORDER BY order_num) FROM `+activePacks+` l WHERE scenario_id = $1 AND enabled), '{}'),
 				coalesce((SELECT array_agg(name_pack_id ORDER BY order_num) FROM scenario_name_pack_link WHERE scenario_id = $1 AND enabled), '{}'),
 				(SELECT count(*) FROM location WHERE scenario_id = $1),
 				(SELECT count(*) FROM character_scenario WHERE scenario_id = $1),
@@ -347,6 +355,14 @@ func (s *Server) createScenario(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
+	if rule == nil || *rule == "" {
+		s.answer(w, r, nil, pickRules)
+		return
+	}
+	if _, err := checkedRule(rule); err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
 	ctx := r.Context()
 	out, err := inTx(ctx, s, func(tx pgx.Tx) (scenarioOut, error) {
 		id := uuid.New()
@@ -409,13 +425,20 @@ func formLook(r *http.Request, name string, pattern *regexp.Regexp) (set bool, v
 	return true, lowerOrNil(&v), false
 }
 
+// scenarioForm — поля формы, как бы её ни прислали.
+func scenarioForm(r *http.Request) map[string][]string {
+	if r.MultipartForm != nil {
+		return r.MultipartForm.Value
+	}
+	return r.PostForm
+}
+
+// formHas — поле прислали, пусть и пустым.
+func formHas(r *http.Request, name string) bool { return len(scenarioForm(r)[name]) > 0 }
+
 // formValue — поле формы; пустое FastAPI считает непереданным, даже у строки.
 func formValue(r *http.Request, name string) (string, bool) {
-	var values map[string][]string = r.PostForm
-	if r.MultipartForm != nil {
-		values = r.MultipartForm.Value
-	}
-	list, ok := values[name]
+	list, ok := scenarioForm(r)[name]
 	if !ok || len(list) == 0 || list[len(list)-1] == "" {
 		return "", false
 	}
@@ -447,12 +470,9 @@ func (s *Server) updateScenario(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		problems = append(problems, problem{Type: "missing", Loc: []any{"body", "name"}, Msg: "Field required"})
 	}
-	var intro, rule *string
+	var intro *string
 	if v, ok := formValue(r, "intro"); ok {
 		intro = &v
-	}
-	if v, ok := formValue(r, "rule_id_str"); ok {
-		rule = &v
 	}
 	var maxPlayers *int
 	if v, ok := formValue(r, "max_players"); ok {
@@ -503,6 +523,11 @@ func (s *Server) updateScenario(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, failure{status: http.StatusForbidden, detail: "Недостаточно прав для редактирования сценария"})
 		return
 	}
+	rule, err := pickedRules(r, sc)
+	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
 	var icon *string
 	if r.MultipartForm != nil {
 		if list := r.MultipartForm.File["icon"]; len(list) > 0 {
@@ -515,12 +540,17 @@ func (s *Server) updateScenario(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out, err := inTx(ctx, s, func(tx pgx.Tx) (scenarioOut, error) {
-		if _, err := tx.Exec(ctx, `UPDATE scenario SET name = $2, intro = $3, max_players = $4, rule_id_str = $5,
-			scenario_starts_at = $6, icon_url = coalesce($7, icon_url),
-			color = CASE WHEN $8 THEN $9 ELSE color END,
-			theme = CASE WHEN $10 THEN $11 ELSE theme END WHERE id = $1`,
-			id, name, intro, maxPlayers, rule, starts, icon, colorSet, color, themeSet, theme); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE scenario SET name = $2, intro = $3, max_players = $4,
+			scenario_starts_at = $5, icon_url = coalesce($6, icon_url),
+			color = CASE WHEN $7 THEN $8 ELSE color END,
+			theme = CASE WHEN $9 THEN $10 ELSE theme END WHERE id = $1`,
+			id, name, intro, maxPlayers, starts, icon, colorSet, color, themeSet, theme); err != nil {
 			return scenarioOut{}, err
+		}
+		if rule != nil {
+			if err := s.changeRules(ctx, tx, id, name, *rule); err != nil {
+				return scenarioOut{}, err
+			}
 		}
 		if err := TouchEdited(ctx, tx, id); err != nil {
 			return scenarioOut{}, err

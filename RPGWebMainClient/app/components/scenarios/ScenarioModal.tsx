@@ -58,6 +58,10 @@ export default function ScenarioModal({
   const [created, setCreated] = useState<Scenario | null>(null);
   const [iconFile, setIconFile] = useState<File | null>(null);
 
+  // Правила запущенного сценария закреплены: по нему уже играют. Меняют их в заготовке.
+  const rulesFixed = !!scenario?.is_session_snapshot;
+  const oldRule = scenario?.rule_id_str || '';
+
   const [form, setForm] = useState<ScenarioCreate>({
     name: '',
     intro: '',
@@ -114,6 +118,11 @@ export default function ScenarioModal({
         onCreated?.(fresh);
       }
 
+      if (scenario && oldRule && payload.rule_id_str !== oldRule) {
+        // Карточки, схемы и шаблоны на странице ещё от прежних правил: проще открыть её заново.
+        window.location.reload();
+        return;
+      }
       await onSave();
       onClose();
     } catch (err) {
@@ -180,12 +189,27 @@ export default function ScenarioModal({
             />
           </div>
 
-          <RuleSystemSelect
-            label="Правило"
-            value={form.rule_id_str ?? ''}
-            onChange={(val) => setForm((f) => ({ ...f, rule_id_str: val || undefined }))}
-            allowEmpty
-          />
+          <div className="space-y-2">
+            <RuleSystemSelect
+              label="Система правил"
+              placeholder="Выберите систему правил"
+              value={form.rule_id_str ?? ''}
+              onChange={(val) => setForm((f) => ({ ...f, rule_id_str: val || undefined }))}
+              allowEmpty={false}
+              disabled={rulesFixed}
+            />
+            {rulesFixed ? (
+              <p className="text-xs text-gray-500">
+                По этому сценарию уже играют. Правила меняют в заготовке, а потом запускают её заново.
+              </p>
+            ) : oldRule && form.rule_id_str !== oldRule ? (
+              <p className="rounded-md border border-amber-700/50 bg-amber-950/40 px-3 py-2 text-sm text-amber-100">
+                Сменятся только поля правил: у персонажей, NPC, предметов и препятствий они начнутся с чистого листа,
+                а между разновидностями GUMSHOE перенесутся. Имена, описания, картинки и связи останутся. Вернёте
+                прежнюю систему — вернутся и прежние поля.
+              </p>
+            ) : null}
+          </div>
 
           <div>
             <Label>Начало сценария</Label>
@@ -207,7 +231,7 @@ export default function ScenarioModal({
             <Button type="button" variant="outline" onClick={handleClose}>
               Отмена
             </Button>
-            <Button type="submit" disabled={loading || !form.name.trim()}>
+            <Button type="submit" disabled={loading || !form.name.trim() || (!form.rule_id_str && !rulesFixed)}>
               {loading ? <Loader2 className="animate-spin" /> : 'Сохранить'}
             </Button>
           </DialogFooter>

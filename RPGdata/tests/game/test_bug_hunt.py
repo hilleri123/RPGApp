@@ -195,7 +195,12 @@ async def test_contacts_are_seen_only_by_their_owner(server):
 async def test_scenario_without_rules(server):
     gm = await Person(server, f"Мастер {tag()}").sign_up(master=True)
     try:
-        sc = await gm.post("/scenarios", {"name": "Пока без правил"})
+        # Без правил сценарий уже не создать, но старые такие в базе есть.
+        bare = await gm.http.post("/scenarios", json={"name": "Пока без правил"})
+        assert bare.status_code == 400 and "систему правил" in bare.json()["detail"], bare.text
+        sc = await gm.post("/scenarios", {"name": "Пока без правил", "rule_id_str": "dungeon_world"})
+        await sql("WITH l AS (DELETE FROM scenario_entity_pack_link WHERE scenario_id = $1) "
+                  "UPDATE scenario SET rule_id_str = NULL WHERE id = $1", uuid.UUID(sc["id"]))
         full = await gm.get(f"/scenarios/{sc['id']}")
         assert full["rule_id_str"] is None and full["template_set_id"] is None, full
         done = await gm.http.put(f"/scenarios/{sc['id']}", data={"name": "С правилами", "rule_id_str": "dungeon_world"})

@@ -18,6 +18,7 @@ export function RuleSystemSelect({
   label = 'Система правил',
   placeholder = 'Выберите правило',
   allowEmpty = true,
+  disabled = false,
   className,
 }: {
   value: string;
@@ -25,6 +26,7 @@ export function RuleSystemSelect({
   label?: string;
   placeholder?: string;
   allowEmpty?: boolean;
+  disabled?: boolean;
   className?: string;
 }) {
   const [rules, setRules] = useState<RuleSystemInfo[]>([]);
@@ -38,6 +40,7 @@ export function RuleSystemSelect({
       {label ? <Label className="text-gray-300 mb-1 block">{label}</Label> : null}
       <Select
         value={value || (allowEmpty ? '__none__' : '')}
+        disabled={disabled}
         onValueChange={(val) => onChange(val === '__none__' ? '' : val)}
       >
         <SelectTrigger>

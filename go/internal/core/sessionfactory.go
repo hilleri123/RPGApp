@@ -10,7 +10,7 @@ import (
 
 // inFactory — условие npcIn/itemIn/characterIn: шаблон этого вида из включённого набора сценария $2.
 func inFactory(setKind string) string {
-	return `id IN (SELECT m.entity_id FROM scenario_entity_pack_link l JOIN entity_pack_member m ON m.pack_id = l.pack_id
+	return `id IN (SELECT m.entity_id FROM ` + activePacks + ` l JOIN entity_pack_member m ON m.pack_id = l.pack_id
 		WHERE l.scenario_id = $2 AND l.enabled IS TRUE AND m.entity_kind = '` + setKind + `')`
 }
 

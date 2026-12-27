@@ -217,10 +217,12 @@ async def test_test_table_keeps_suggested_tags(server):
 
 @pytest.mark.parametrize("rule", [None, "dungeon_world", "gumshoe", "gumshoe_with_tasks", "blades_in_the_dark", "everyone_is_john"])
 async def test_empty_scenario_can_be_tried(server, rule):
-    """Кнопку нажмут и на пустой заготовке: без персонажей, локаций и даже без системы правил."""
+    """Кнопку нажмут и на пустой заготовке: без персонажей, локаций и даже без системы правил (старый сценарий)."""
     gm = await Person(server, f"Мастер {uuid.uuid4().hex[:6]}").sign_up(master=True)
     try:
-        prep = (await gm.post("/scenarios", {"name": "Пустой", "data": {}, **({"rule_id_str": rule} if rule else {})}))["id"]
+        prep = (await gm.post("/scenarios", {"name": "Пустой", "data": {}, "rule_id_str": rule or "dungeon_world"}))["id"]
+        if rule is None:  # так остались сценарии, созданные до обязательных правил
+            await sql("UPDATE scenario SET rule_id_str = NULL WHERE id = $1", uuid.UUID(prep))
         assert (await gm.http.get(f"/scenarios/{prep}")).status_code == 200
         path = f"/scenarios/{prep}/test-table"
         before = await counts()

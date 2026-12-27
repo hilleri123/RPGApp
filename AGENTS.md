@@ -120,7 +120,7 @@
 | Область | Файлы |
 |---|---|
 | Вход, люди, права | `signin.go`, `people.go` (`Who`), `me.go`, `profile.go`, `usersedit.go`, `access.go`, `accessgroups.go`, `apitokens.go` |
-| Заготовка | `scenarios.go`, `locations.go`, `npcs.go`, `items.go`, `characters.go`, `notes.go`, `storybeats.go`, `fronts.go`, `tags.go`, `todos.go`, `counters.go`, `chronicle.go`, `exposures.go`, `containers.go`, `inventory.go`, `wallets.go`, `cards.go` (поля правил, `card_version`), `fingerprint.go`, `deletes.go`, `lineage.go`, `search.go`, `library.go`, `templates.go`, `templatelists.go`, `entitypacks.go`, `namepacks.go`, `ruleeditor.go`, `scenarioicon.go`, `archive.go` |
+| Заготовка | `scenarios.go`, `locations.go`, `npcs.go`, `items.go`, `characters.go`, `notes.go`, `storybeats.go`, `fronts.go`, `tags.go`, `todos.go`, `counters.go`, `chronicle.go`, `exposures.go`, `containers.go`, `inventory.go`, `wallets.go`, `cards.go` (поля правил, `card_version`), `rulechange.go` (смена системы правил), `fingerprint.go`, `deletes.go`, `lineage.go`, `search.go`, `library.go`, `templates.go`, `templatelists.go`, `entitypacks.go`, `namepacks.go`, `ruleeditor.go`, `scenarioicon.go`, `archive.go` |
 | Картинки, музыка, файлы | `media.go`, `mediafiles.go`, `pictures.go`, `images.go`, `flaticon.go`, `audio.go`, `audiopresets.go` |
 | PDF сценария | `scenarioprint.go`, `pdflayout.go` (свой движок поверх fpdf, шрифты DejaVu внутри бинарника) |
 | Заявки, кампании | `applications.go`, `applicationedit.go`, `appgrants.go`, `campaigns.go`, `gamecarry.go` |
@@ -169,6 +169,7 @@
 
 Что ещё отдаёт сервис:
 - поля и проверку карточек (`/card`);
+- карточки, переведённые с других правил (`/convert`);
 - кнопки ходов в сцене (`/scene`);
 - строки для итогов игры (`/report`);
 - блоки карточек для PDF сценария (`/print`).
@@ -180,6 +181,19 @@
 Если сервис не ответил за 2 секунды, ход отклоняется, но остаётся открытым, а остальная игра идёт. Не сохраняется только карточка: без проверки её не пишем, клиент получает 503.
 
 Ответы старого кода на Python записаны образцами в `go/internal/rules/testdata`, по ним сверяются тесты. Где новые правила отвечают иначе нарочно, тест говорит это сам. Ключи стадий и `stageData` — договор правил с экраном, меняются они только вместе.
+
+### Система правил сценария
+
+Без системы правил сценарий не создать (400). Старые сценарии без неё остались: по ним можно играть, а при первой же правке диалог попросит выбрать систему.
+
+Сменить систему можно в настройках заготовки (`rulechange.go`). Меняется только `data` у персонажей, NPC, предметов и препятствий. Имена, описания, картинки, теги и связи остаются:
+- прежняя `data` ложится в колонку `rule_sheets` (`{"dungeon_world": {…}}`) и возвращается, если вернуть прежнюю систему. Дубль и архив несут её с собой;
+- новую даёт сервис правил (`/convert`): между разновидностями Gumshoe поля переносятся, иначе это чистый лист;
+- не ответил сервис правил — 503, и не меняется ничего;
+- свой набор шаблонов сценария переезжает вместе с ним. Общие наборы других правил остаются привязаны, но не действуют (`activePacks`), пока сценарий не вернётся к их правилам. Новый запрос к наборам сценария обязан брать их через `activePacks`;
+- персонаж, который есть ещё и в другом сценарии или в заявке игрока, не переводится.
+
+У запущенного сценария правила закреплены (409): по нему уже играют. Если у заготовки и запущенного сценария правила разошлись, `lineage.go` переносит между ними всё, кроме `data`.
 
 ## Вход
 

@@ -22,7 +22,7 @@ async def test_scenario_theme_is_stored(server):
         for wrong in ("Готика", "a b", "x" * 33, "<script>"):
             bad = await gm.http.post("/scenarios", json={"name": "Кривой", "theme": wrong})
             assert bad.status_code == 422 and bad.json()["detail"][0]["loc"] == ["body", "theme"], bad.text
-        plain = await gm.post("/scenarios", {"name": "Обычный"})
+        plain = await gm.post("/scenarios", {"name": "Обычный", "rule_id_str": "dungeon_world"})
         assert plain["theme"] is None, plain
         sc = await gm.post("/scenarios", {"name": "Тракт", "rule_id_str": "dungeon_world", "theme": "gothic"})
         assert sc["theme"] == "gothic", sc

@@ -21,6 +21,9 @@ type Sheet struct {
 	Options func(context map[string]any) any
 	// HTML — карточка для PDF сценария. Пусто — показать нечего.
 	HTML func(data map[string]any) string
+	// Adopt берёт карточку, заполненную по правилам from: у родственных игр поля общие.
+	// nil — перенять нечего, карточка начнётся с чистого листа.
+	Adopt func(from string, data map[string]any) any
 }
 
 // Wallet — кошелёк с одной валютой. Годится системам, у которых своих денег в правилах нет.
@@ -169,6 +172,36 @@ func (b *Book) Print(ask struct {
 		if html := system.Sheets[card.Entity].HTML; html != nil {
 			out[i] = html(card.Data)
 		}
+	}
+	return out, nil
+}
+
+// Foreign — карточка, которую переводят на другие правила. From — по каким она заполнена.
+type Foreign struct {
+	Entity string         `json:"entity"`
+	From   string         `json:"from"`
+	Data   map[string]any `json:"data"`
+}
+
+// Convert отдаёт data карточек для новых правил. Ответы — в порядке вопросов.
+func (b *Book) Convert(ask struct {
+	System string    `json:"system"`
+	Cards  []Foreign `json:"cards"`
+}) ([]any, error) {
+	system, ok := b.systems[ask.System]
+	if !ok {
+		return nil, fmt.Errorf("%w: нет системы %s", ErrUnknown, ask.System)
+	}
+	out := make([]any, len(ask.Cards))
+	for i, card := range ask.Cards {
+		sheet := system.Sheets[card.Entity]
+		if sheet.Adopt != nil {
+			if data := sheet.Adopt(card.From, card.Data); data != nil {
+				out[i] = noNulls(data)
+				continue
+			}
+		}
+		out[i] = orEmpty(sheet.Blank)
 	}
 	return out, nil
 }

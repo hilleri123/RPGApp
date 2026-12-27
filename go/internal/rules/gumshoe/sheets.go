@@ -2,6 +2,7 @@ package gumshoe
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -19,7 +20,7 @@ func (g game) sheets(skills *Skills) map[string]rules.Sheet {
 		}
 	}
 	print := printer{skills}
-	return map[string]rules.Sheet{
+	sheets := map[string]rules.Sheet{
 		"character": {
 			Fields: book, Blank: rules.Fields(g.newHero()), HTML: print.hero,
 			Check: func(c *rules.Check) any { return g.checkHero(c, skills) },
@@ -45,6 +46,45 @@ func (g game) sheets(skills *Skills) map[string]rules.Sheet {
 		},
 		"scene":  {Fields: rules.Fields(map[string]any{"constraints": map[string]any{}})},
 		"wallet": rules.Wallet(),
+	}
+	for _, entity := range []string{"character", "npc", "item", "obstacle"} {
+		sheet := sheets[entity]
+		sheet.Adopt = adopt(skills, entity == "npc", sheet.Check)
+		sheets[entity] = sheet
+	}
+	return sheets
+}
+
+// adopt — карточка другой разновидности GUMSHOE: поля у них общие, а навыки свои, и незнакомые
+// отпадают. Что и после этого не проходит проверку, начнётся с чистого листа.
+func adopt(skills *Skills, enemy bool, check func(*rules.Check) any) func(string, map[string]any) any {
+	return func(from string, data map[string]any) any {
+		if len(data) == 0 || !slices.ContainsFunc(games, func(g game) bool { return g.ID == from }) {
+			return nil
+		}
+		data = maps.Clone(data)
+		for _, field := range []string{"skills", "initial_skills", "bonus_skills"} {
+			if known, ok := data[field].(map[string]any); ok {
+				known = maps.Clone(known)
+				maps.DeleteFunc(known, func(id string, _ any) bool {
+					kind := skills.kind(id)
+					return kind == "" || enemy && kind != general
+				})
+				data[field] = known
+			}
+		}
+		if list, ok := data["investigative_skills"].([]any); ok {
+			data["investigative_skills"] = slices.DeleteFunc(slices.Clone(list), func(id any) bool {
+				name, _ := id.(string)
+				return skills.kind(name) != investigative
+			})
+		}
+		c := &rules.Check{Data: data}
+		out := check(c)
+		if c.Failed() {
+			return nil
+		}
+		return out
 	}
 }
 

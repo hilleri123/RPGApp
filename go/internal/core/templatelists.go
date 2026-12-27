@@ -89,7 +89,7 @@ func (s *Server) scenarioTemplateList(k templateListKind) http.HandlerFunc {
 
 func (s *Server) scenarioTemplates(ctx context.Context, scenario uuid.UUID, k templateListKind, skip, limit int) ([]map[string]any, error) {
 	var packs []uuid.UUID
-	if err := s.DB.QueryRow(ctx, `SELECT coalesce(array_agg(pack_id ORDER BY order_num), '{}') FROM scenario_entity_pack_link
+	if err := s.DB.QueryRow(ctx, `SELECT coalesce(array_agg(pack_id ORDER BY order_num), '{}') FROM `+activePacks+` l
 		WHERE scenario_id = $1 AND enabled`, scenario).Scan(&packs); err != nil {
 		return nil, err
 	}

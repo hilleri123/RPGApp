@@ -146,6 +146,7 @@ func (b *Book) Handler(log *slog.Logger) http.Handler {
 	})
 	mux.HandleFunc("POST /turn", answer(log, b.Run))
 	mux.HandleFunc("POST /card", answer(log, b.Card))
+	mux.HandleFunc("POST /convert", answer(log, b.Convert))
 	mux.HandleFunc("POST /report", answer(log, b.Tell))
 	mux.HandleFunc("POST /print", answer(log, b.Print))
 	mux.HandleFunc("POST /scene", answer(log, func(ask struct {

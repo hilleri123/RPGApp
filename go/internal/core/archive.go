@@ -56,13 +56,14 @@ var (
 		"polygon_list", "icon", "icon_url"}, json: []string{"polygon_list"},
 		defaults: map[string]string{"name_is_manual": "false", "is_shown": "true", "is_filled": "false", "is_line": "false"}}
 	archNPC = archTable{name: "npc", cols: []string{"id", "source_entity_id", "copied_from", "name", "description_for_master",
-		"description_for_players", "data", "tags", "icon_url", "img_url", "scenario_id"}, json: []string{"data", "tags"}}
+		"description_for_players", "data", "rule_sheets", "tags", "icon_url", "img_url", "scenario_id"},
+		json: []string{"data", "rule_sheets", "tags"}}
 	archItem = archTable{name: "game_item", cols: []string{"id", "source_entity_id", "copied_from", "name",
-		"description_for_master", "description_for_players", "icon_url", "img_url", "data", "tags", "quest_html_mark",
-		"scenario_id"}, json: []string{"data", "tags"}}
+		"description_for_master", "description_for_players", "icon_url", "img_url", "data", "rule_sheets", "tags",
+		"quest_html_mark", "scenario_id"}, json: []string{"data", "rule_sheets", "tags"}}
 	archHero = archTable{name: "player_character", cols: []string{"id", "source_entity_id", "copied_from", "name",
-		"short_desc", "story", "data", "tags", "icon_url", "icon_path", "img_url", "img_path", "location_id", "bound_user_id"},
-		json: []string{"data", "tags"}}
+		"short_desc", "story", "data", "rule_sheets", "tags", "icon_url", "icon_path", "img_url", "img_path", "location_id",
+		"bound_user_id"}, json: []string{"data", "rule_sheets", "tags"}}
 	archOwnership = archTable{name: "item_ownership", cols: []string{"id", "item_id", "character_id", "npc_id",
 		"owner_item_id", "qty", "equipped"}, defaults: map[string]string{"qty": "1", "equipped": "false"}}
 	archInventory = archTable{name: "inventory", cols: []string{"id", "scenario_id", "name", "character_id", "npc_id", "data",
@@ -82,7 +83,8 @@ var (
 		"order_num", "tags", "location_id", "story_beat_id"}, json: []string{"tags"},
 		defaults: map[string]string{"order_num": "0"}}
 	archObstacle = archTable{name: "obstacle", cols: []string{"id", "source_entity_id", "scenario_id", "name",
-		"description_for_master", "description_for_players", "data", "tags"}, json: []string{"data", "tags"}}
+		"description_for_master", "description_for_players", "data", "rule_sheets", "tags"},
+		json: []string{"data", "rule_sheets", "tags"}}
 	archNote = archTable{name: "note", cols: []string{"id", "source_entity_id", "parent_note_id", "sort_order", "name",
 		"text", "allowed_character_shown_json", "tags", "owner_user_id", "owner_role", "icon_url", "img_url", "scenario_id"},
 		json: []string{"allowed_character_shown_json", "tags"}, defaults: map[string]string{"sort_order": "0"}}
@@ -306,6 +308,9 @@ func (s *Server) dumpRows(ctx context.Context, q querier, t archTable, hide []st
 			if tm, err := parsePGTime(v); err == nil {
 				row[c] = pyIso(tm, containsStr(t.tz, c))
 			}
+		}
+		if row["rule_sheets"] == nil {
+			delete(row, "rule_sheets") // правила не меняли — архив такой же, как раньше
 		}
 		s.Media.rewriteMedia(row, true)
 		out = append(out, row)
@@ -1238,6 +1243,8 @@ func (im *importer) run() error {
 		if _, known := Systems[fmt.Sprint(rule)]; !known {
 			im.report.Warnings = append(im.report.Warnings, fmt.Sprintf("rules not found on target stand: %v", rule))
 		}
+	} else {
+		im.report.Warnings = append(im.report.Warnings, "В архиве не указана система правил: выберите её в настройках сценария")
 	}
 	data, err := im.prepare(archScenario, sc, append(scenarioHidden, "created")...)
 	if err != nil {
