@@ -126,7 +126,7 @@ func (s *Server) listLaunched(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	where, args := `is_session_snapshot = true AND lifecycle_status = 'running'`, []any{}
+	where, args := `is_session_snapshot = true AND lifecycle_status = 'running' AND test_owner_id IS NULL`, []any{}
 	if !u.IsAdmin {
 		// Мастер подхода часто не владелец копии: после финиша ему иначе нечего открыть.
 		where += ` AND (user_id = $1 OR id IN (SELECT launched_scenario_id FROM game_session

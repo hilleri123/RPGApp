@@ -84,7 +84,7 @@ func (p *sessionPreview) hideContacts(me uuid.UUID) {
 func (s *Server) sessionPreviews(ctx context.Context, user *uuid.UUID) ([]sessionPreview, error) {
 	rows, err := s.DB.Query(ctx, `SELECT g.id, g.scenario_id, g.name, g.created_at, g.master_id, g.campaign_id,
 			g.campaign_step_index, g.launched_scenario_id, g.party_id
-		FROM game_session g WHERE g.is_active = true
+		FROM game_session g WHERE g.is_active = true AND NOT g.is_test
 			AND ($1::uuid IS NULL OR g.master_id = $1 OR EXISTS (SELECT 1 FROM player p WHERE p.game_session_id = g.id AND p.user_id = $1))
 		ORDER BY g.ctid`, user)
 	if err != nil {

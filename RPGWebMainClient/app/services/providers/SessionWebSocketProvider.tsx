@@ -27,6 +27,7 @@ import type {
 import { getRulesUI } from '@/app/rules/uiRegistry';
 import { useWsTabResync } from '@/app/services/ws/useWsTabResync';
 import { toast } from 'sonner';
+import { testPlayer } from '@/app/services/testPlayer';
 import { SceneCueToast, sceneCueKind } from '@/app/components/session/playerView/SceneCueEmoji';
 
 export type RpcOptions = { timeoutMs?: number };
@@ -372,9 +373,14 @@ export const SessionWebSocketProvider = ({
             }
 
             setTimeout(() => {
-              if (!disposedRef.current) {
-                router.push("/");
+              if (disposedRef.current) return;
+              if (testPlayer()) {
+                // Подставного игрока больше нет: окну некуда идти. Не дали закрыть — скажет, что игра кончилась.
+                window.close();
+                window.location.reload();
+                return;
               }
+              router.push("/");
             }, 1500);
             return;
           }

@@ -37,13 +37,14 @@ type Scenario struct {
 	IsSnapshot       bool
 	SourceScenarioID *uuid.UUID
 	RuleID           *string
+	IsTest           bool // копия пробной игры, см. testtable.go
 }
 
 func (s *Server) scenario(ctx context.Context, q querier, id uuid.UUID) (Scenario, error) {
 	var sc Scenario
 	err := q.QueryRow(ctx, `
-		SELECT id, user_id, coalesce(is_session_snapshot, false), source_scenario_id, rule_id_str
-		FROM scenario WHERE id = $1`, id).Scan(&sc.ID, &sc.UserID, &sc.IsSnapshot, &sc.SourceScenarioID, &sc.RuleID)
+		SELECT id, user_id, coalesce(is_session_snapshot, false), source_scenario_id, rule_id_str, test_owner_id IS NOT NULL
+		FROM scenario WHERE id = $1`, id).Scan(&sc.ID, &sc.UserID, &sc.IsSnapshot, &sc.SourceScenarioID, &sc.RuleID, &sc.IsTest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sc, scenarioNotFound
 	}

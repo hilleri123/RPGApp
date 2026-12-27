@@ -1,5 +1,6 @@
 import { refreshAccessToken } from './tokenRefresh';
 import { workTagsHeader } from '../workTagsHeader';
+import { testPlayerHeaders } from '../testPlayer';
 
 // Все адреса, под которыми сайт когда-либо жил: ссылки на них остаются в старых данных.
 const PUBLIC_HOSTS = new Set([
@@ -109,6 +110,7 @@ export class BaseApiClient {
 
     const headers: Record<string, string> = {
       // ...(token && { Authorization: `Bearer ${token}` }),
+      ...testPlayerHeaders(),
       ...(requestConfig.headers as Record<string, string>),
     };
     
@@ -272,7 +274,7 @@ export class BaseApiClient {
     endpoint: string,
     etag?: string,
   ): Promise<{ schema: any; etag?: string; notModified: boolean }> {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = testPlayerHeaders();
     if (etag) headers['If-None-Match'] = etag;
 
     const url = `${this.baseURL}${endpoint}`;
@@ -317,6 +319,7 @@ export class BaseApiClient {
 
     const headers: Record<string, string> = {
       accept: 'application/octet-stream',
+      ...testPlayerHeaders(),
       // ...(token && { Authorization: `Bearer ${token}` }),
     };
 

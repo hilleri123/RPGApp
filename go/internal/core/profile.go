@@ -57,9 +57,9 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
-	where, args := "true", []any{skip, limit}
+	where, args := "test_owner_id IS NULL", []any{skip, limit}
 	if needle := pyStrip(r.URL.Query().Get("q")); needle != "" {
-		where = `(full_name ILIKE $3 OR email ILIKE $3 OR tg ILIKE $3)`
+		where = `test_owner_id IS NULL AND (full_name ILIKE $3 OR email ILIKE $3 OR tg ILIKE $3)`
 		args = append(args, "%"+needle+"%")
 	}
 	// OFFSET и LIMIT у SQLAlchemy с отрицательными числами база не примет — как и здесь.

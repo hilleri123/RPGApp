@@ -204,6 +204,7 @@ func (s *Server) Run(ctx context.Context) {
 	go s.watchMusic(ctx)
 	go s.outboxLoop(ctx)
 	go s.incidentLoop(ctx)
+	go s.testTableLoop(ctx)
 	<-ctx.Done()
 }
 

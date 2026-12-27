@@ -63,6 +63,9 @@ var notSignedIn = failure{status: http.StatusUnauthorized, detail: "Не авт�
 func (s *Server) Who(w http.ResponseWriter, r *http.Request) (User, error) {
 	u, err := s.who(w, r)
 	if err == nil {
+		u, err = s.asTestPlayer(r, u)
+	}
+	if err == nil {
 		noteWho(r, u.ID)
 	}
 	return u, err

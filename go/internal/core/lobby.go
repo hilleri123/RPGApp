@@ -251,7 +251,7 @@ func (s *Server) searchLobbyUsers(w http.ResponseWriter, r *http.Request) {
 	// Совпадения по email намеренно не ищем: по префиксу это перебор чужих адресов.
 	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(needle)
 	rows, err := s.DB.Query(ctx, `SELECT id, full_name, tg, icon_url, telegram_id IS NOT NULL FROM "user"
-		WHERE is_active IS NOT false AND id <> $1
+		WHERE is_active IS NOT false AND test_owner_id IS NULL AND id <> $1
 			AND (full_name ILIKE $2 ESCAPE '\' OR tg ILIKE $2 ESCAPE '\')
 		ORDER BY full_name ASC NULLS LAST LIMIT 10`, u.ID, "%"+escaped+"%")
 	if err != nil {

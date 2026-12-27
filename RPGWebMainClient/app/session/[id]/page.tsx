@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { TableThemeProvider } from "@/app/components/theme/TableThemeProvider";
 import { useStoredTheme } from "@/app/services/hooks/useStoredTheme";
 import { sessionApiService } from "@/app/services/api/session";
+import { useAuth } from "@/app/services/hooks/useAuth";
+import { testPlayer } from "@/app/services/testPlayer";
 
 
 /** Сколько ждём session_init, прежде чем признать, что он не придёт. */
@@ -44,6 +46,17 @@ function SessionPageWithSocket({ sessionId }: { sessionId: string }) {
   const commandReadOnly = Boolean(viewAsPlayer);
   const theme = useStoredTheme(sessionId, sessionApiService.getTheme);
   const scenarioId = useSessionsStore(s => s.sessions[sessionId]?.session?.scenario_id);
+
+  // Окон с игрой бывает несколько: по заголовку видно, какая это игра, а в пробной — чьё окно.
+  const sessionName = useSessionsStore(s => s.sessions[sessionId]?.session?.name);
+  const { state } = useAuth();
+  const title = (testPlayer() ? state.user?.full_name : sessionName) || null;
+  useEffect(() => {
+    if (!title) return;
+    const before = document.title;
+    document.title = title;
+    return () => { document.title = before; };
+  }, [title]);
 
   return (
     <SessionWebSocketProvider sessionId={sessionId} commandReadOnly={commandReadOnly}>

@@ -6,6 +6,7 @@ import { Loader2 } from 'lucide-react';
 
 import { useAuth } from '@/app/services/hooks/useAuth';
 import { safeReturnTo } from '@/app/lib/auth/routes';
+import { testPlayer } from '@/app/services/testPlayer';
 
 type RequireAuthProps = {
   children: React.ReactNode;
@@ -23,7 +24,7 @@ export function RequireAuth({ children }: RequireAuthProps) {
   }, [pathname]);
 
   useEffect(() => {
-    if (!state.loading && !state.isAuthenticated) {
+    if (!state.loading && !state.isAuthenticated && !testPlayer()) {
       const next = encodeURIComponent(safeReturnTo(returnPath, '/'));
       router.replace(`/login?next=${next}`);
     }
@@ -41,6 +42,13 @@ export function RequireAuth({ children }: RequireAuthProps) {
   }
 
   if (!state.isAuthenticated) {
+    if (testPlayer()) {
+      return (
+        <div className="min-h-screen bg-gray-900 flex items-center justify-center p-6">
+          <p className="text-gray-300">Пробная игра закончена, это окно можно закрыть.</p>
+        </div>
+      );
+    }
     return null;
   }
 

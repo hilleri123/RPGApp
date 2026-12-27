@@ -127,6 +127,32 @@ export class ScenariosApiService extends BaseApiClient {
     return this.postMultipart(`${this.endpoint}/import/archive`, form);
   }
 
+  /** Пробная игра по этой заготовке, если она идёт. */
+  async getTestTable(id: string): Promise<TestTableOut> {
+    return this.get(`${this.endpoint}/${id}/test-table`);
+  }
+
+  /** Начать пробную игру; прежняя стирается. Большой сценарий копируется не мгновенно. */
+  async startTestTable(id: string, players: number): Promise<TestTableOut> {
+    return this.request(`${this.endpoint}/${id}/test-table`, {
+      method: 'POST',
+      body: JSON.stringify({ players }),
+      timeout: 60_000,
+    });
+  }
+
+  async endTestTable(id: string): Promise<TestTableOut> {
+    return this.delete(`${this.endpoint}/${id}/test-table`);
+  }
+
 }
+
+export interface TestTable {
+  session_id: string;
+  created_at: string;
+  players: { user_id: string; name: string; color: string | null; character_name: string | null }[];
+}
+
+type TestTableOut = { test_table: TestTable | null };
 
 export const scenariosApiService = new ScenariosApiService();

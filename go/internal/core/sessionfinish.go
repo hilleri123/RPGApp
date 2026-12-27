@@ -133,6 +133,14 @@ func (s *Server) finishSession(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, failure{status: http.StatusForbidden, detail: "only master can finish session"})
 		return
 	}
+	// Пробная игра (testtable.go) итогов не оставляет: стирается целиком.
+	if test, err := s.isTestGame(ctx, sid); err != nil || test {
+		if test {
+			err = s.dropTest(ctx, sid, u.ID)
+		}
+		s.answer(w, r, ordered{}.set("status", "finished").set("forced", forced), err)
+		return
+	}
 	release, err := s.tableQueue(ctx, sid)
 	if err != nil {
 		s.answer(w, r, nil, err)
@@ -157,17 +165,22 @@ func (s *Server) finishSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Игроки узнают о конце сразу, а не на переподключении; мастер идёт по ответу.
-	message, _ := json.Marshal(ordered{}.set("msg_type", "session_finished").set("session_id", sid.String()))
-	for _, user := range s.sessions.users(sid.String()) {
-		if user != u.ID {
-			s.sessions.drop(sid.String(), user, message)
-		}
-	}
+	s.sayFinished(sid, u.ID)
 	body := ordered{}.set("status", "finished").set("forced", forced)
 	if campaign != nil {
 		body = body.set("campaign", campaign)
 	}
 	s.answer(w, r, body, nil)
+}
+
+// sayFinished — всем окнам стола, кроме окон except: игра кончилась, сокет закрыт.
+func (s *Server) sayFinished(sid, except uuid.UUID) {
+	message, _ := json.Marshal(ordered{}.set("msg_type", "session_finished").set("session_id", sid.String()))
+	for _, user := range s.sessions.users(sid.String()) {
+		if user != except {
+			s.sessions.drop(sid.String(), user, message)
+		}
+	}
 }
 
 // users — люди с открытым сокетом этой сессии (active_connections у Python).
@@ -823,6 +836,13 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	case master != u.ID:
 		s.answer(w, r, nil, failure{status: http.StatusForbidden, detail: "only master can delete session"})
+		return
+	}
+	if test, err := s.isTestGame(ctx, sid); err != nil || test {
+		if test {
+			err = s.dropTest(ctx, sid, u.ID)
+		}
+		s.answer(w, r, map[string]string{"status": "deleted"}, err)
 		return
 	}
 	_, err = inTx(ctx, s, func(tx pgx.Tx) (struct{}, error) {
