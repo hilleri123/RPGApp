@@ -169,7 +169,8 @@ func (s *Server) initState(ctx context.Context, w *liveWorld) (*initState, error
 // sessionMeta — _build_session_meta. Имя и правила берутся из сценария: get_inner кладёт поля
 // сценария поверх документа.
 func (s *Server) sessionMeta(ctx context.Context, st *initState) (ordered, error) {
-	var name, rule string
+	var name string
+	var rule *string // правил у сценария может не быть: сцены, карты и музыка идут и без них
 	err := s.DB.QueryRow(ctx, `SELECT name, rule_id_str FROM scenario WHERE id = $1`, st.w.scenario).Scan(&name, &rule)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, unsure("нет сценария")

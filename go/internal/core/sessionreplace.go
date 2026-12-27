@@ -90,7 +90,7 @@ func (s *Server) replaceCharacter(ctx context.Context, w *liveWorld, user, chara
 	}
 	rule := ""
 	// inner.rule_id_str: get_inner кладёт поля сценария поверх документа.
-	if err := s.DB.QueryRow(ctx, `SELECT rule_id_str FROM scenario WHERE id = $1`, w.scenario).Scan(&rule); err != nil {
+	if err := s.DB.QueryRow(ctx, `SELECT coalesce(rule_id_str, '') FROM scenario WHERE id = $1`, w.scenario).Scan(&rule); err != nil {
 		return false, err
 	}
 

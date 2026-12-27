@@ -26,7 +26,6 @@ export function TestTableButton({ scenarioId }: { scenarioId: string }) {
     try {
       const { test_table } = await scenariosApiService.getTestTable(scenarioId);
       setTable(test_table);
-      if (test_table) setPlayers(test_table.players.length);
     } catch {
       /* кнопка работает и без этого: новая игра сотрёт прежнюю */
     }
@@ -35,6 +34,15 @@ export function TestTableButton({ scenarioId }: { scenarioId: string }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Сколько игроков у найденной игры, столько и предложить. Только один раз на игру: иначе возврат в
+  // редактор сбрасывал бы выбор мастера. Всех могли и выгнать, а игра без игроков не начнётся.
+  const sessionId = table?.session_id;
+  const seated = table?.players.length ?? 0;
+  useEffect(() => {
+    if (sessionId && seated > 0) setPlayers(seated);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
 
   // Игру могли закончить из окна мастера: вернулись в редактор — узнали.
   useEffect(() => {
