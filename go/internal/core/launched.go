@@ -58,43 +58,65 @@ func scanLaunched(row pgx.Row) (launchedOut, error) {
 	return l, err
 }
 
-// activeApproach — идущий подход запущенного сценария. Активные игры, которых Redis уже не держит,
-// закрываются как брошенные (get_active_approach_session_id у Python).
+// activeApproach — идущий подход запущенного сценария. Только читает: игра, которой Redis не держит,
+// идущей не считается, но остаётся открытой в базе. Python закрывал её прямо здесь, и после потери
+// Redis хватало открыть список, чтобы игра закончилась насовсем.
 func (s *Server) activeApproach(ctx context.Context, launched uuid.UUID) (*uuid.UUID, error) {
-	var live *uuid.UUID
-	raw, err := s.Redis.Do(ctx, "JSON.GET", "launched:"+launched.String(), "$.approach_session_id").Text()
-	if err != nil && !errors.Is(err, redis.Nil) {
-		return nil, err
-	}
-	var found []*string
-	if raw != "" && json.Unmarshal([]byte(raw), &found) == nil && len(found) > 0 && found[0] != nil {
-		if id, err := uuid.Parse(*found[0]); err == nil {
-			live = &id
-		}
-	}
-	rows, err := s.DB.Query(ctx, `SELECT id FROM game_session WHERE launched_scenario_id = $1 AND is_active = true`, launched)
+	live, _, err := s.approaches(ctx, launched)
+	return live, err
+}
+
+// closeLostApproaches — то же, но брошенные подходы (мира в Redis нет) закрываются. Зовётся, когда
+// копию занимают новой игрой или закрывают сами.
+func (s *Server) closeLostApproaches(ctx context.Context, launched uuid.UUID) (*uuid.UUID, error) {
+	live, lost, err := s.approaches(ctx, launched)
 	if err != nil {
 		return nil, err
 	}
-	active, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	if err != nil {
-		return nil, err
-	}
-	var out *uuid.UUID
-	for _, id := range active {
-		if live != nil && id == *live {
-			v := id
-			out = &v
-			continue
-		}
-		if _, err := s.DB.Exec(ctx, `UPDATE game_session SET is_active = false,
-				status = CASE WHEN status = 'active' THEN 'finished_forced'::gamesessionstatus ELSE status END,
-				finished_at = coalesce(finished_at, now()) WHERE id = $1`, id); err != nil {
+	for _, id := range lost {
+		if _, err := s.DB.Exec(ctx, closeApproachSQL, id); err != nil {
 			return nil, err
 		}
 		s.Log.Info("закрыт брошенный подход", "session", id, "launched", launched)
 	}
-	return out, nil
+	return live, nil
+}
+
+// closeApproachSQL — игра закончилась без итогов.
+const closeApproachSQL = `UPDATE game_session SET is_active = false,
+	status = CASE WHEN status = 'active' THEN 'finished_forced'::gamesessionstatus ELSE status END,
+	finished_at = coalesce(finished_at, now()) WHERE id = $1 AND is_active`
+
+func (s *Server) approaches(ctx context.Context, launched uuid.UUID) (*uuid.UUID, []uuid.UUID, error) {
+	var current *uuid.UUID
+	raw, err := s.Redis.Do(ctx, "JSON.GET", "launched:"+launched.String(), "$.approach_session_id").Text()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return nil, nil, err
+	}
+	var found []*string
+	if raw != "" && json.Unmarshal([]byte(raw), &found) == nil && len(found) > 0 && found[0] != nil {
+		if id, err := uuid.Parse(*found[0]); err == nil {
+			current = &id
+		}
+	}
+	rows, err := s.DB.Query(ctx, `SELECT id FROM game_session WHERE launched_scenario_id = $1 AND is_active = true`, launched)
+	if err != nil {
+		return nil, nil, err
+	}
+	active, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, nil, err
+	}
+	var live *uuid.UUID
+	var lost []uuid.UUID
+	for _, id := range active {
+		if current != nil && id == *current {
+			live = current
+		} else {
+			lost = append(lost, id)
+		}
+	}
+	return live, lost, nil
 }
 
 func (s *Server) listLaunched(w http.ResponseWriter, r *http.Request) {
@@ -699,7 +721,7 @@ func (s *Server) closeLaunched(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
-	active, err := s.activeApproach(ctx, id)
+	active, err := s.closeLostApproaches(ctx, id)
 	if err == nil && active != nil {
 		err = failure{status: http.StatusConflict,
 			detail: fmt.Sprintf("launched scenario %s already has active approach %s", id, *active)}

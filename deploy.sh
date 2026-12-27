@@ -124,6 +124,11 @@ build_and_deploy() {
   # Ядра на Python в compose больше нет. Если на машине остался его старый контейнер, он держит порт 6601.
   docker rm -f "${PROJECT_NAME}-app-1" >/dev/null 2>&1 || true
 
+  # Пока данные Redis лежат внутри контейнера, пересоздавать его нельзя: сначала они едут в том.
+  "$ROOT/scripts/move-redis-data.sh" "$("${COMPOSE[@]}" ps -aq redis)"
+  "${COMPOSE[@]}" up -d --no-build redis
+  wait_for_healthy redis || die "redis не поднялся"
+
   step up "Перезапуск сервисов: ${services[*]}"
   "${COMPOSE[@]}" up -d --no-build --force-recreate --remove-orphans "${services[@]}"
 

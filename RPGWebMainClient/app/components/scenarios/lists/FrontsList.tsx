@@ -3,6 +3,8 @@
 import { useScenarioFocusStore } from '@/app/services/stores/scenarioFocus';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { imagesApiService } from '@/app/services/api/images';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -429,6 +431,13 @@ export function FrontEditDialog({
                           title="Иконка фронта"
                           buttonText="Иконка"
                           onSelect={async (url: string) => setIconUrl(url === '' ? null : url)}
+                          onUpload={async (file: File) => {
+                            try {
+                              setIconUrl(await imagesApiService.uploadImage(file));
+                            } catch {
+                              toast.error('Картинка не загрузилась');
+                            }
+                          }}
                         />
                       </div>
                     )}

@@ -95,8 +95,12 @@ func (s *Server) listChronicle(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	sc, err := s.scenario(ctx, s.DB, sid)
+	onlyPlayer := false
 	if err == nil {
-		_, err = s.RequireScenario(ctx, u, sc, PermRead, true)
+		if _, err = s.RequireScenario(ctx, u, sc, PermRead, false); errors.Is(err, noAccess) {
+			_, err = s.RequireScenario(ctx, u, sc, PermRead, true)
+			onlyPlayer = true
+		}
 	}
 	if err != nil {
 		s.answer(w, r, nil, err)
@@ -108,7 +112,7 @@ func (s *Server) listChronicle(w http.ResponseWriter, r *http.Request) {
 			kinds = append(kinds, part)
 		}
 	}
-	allowAll := all != nil && *all && (u.CanBeMaster || u.IsAdmin)
+	allowAll := all != nil && *all && !onlyPlayer && (u.CanBeMaster || u.IsAdmin)
 	out := []chronicleLine{}
 	if !allowAll && subject == nil && scene == nil && len(kinds) == 0 {
 		s.answer(w, r, out, nil)
@@ -127,6 +131,10 @@ func (s *Server) listChronicle(w http.ResponseWriter, r *http.Request) {
 	if len(kinds) > 0 {
 		args = append(args, kinds)
 		sql += fmt.Sprintf(" AND kind = ANY($%d)", len(args))
+	}
+	if onlyPlayer {
+		// core:* пишет мастер или сам стол: заметки, созданные NPC, кто в какой сцене. Игроку — только строки правил.
+		sql += ` AND kind NOT LIKE 'core:%'`
 	}
 	rows, err := s.DB.Query(ctx, sql+` ORDER BY real_at LIMIT 200`, args...)
 	if err == nil {

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import copy
 import uuid
 from typing import Any
 from urllib.parse import quote
@@ -1619,7 +1620,7 @@ async def test_audio_answers_like_python(server):
         for what, path in {"поиск": f"/audio?search={mark}", "тег": f"/audio?tag={mark}", "кусок": f"/audio?search={mark}&limit=1&offset=1",
                            "минус": "/audio?limit=-1", "кривой": "/audio?offset=x", "трек": f"/audio/{song[0]}",
                            "нет трека": f"/audio/{uuid.uuid4()}", "кривой id": "/audio/xyz"}.items():
-            go, py = await guest.both("GET", path)
+            go, py = await twin.both("GET", path)
             a, b = shape(go), shape(py)
             if go.status_code == 200:
                 # Заготовки трека (presets) есть только у Go, их проверяет test_music.py.
@@ -1627,6 +1628,8 @@ async def test_audio_answers_like_python(server):
                 assert all(t.pop("presets") == [] for t in tracks), what
             assert a == b, f"{what}:\n{differ(a, b)}"
         assert len((await gm.get(f"/audio?search={mark}"))) == 4
+        # Библиотека — мастерам: Python отдавал и давал править её любому вошедшему.
+        assert (await guest.person.http.get("/audio")).status_code == 403
 
         # Музыка заготовки сцены: по заготовке на сторону.
         sid = uuid.UUID((await gm.post("/scenarios", {"name": "Музыка", "rule_id_str": "dungeon_world", "data": {}}))["id"])
@@ -3128,7 +3131,8 @@ async def test_launched_scenarios_answer_like_python(server):
         shut = (await table.gm.post("/launched-scenarios/launch", launch | {"name": "Закрытый"}))["launched_scenario"]["id"]
         await table.gm.post(f"/launched-scenarios/{shut}/close")
 
-        # Брошенная игра на запасной копии: Redis её не держит, список её закрывает.
+        # Брошенная игра на запасной копии: Redis её не держит. Закрывает её список Python, Go только
+        # не показывает (test_bug_hunt.py).
         stale = uuid.uuid4()
         await conn.execute("""INSERT INTO game_session (id, name, master_id, created_at, is_active, status, launched_scenario_id)
                               VALUES ($1, 'Брошенная', $2, now(), true, 'active', $3)""",
@@ -3491,7 +3495,7 @@ def lobby_view(state: Any) -> Any:
     out["online_user_ids"] = sorted(state.get("online_user_ids") or [])
     for key in ("characters", "imported_characters"):
         out[key] = unordered(state.get(key))
-    return out
+    return without_contacts(copy.deepcopy(out))
 
 
 class TwinSeat:
@@ -5903,9 +5907,23 @@ async def test_live_objects_refresh_scene_moves_like_python(server):
                 await twin.close()
 
 
+def without_contacts(node: Any) -> Any:
+    """Чужие почту и Telegram отдавал только Python: из сверки они уходят у обоих."""
+    if isinstance(node, dict):
+        for key in ("email", "telegram_id"):
+            if key in node:
+                node[key] = None
+    for item in node.values() if isinstance(node, dict) else node if isinstance(node, list) else ():
+        without_contacts(item)
+    return node
+
+
 def sessions_view(done: httpx.Response) -> Any:
-    """Список игр. joined_at у Python — время запуска его процесса: не сравниваем."""
+    """Список игр. joined_at у Python — время запуска его процесса: не сравниваем. Чужие контакты
+    отдавал только Python, их скрытие проверяет test_bug_hunt.py."""
     status, body = shape(done)
+
+    without_contacts(body)
     if status == 200:
         for game in body:
             for player in game["players"]:
@@ -5934,11 +5952,12 @@ async def test_session_list_answers_like_python(server):
         go = await httpx.AsyncClient(base_url=str(table.gm.http.base_url)).get("/session")
         assert go.status_code == 401, go.text
 
-        # Мир игры ушёл из Redis: Go закрывает её как брошенную, и из списка она пропадает у всех.
+        # Мир игры ушёл из Redis: из списка она пропадает у всех. Python тут же закрывал её насовсем,
+        # Go в базе ничего не трогает: чтение списка не должно заканчивать игру.
         await rdb.delete(f"launched:{table.launched_id}")
         assert (await table.gm.http.get("/session")).json() == []
         row = await conn.fetchrow("SELECT is_active, status::text, finished_at FROM game_session WHERE id = $1", uuid.UUID(sid))
-        assert not row["is_active"] and row["status"] == "finished_forced" and row["finished_at"], dict(row)
+        assert row["is_active"] and row["status"] == "active" and row["finished_at"] is None, dict(row)
         go, py = await twins[1].both("GET", "/session")
         same(go, py, "после закрытия")
     finally:
@@ -10038,7 +10057,9 @@ async def test_session_finish_answers_like_python(server):
         try:
             for session in (gd, pd):
                 assert await conn.fetchval("SELECT count(*) FROM session_scene WHERE session_id = $1", uuid.UUID(session)) == 0
-                assert await conn.fetchval("SELECT is_active FROM game_session WHERE id = $1", uuid.UUID(session)) is True
+                # Python оставлял удалённую игру идущей, Go её закрывает.
+                active = await conn.fetchval("SELECT is_active FROM game_session WHERE id = $1", uuid.UUID(session))
+                assert active is (session == pd), session
                 assert not await client.exists(f"launched:{await launched_of(session)}")
         finally:
             await client.aclose()

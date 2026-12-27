@@ -110,7 +110,7 @@ func launchedState(ctx context.Context, tx pgx.Tx, id uuid.UUID) (name string, r
 
 // noActiveApproach — assert_no_active_approach: одну копию две партии сразу не играют.
 func (s *Server) noActiveApproach(ctx context.Context, launched uuid.UUID) error {
-	active, err := s.activeApproach(ctx, launched)
+	active, err := s.closeLostApproaches(ctx, launched)
 	if err != nil {
 		return err
 	}

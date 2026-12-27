@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 
@@ -310,11 +311,19 @@ func (s *Server) chronicleSceneJoin(ctx context.Context, scenario, scene, npc uu
 	return err
 }
 
-// sessionGameTime — session_game_time_str: время игры, а без него — начало сценария.
+// hasZone — время с поясом. Мастер двигает часы без пояса, а начало сценария хранится с ним.
+var hasZone = regexp.MustCompile(`(Z|[+-]\d\d:\d\d)$`)
+
+// sessionGameTime — session_game_time_str: время игры, а без него — начало сценария. Пояс, если
+// он был, остаётся (у Python терялся): без него браузер принимал время UTC за местное, и новая
+// сцена отставала от игры на три часа.
 func (s *Server) sessionGameTime(ctx context.Context, w *liveWorld) (*string, error) {
 	if w.currentTime != nil {
 		if t, ok := pyDatetime(*w.currentTime); ok {
 			text := t.Format("2006-01-02T15:04:05")
+			if hasZone.MatchString(*w.currentTime) {
+				text += "Z"
+			}
 			return &text, nil
 		}
 	}
@@ -325,7 +334,7 @@ func (s *Server) sessionGameTime(ctx context.Context, w *liveWorld) (*string, er
 	if starts == nil {
 		return nil, nil
 	}
-	text := starts.UTC().Format("2006-01-02T15:04:05")
+	text := starts.UTC().Format("2006-01-02T15:04:05") + "Z"
 	return &text, nil
 }
 

@@ -76,6 +76,11 @@ func playerPacketFields(fields []string) []string {
 // deliveries — по замку на стол: пакет, собранный раньше, уходит раньше (session_m.delivery).
 var deliveries sync.Map
 
+func deliveryLock(session string) *sync.Mutex {
+	lock, _ := deliveries.LoadOrStore(session, &sync.Mutex{})
+	return lock.(*sync.Mutex)
+}
+
 // pushSession — после действия Go: пакеты мастеру и игрокам по полям без журнала, наблюдателям — свои.
 func (s *Server) pushSession(ctx context.Context, session string, fields []string) {
 	rest := []string{}
@@ -116,8 +121,7 @@ func (s *Server) reloadSession(ctx context.Context, session string, fields []str
 
 // pushPackets — session_update мастеру и игрокам по этим полям (push_entity_updates).
 func (s *Server) pushPackets(ctx context.Context, session string, rest []string) {
-	lock, _ := deliveries.LoadOrStore(session, &sync.Mutex{})
-	mu := lock.(*sync.Mutex)
+	mu := deliveryLock(session)
 	mu.Lock()
 	defer mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -259,9 +263,22 @@ func (s *Server) sessionAlone(ctx context.Context, pipe *sessionPipe, ws *websoc
 		client.close(1000)
 		return
 	}
+	// Оболочка собирается и сокет встаёт в список под замком доставки: пакет, который разошлют в этот
+	// миг, либо уже вошёл в оболочку, либо дождётся сокета. Иначе вошедший его терял.
+	mu := deliveryLock(pipe.session)
+	mu.Lock()
+	var once sync.Once
+	unlock := func() { once.Do(mu.Unlock) }
+	defer unlock()
 	init, err := s.sessionInit(ctx, pipe.session, pipe.user.ID, role)
 	if err != nil {
 		s.Log.Warn("нет у Go: оболочка стола", "session", pipe.session, "role", role, "reason", err.Error())
+		client.close(websocket.CloseInternalServerErr)
+		return
+	}
+	if watch == nil {
+		// Зона или номер журнала не прочитались: стол без изменений хуже, чем ещё одно подключение.
+		s.Log.Warn("журнал стола не подключён, сокет закрыт", "session", pipe.session, "user", pipe.user.ID)
 		client.close(websocket.CloseInternalServerErr)
 		return
 	}
@@ -281,10 +298,9 @@ func (s *Server) sessionAlone(ctx context.Context, pipe *sessionPipe, ws *websoc
 	for _, p := range others {
 		_ = p.client.write(init)
 	}
-	if watch != nil {
-		s.changes.markReady(watch)
-	}
+	s.changes.markReady(watch)
 	s.sessions.add(pipe)
+	unlock()
 	defer s.sessions.remove(pipe)
 
 	stop := make(chan struct{})

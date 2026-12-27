@@ -33,8 +33,9 @@ func suffix(filename string) string {
 	return ".bin"
 }
 
-// Save кладёт файл в папку под именем name с меткой времени (новый адрес — браузер не возьмёт старое
-// из кэша) и удаляет прежние версии того же имени. Возвращает публичный адрес.
+// Save кладёт файл в папку под именем name с меткой времени: новый адрес — браузер не возьмёт старое
+// из кэша. Прежние версии остаются: на них ссылаются запущенные копии, дубли и журнал игр.
+// Возвращает публичный адрес.
 func (m *Media) Save(folder, name string, file *multipart.FileHeader) (string, error) {
 	src, err := file.Open()
 	if err != nil {
@@ -70,17 +71,6 @@ func (m *Media) write(folder, name, ext string, src io.Reader) (string, error) {
 	if err := out.Close(); err != nil {
 		return "", err
 	}
-	if entries, err := os.ReadDir(dir); err == nil {
-		for _, e := range entries {
-			if e.IsDir() || e.Name() == filename {
-				continue
-			}
-			stem := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
-			if stem == name || strings.HasPrefix(stem, name+"_") {
-				_ = os.Remove(filepath.Join(dir, e.Name()))
-			}
-		}
-	}
 	return m.BaseURL + m.URLPrefix + "/" + folder + "/" + filename, nil
 }
 
@@ -90,7 +80,9 @@ type cardForm struct {
 	files map[string]*multipart.FileHeader
 }
 
-const maxUpload = 64 << 20
+// maxUpload — сколько формы держать в памяти, остальное ложится во временный файл: у ядра
+// предел 256 МБ, и пара больших треков разом его роняла. Размер самой загрузки ограничивает nginx.
+const maxUpload = 4 << 20
 
 // readCardForm разбирает форму карточки (data: str = Form(...), *_file: UploadFile = File(None)).
 func readCardForm(r *http.Request, files ...string) (cardForm, error) {

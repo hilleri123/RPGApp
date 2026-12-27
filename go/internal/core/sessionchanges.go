@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -37,7 +39,12 @@ type changeWatch struct {
 	// ready — Python уже прислал оболочку. Раньше неё клиенту изменения слать нельзя: он ещё
 	// не знает стола. Строки ждут в журнале, курсор стоит. Зону до того пересоберёт /visible.
 	ready bool
+	// owed — строки, для которых зона не прочиталась: уйдут следующим тактом. Трогает только такт.
+	owed []changeRow
 }
+
+// changeAlarm — столько тактов подряд журнал не рассылался: пора в происшествия, а не только в журнал.
+const changeAlarm = 20
 
 type changeHub struct {
 	mu      sync.Mutex
@@ -140,6 +147,7 @@ func pyAwareIso(t time.Time) string {
 func (s *Server) changeLoop(ctx context.Context) {
 	t := time.NewTicker(changeTick)
 	defer t.Stop()
+	failed := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -148,27 +156,36 @@ func (s *Server) changeLoop(ctx context.Context) {
 		}
 		// Пересборка зоны сама пишет в журнал, что появилось и ушло: отправляем это сразу.
 		rebuilt, err := s.changeTick(ctx)
-		if err == nil && rebuilt {
-			_, err = s.changeTick(ctx)
+		if rebuilt {
+			_, again := s.changeTick(ctx)
+			err = errors.Join(err, again)
 		}
-		if err != nil && ctx.Err() == nil {
+		if err == nil || ctx.Err() != nil {
+			failed = 0
+			continue
+		}
+		if failed++; failed == changeAlarm {
+			s.Log.Error("журнал стола не рассылается", "ticks", failed, "err", err)
+		} else {
 			s.Log.Warn("журнал стола не разослан", "err", err)
 		}
 	}
 }
 
 // changeTick — tick: один проход. true — пересобраны зоны, в журнале могли появиться новые строки.
+// Ошибка одного стола другим не мешает: его строки и пересборка остаются на следующий такт.
 func (s *Server) changeTick(ctx context.Context) (bool, error) {
 	h := &s.changes
 	h.mu.Lock()
 	// Сокет, которому Python ещё не прислал оболочку, курсор не держит: иначе за ним встали бы все.
 	watches := make([]*changeWatch, 0, len(h.watches))
-	floor := int64(-1)
+	floor, owing := int64(-1), false
 	for w := range h.watches {
 		if !w.ready {
 			continue
 		}
 		watches = append(watches, w)
+		owing = owing || len(w.owed) > 0
 		if floor < 0 || w.cursor < floor {
 			floor = w.cursor
 		}
@@ -207,7 +224,7 @@ func (s *Server) changeTick(ctx context.Context) (bool, error) {
 	pending := h.dirty
 	h.dirty = nil
 	h.mu.Unlock()
-	if len(list) == 0 && len(pending) == 0 {
+	if len(list) == 0 && len(pending) == 0 && !owing {
 		return false, nil
 	}
 
@@ -229,18 +246,23 @@ func (s *Server) changeTick(ctx context.Context) (bool, error) {
 		}
 	}
 	rebuilt := false
+	var failures []error
+	broken := map[uuid.UUID]bool{}
 	worlds := map[uuid.UUID]*liveWorld{}
 	done := map[[2]uuid.UUID]bool{}
 	for _, w := range watches {
 		key := [2]uuid.UUID{w.session, w.user}
-		if done[key] || !movedAll && !moved[w.session] && !pending[w.session] {
+		if done[key] || broken[w.session] || !movedAll && !moved[w.session] && !pending[w.session] {
 			continue
 		}
 		done[key] = true
 		world, ok := worlds[w.session]
 		if !ok {
 			if world, err = s.loadLive(ctx, w.session); err != nil {
-				return rebuilt, err
+				failures = append(failures, fmt.Errorf("стол %s: %w", w.session, err))
+				broken[w.session] = true
+				h.markDirty(w.session)
+				continue
 			}
 			worlds[w.session] = world
 		}
@@ -248,14 +270,19 @@ func (s *Server) changeTick(ctx context.Context) (bool, error) {
 			continue
 		}
 		if err := s.rebuildZone(ctx, world, w.user, w.master); err != nil {
-			return rebuilt, err
+			failures = append(failures, fmt.Errorf("зона стола %s: %w", w.session, err))
+			h.markDirty(w.session)
+			continue
 		}
 		rebuilt = true
 	}
-	if len(list) == 0 {
-		return rebuilt, nil
+	if len(list) == 0 && !owing {
+		return rebuilt, errors.Join(failures...)
 	}
-	newest := list[len(list)-1].id
+	newest := floor
+	if len(list) > 0 {
+		newest = list[len(list)-1].id
+	}
 
 	zones := map[[2]uuid.UUID]map[objKey]bool{}
 	for _, w := range watches {
@@ -268,7 +295,8 @@ func (s *Server) changeTick(ctx context.Context) (bool, error) {
 		w.cursor = max(w.cursor, newest)
 		h.mu.Unlock()
 
-		var mine []changeRow
+		mine := w.owed
+		w.owed = nil
 		for _, c := range list {
 			if c.id > cursor || late[c.id] {
 				mine = append(mine, c)
@@ -281,7 +309,9 @@ func (s *Server) changeTick(ctx context.Context) (bool, error) {
 		zone, ok := zones[key]
 		if !ok {
 			if zone, err = s.zone(ctx, w.session, w.user); err != nil {
-				return rebuilt, err
+				failures = append(failures, fmt.Errorf("зона стола %s: %w", w.session, err))
+				w.owed = mine
+				continue
 			}
 			zones[key] = zone
 		}
@@ -308,7 +338,7 @@ func (s *Server) changeTick(ctx context.Context) (bool, error) {
 		}{"object_changes", w.session.String(), batch})
 		_ = w.pipe.client.write(raw)
 	}
-	return rebuilt, nil
+	return rebuilt, errors.Join(failures...)
 }
 
 // watchChanges — сокет, которому журнал шлёт Go: зона пересобрана, курсор взят до оболочки Python.

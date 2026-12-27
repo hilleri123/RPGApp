@@ -105,7 +105,7 @@ func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
 
 // brokenData — данные не по модели (на них падал и Python): 500, и в журнал — что не так.
 func (s *Server) brokenData(w http.ResponseWriter, r *http.Request, what string, args ...any) {
-	s.Log.Error("данные не по модели", append([]any{"path", r.URL.Path, "what", what}, args...)...)
+	s.Log.ErrorContext(r.Context(), "данные не по модели", append([]any{"path", r.URL.Path, "what", what}, args...)...)
 	fail(w, http.StatusInternalServerError, "Данные записаны не так, как ждёт ядро: "+what)
 }
 
@@ -229,7 +229,7 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, body any, err er
 		s.Log.Info("клиент ушёл до ответа", "path", r.URL.Path)
 		fail(w, statusClientGone, "Клиент ушёл до ответа")
 	default:
-		s.Log.Error("ручка упала", "path", r.URL.Path, "err", err)
+		s.Log.ErrorContext(r.Context(), "ручка упала", "path", r.URL.Path, "err", err)
 		fail(w, http.StatusInternalServerError, "Внутренняя ошибка сервера")
 	}
 }

@@ -605,3 +605,40 @@ func docBool(doc ordered, key string) bool {
 	_ = json.Unmarshal(doc.get(key), &v)
 	return v
 }
+
+// contactsOnlyOf — состояние лобби глазами человека: почта и Telegram остаются только его самого.
+func contactsOnlyOf(raw json.RawMessage, me uuid.UUID) json.RawMessage {
+	switch jsonKind(raw) {
+	case '{':
+		pairs := parseOrderedRaw(raw)
+		person, mine := false, false
+		for _, p := range pairs {
+			var id string
+			person = person || p.key == "full_name"
+			if p.key == "id" && json.Unmarshal(p.val, &id) == nil {
+				mine = sameID(id, me)
+			}
+		}
+		out := make(ordered, 0, len(pairs))
+		for _, p := range pairs {
+			if person && !mine && (p.key == "email" || p.key == "telegram_id") {
+				out = append(out, kv{p.key, json.RawMessage("null")})
+			} else {
+				out = append(out, kv{p.key, contactsOnlyOf(p.val, me)})
+			}
+		}
+		b, _ := json.Marshal(out)
+		return b
+	case '[':
+		var items []json.RawMessage
+		if json.Unmarshal(raw, &items) != nil {
+			return raw
+		}
+		for i := range items {
+			items[i] = contactsOnlyOf(items[i], me)
+		}
+		b, _ := json.Marshal(items)
+		return b
+	}
+	return raw
+}

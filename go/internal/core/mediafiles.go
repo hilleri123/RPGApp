@@ -3,9 +3,12 @@ package core
 import (
 	"errors"
 	"io/fs"
+	"mime"
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -48,5 +51,23 @@ func (s *Server) serveMedia(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Not Found")
 		return
 	}
+	safeMediaHeaders(w.Header(), info.Name())
 	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+}
+
+// safeMediaHeaders — файл из /media не должен стать страницей сайта: его загрузил человек.
+// Картинки, звук и PDF открываются как есть, прочее браузер только скачивает.
+func safeMediaHeaders(h http.Header, name string) {
+	h.Set("X-Content-Type-Options", "nosniff")
+	ext := strings.ToLower(filepath.Ext(name))
+	kind, _, _ := strings.Cut(mime.TypeByExtension(ext), ";")
+	main, _, _ := strings.Cut(kind, "/")
+	switch {
+	case kind == "image/svg+xml":
+		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+	case main == "image" || main == "audio" || main == "video" || kind == "application/pdf" || slices.Contains(audioSuffixes, ext):
+	default:
+		h.Set("Content-Type", "application/octet-stream")
+		h.Set("Content-Disposition", "attachment")
+	}
 }

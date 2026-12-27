@@ -83,6 +83,8 @@ interface RequestConfig extends RequestInit {
 export class BaseApiClient {
   protected baseURL: string;
   protected defaultTimeout: number = 10000;
+  /** Файл грузится столько, сколько нужно каналу: десять секунд обрывали большие картинки и музыку. */
+  protected uploadTimeout: number = 15 * 60_000;
   protected defaultRetries: number = 0;
 
   constructor(baseURL?: string) {
@@ -95,7 +97,9 @@ export class BaseApiClient {
     content_is_json: boolean = true
   ): Promise<T> {
     const {
-      timeout = this.defaultTimeout,
+      timeout = config.body instanceof FormData || config.body instanceof Blob
+        ? this.uploadTimeout
+        : this.defaultTimeout,
       retries = this.defaultRetries,
       retryDelay = 1000,
       ...requestConfig

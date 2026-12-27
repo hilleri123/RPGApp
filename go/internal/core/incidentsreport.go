@@ -60,7 +60,8 @@ func (s *Server) incidentLoop(ctx context.Context) {
 // dailyDigest — раз в сутки: отметка в Redis, чтобы два ядра (выкатка) не прислали две сводки.
 func (s *Server) dailyDigest(ctx context.Context, local time.Time) {
 	inc := s.Incidents
-	ok, err := s.Redis.SetNX(ctx, incidentDigestKey+":"+local.Format("2006-01-02"), "1", 48*time.Hour).Result()
+	day := incidentDigestKey + ":" + local.Format("2006-01-02")
+	ok, err := s.Redis.SetNX(ctx, day, "1", 48*time.Hour).Result()
 	if err != nil || !ok {
 		return
 	}
@@ -73,10 +74,12 @@ func (s *Server) dailyDigest(ctx context.Context, local time.Time) {
 	text, err := s.incidentReport(ctx)
 	if err != nil {
 		inc.Log.Warn("сводка не собрана", "err", err)
+		s.Redis.Del(ctx, day) // до десяти утра попробуем ещё
 		return
 	}
 	if err := s.toAdmins(ctx, text); err != nil {
 		inc.Log.Warn("сводка админам не ушла", "err", err)
+		s.Redis.Del(ctx, day)
 	}
 }
 
@@ -93,8 +96,18 @@ func (s *Server) toAdmins(ctx context.Context, text string) error {
 	if len(ids) == 0 {
 		return errors.New("нет админа с Telegram")
 	}
+	// Хоть одному админу ушло — повторять всем не нужно, иначе он получит то же ещё раз.
+	sent := 0
+	var failed error
 	for _, id := range ids {
-		s.Bot.Send(map[string]any{"event": "admin_message", "telegram_id": id, "text": text})
+		if err := s.Bot.Deliver(map[string]any{"event": "admin_message", "telegram_id": id, "text": text}); err != nil {
+			failed = err
+			continue
+		}
+		sent++
+	}
+	if sent == 0 {
+		return failed
 	}
 	return nil
 }

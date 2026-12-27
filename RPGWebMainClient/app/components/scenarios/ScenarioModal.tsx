@@ -53,6 +53,8 @@ export default function ScenarioModal({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // Сценарий уже создан, а картинка не сохранилась: повтор правит его, а не заводит второй.
+  const [created, setCreated] = useState<Scenario | null>(null);
   const [iconFile, setIconFile] = useState<File | null>(null);
 
   const [form, setForm] = useState<ScenarioCreate>({
@@ -75,7 +77,14 @@ export default function ScenarioModal({
       color: scenario?.color ?? null,
     });
     setIconFile(null);
+    setCreated(null);
+    setError('');
   }, [scenario, user, isOpen, initialRuleId]);
+
+  const handleClose = () => {
+    if (created) void onSave(); // сценарий уже есть, список должен его показать
+    onClose();
+  };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -91,23 +100,29 @@ export default function ScenarioModal({
       if (scenario) {
         await scenariosApiService.updateScenario(scenario.id, payload, iconFile ?? undefined);
       } else {
-        let created = await scenariosApiService.createScenario(payload);
-        // Картинку принимает только правка: новый сценарий сохраняем ещё раз, уже с ней.
-        if (iconFile) created = await scenariosApiService.updateScenario(created.id, payload, iconFile);
-        onCreated?.(created);
+        let fresh = created;
+        if (!fresh) {
+          fresh = await scenariosApiService.createScenario(payload);
+          setCreated(fresh);
+          // Картинку принимает только правка: новый сценарий сохраняем ещё раз, уже с ней.
+          if (iconFile) fresh = await scenariosApiService.updateScenario(fresh.id, payload, iconFile);
+        } else {
+          fresh = await scenariosApiService.updateScenario(fresh.id, payload, iconFile ?? undefined);
+        }
+        onCreated?.(fresh);
       }
 
       await onSave();
       onClose();
     } catch (err) {
-      setError('Ошибка сохранения сценария');
+      setError(err instanceof Error && err.message ? err.message : 'Ошибка сохранения сценария');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
@@ -179,7 +194,7 @@ export default function ScenarioModal({
           {error && <div className="text-sm text-red-500">{error}</div>}
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="outline" onClick={handleClose}>
               Отмена
             </Button>
             <Button type="submit" disabled={loading || !form.name.trim()}>

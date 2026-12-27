@@ -17,12 +17,15 @@ import (
 )
 
 // Музыка — app/routes/audio.py: треки в /media/audio и их привязка к заготовкам сцен.
-// Как у Python, хватает входа: треки общие для всех.
+// Библиотека общая для мастеров: слушают и берут в сценарий все, а переименовать или стереть
+// трек может тот, кто его загрузил, или админ. Музыку экспозиции правит тот, кто правит сценарий.
 
 var (
-	trackNotFound = failure{status: http.StatusNotFound, detail: "Track not found"}
-	linkNotFound  = failure{status: http.StatusNotFound, detail: "Link not found"}
-	audioSuffixes = []string{".mp3", ".ogg", ".wav", ".flac", ".aac", ".m4a", ".opus"}
+	trackNotFound    = failure{status: http.StatusNotFound, detail: "Track not found"}
+	linkNotFound     = failure{status: http.StatusNotFound, detail: "Link not found"}
+	notYourTrack     = failure{status: http.StatusForbidden, detail: "Трек загрузил другой мастер: менять его может только он"}
+	exposureNotFound = failure{status: http.StatusNotFound, detail: "Exposure not found"}
+	audioSuffixes    = []string{".mp3", ".ogg", ".wav", ".flac", ".aac", ".m4a", ".opus"}
 )
 
 const audioCols = `t.id, t.name, t.description, t.url, t.duration, t.file_size, t.mime_type, t.tags::text, t.created_by`
@@ -48,6 +51,32 @@ func (s *Server) track(ctx context.Context, id uuid.UUID) (audioTrackOut, error)
 	return t, err
 }
 
+// ownTrack — трек, который этому человеку можно менять. Трек без хозяина правит любой мастер.
+func (s *Server) ownTrack(ctx context.Context, u User, id uuid.UUID) (audioTrackOut, error) {
+	t, err := s.track(ctx, id)
+	if err == nil && t.CreatedBy != nil && *t.CreatedBy != u.ID && !u.IsAdmin {
+		err = notYourTrack
+	}
+	return t, err
+}
+
+// exposureAccess — право на сценарий, которому принадлежит экспозиция.
+func (s *Server) exposureAccess(ctx context.Context, u User, exposure uuid.UUID, need string) error {
+	var id uuid.UUID
+	err := s.DB.QueryRow(ctx, `SELECT scenario_id FROM scene_exposure WHERE id = $1`, exposure).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return exposureNotFound
+	}
+	if err != nil {
+		return err
+	}
+	sc, err := s.scenario(ctx, s.DB, id)
+	if err == nil {
+		_, err = s.RequireScenario(ctx, u, sc, need, false)
+	}
+	return err
+}
+
 func (s *Server) audioRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /audio", s.listTracks)
 	mux.HandleFunc("POST /audio", s.uploadTrack)
@@ -70,7 +99,7 @@ func (q *query) atLeastZero(name string, v int) {
 }
 
 func (s *Server) listTracks(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Who(w, r); err != nil {
+	if _, err := s.master(w, r); err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
@@ -114,7 +143,7 @@ func (s *Server) listTracks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getTrack(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Who(w, r); err != nil {
+	if _, err := s.master(w, r); err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
@@ -140,7 +169,7 @@ func isAudio(contentType, filename string) bool {
 }
 
 func (s *Server) uploadTrack(w http.ResponseWriter, r *http.Request) {
-	u, err := s.Who(w, r)
+	u, err := s.master(w, r)
 	if err != nil {
 		s.answer(w, r, nil, err)
 		return
@@ -202,7 +231,8 @@ func (s *Server) uploadTrack(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) updateTrack(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Who(w, r); err != nil {
+	u, err := s.master(w, r)
+	if err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
@@ -230,7 +260,7 @@ func (s *Server) updateTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if _, err := s.track(ctx, id); err != nil {
+	if _, err := s.ownTrack(ctx, u, id); err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
@@ -267,7 +297,8 @@ func (m *Media) Remove(url string) {
 }
 
 func (s *Server) deleteTrack(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Who(w, r); err != nil {
+	u, err := s.master(w, r)
+	if err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
@@ -277,12 +308,11 @@ func (s *Server) deleteTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	t, err := s.track(ctx, id)
+	t, err := s.ownTrack(ctx, u, id)
 	if err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
-	s.Media.Remove(t.URL)
 	_, err = inTx(ctx, s, func(tx pgx.Tx) (struct{}, error) {
 		if _, err := tx.Exec(ctx, `DELETE FROM scene_exposure_audio WHERE audio_track_id = $1`, id); err != nil {
 			return struct{}{}, err
@@ -294,6 +324,8 @@ func (s *Server) deleteTrack(w http.ResponseWriter, r *http.Request) {
 		s.answer(w, r, nil, err)
 		return
 	}
+	// Файл — после базы: не удалилась запись, и трек остаётся живым.
+	s.Media.Remove(t.URL)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -330,12 +362,17 @@ func (s *Server) exposureLinks(ctx context.Context, exposure uuid.UUID, track *u
 }
 
 func (s *Server) exposureAudio(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Who(w, r); err != nil {
+	u, err := s.master(w, r)
+	if err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
 	id, err := PathID(r, "exposure_id")
 	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
+	if err := s.exposureAccess(r.Context(), u, id, PermRead); err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
@@ -371,12 +408,17 @@ func readExposureAudio(r *http.Request) (exposureAudioIn, error) {
 }
 
 func (s *Server) addExposureAudio(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Who(w, r); err != nil {
+	u, err := s.master(w, r)
+	if err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
 	exposure, err := PathID(r, "exposure_id")
 	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
+	if err := s.exposureAccess(r.Context(), u, exposure, PermEditPartial); err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
@@ -423,12 +465,17 @@ func (s *Server) exposureTrackPath(r *http.Request) (uuid.UUID, uuid.UUID, error
 }
 
 func (s *Server) updateExposureAudio(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Who(w, r); err != nil {
+	u, err := s.master(w, r)
+	if err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
 	exposure, track, err := s.exposureTrackPath(r)
 	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
+	if err := s.exposureAccess(r.Context(), u, exposure, PermEditPartial); err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
@@ -464,12 +511,17 @@ func (s *Server) updateExposureAudio(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) removeExposureAudio(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Who(w, r); err != nil {
+	u, err := s.master(w, r)
+	if err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
 	exposure, track, err := s.exposureTrackPath(r)
 	if err != nil {
+		s.answer(w, r, nil, err)
+		return
+	}
+	if err := s.exposureAccess(r.Context(), u, exposure, PermEditPartial); err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}

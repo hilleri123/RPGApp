@@ -182,7 +182,7 @@ func (s *Server) presetRoutes(mux *http.ServeMux) {
 }
 
 func (s *Server) createPreset(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Who(w, r); err != nil {
+	if _, err := s.master(w, r); err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
@@ -235,7 +235,7 @@ func presetArgs(p audioPresetOut) []any {
 }
 
 func (s *Server) updatePreset(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Who(w, r); err != nil {
+	if _, err := s.master(w, r); err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}
@@ -274,7 +274,7 @@ func (s *Server) updatePreset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deletePreset(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Who(w, r); err != nil {
+	if _, err := s.master(w, r); err != nil {
 		s.answer(w, r, nil, err)
 		return
 	}

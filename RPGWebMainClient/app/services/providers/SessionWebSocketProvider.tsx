@@ -1,5 +1,6 @@
 'use client';
 
+import { createChangeQueue } from './changeQueue';
 import React, {
   createContext,
   useCallback,
@@ -105,7 +106,6 @@ export const SessionWebSocketProvider = ({
   const bootstrapGenRef = useRef(0);
   const changeBufferRef = useRef<any[][]>([]);
   // Версия, до которой тело объекта уже дочитано: "type:id" -> version.
-  const appliedVersionsRef = useRef<Map<string, number>>(new Map());
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimeoutRef.current) {
@@ -275,47 +275,29 @@ export const SessionWebSocketProvider = ({
 
     if (!sessionId || !user) return;
 
-    const applyChangeList = async (changes: any[]) => {
-      // Журнал может прислать один объект несколько раз, а версию мы уже
-      // могли дочитать. Тело берём один раз и только если оно новее.
-      // appeared приходит с версией 0: объект только вошёл в зону, читаем всегда.
-      const applied = appliedVersionsRef.current;
-      const latest = new Map<string, any>();
-      for (const change of changes) {
-        const key = `${change.object_type}:${change.object_id}`;
-        if (change.op === 'gone') {
-          applied.delete(key);
-          latest.delete(key);
-          continue;
-        }
-        const prev = latest.get(key);
-        if (!prev || (Number(change.version) || 0) >= (Number(prev.version) || 0)) {
-          latest.set(key, change);
-        }
-      }
-      const need = [...latest.entries()]
-        .filter(([key, change]) => {
-          const version = Number(change.version) || 0;
-          return change.op === 'appeared' || version <= 0 || (applied.get(key) ?? 0) < version;
-        })
-        .map(([, change]) => change);
-      const bodies: { object_type: string; object_id: string; body: any }[] = [];
-      for (let offset = 0; offset < need.length; offset += 40) {
-        const chunk = need.slice(offset, offset + 40);
-        const ids = chunk
-          .map((change: { object_type: string; object_id: string }) => `${change.object_type}:${change.object_id}`)
-          .join(',');
-        if (!ids) continue;
-        const part = await sessionApiService.getObjects(sessionId, ids);
-        bodies.push(...(part ?? []));
-        for (const change of chunk) {
-          const version = Number(change.version) || 0;
-          if (version > 0) applied.set(`${change.object_type}:${change.object_id}`, version);
+    const lostConnection = () => {
+      // onclose подключится заново, и новая зона придёт целиком.
+      try { socketRef.current?.close(); } catch { /* уже закрыт */ }
+    };
+
+    const queue = createChangeQueue({
+      read: (ids) => sessionApiService.getObjects(sessionId, ids),
+      apply: (changes, bodies) => {
+        if (!disposedRef.current) applyObjectBatch(sessionId, changes, bodies, user.id);
+      },
+      onLost: lostConnection,
+    });
+
+    const readVisible = async (generation: number) => {
+      for (const pause of [500, 1500, 4000, 0]) {
+        try {
+          return await sessionApiService.getVisible(sessionId);
+        } catch (e) {
+          if (!pause || disposedRef.current || bootstrapGenRef.current !== generation) throw e;
+          await new Promise((resolve) => setTimeout(resolve, pause));
         }
       }
-      if (!disposedRef.current) {
-        applyObjectBatch(sessionId, changes, bodies, user.id);
-      }
+      return [];
     };
 
     const drainBufferedChanges = async (generation: number) => {
@@ -323,7 +305,7 @@ export const SessionWebSocketProvider = ({
         const batches = changeBufferRef.current.splice(0);
         for (const batch of batches) {
           if (bootstrapGenRef.current !== generation) return;
-          await applyChangeList(batch);
+          await queue.push(batch);
         }
       }
     };
@@ -492,9 +474,9 @@ export const SessionWebSocketProvider = ({
             bootstrappingRef.current = true;
             changeBufferRef.current = [];
             // Новый снимок зоны: прежние отметки версий к нему не относятся.
-            appliedVersionsRef.current = new Map();
+            queue.reset();
             try {
-              const objects = await sessionApiService.getVisible(sessionId);
+              const objects = await readVisible(generation);
               if (disposedRef.current || bootstrapGenRef.current !== generation) return;
               const snapshot = (objects ?? []).map((row) => ({
                 object_type: row.object_type,
@@ -505,9 +487,8 @@ export const SessionWebSocketProvider = ({
               await drainBufferedChanges(generation);
             } catch (e) {
               console.error('visible snapshot failed', e);
-              if (bootstrapGenRef.current === generation) {
-                await drainBufferedChanges(generation);
-              }
+              // Без зоны стол пуст: лучше подключиться ещё раз, чем показывать его таким.
+              if (!disposedRef.current && bootstrapGenRef.current === generation) lostConnection();
             } finally {
               if (bootstrapGenRef.current === generation) {
                 bootstrappingRef.current = false;
@@ -527,7 +508,7 @@ export const SessionWebSocketProvider = ({
               changeBufferRef.current.push(changes);
               return;
             }
-            await applyChangeList(changes);
+            await queue.push(changes);
             return;
           }
         } catch (e) {

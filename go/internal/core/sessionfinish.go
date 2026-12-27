@@ -490,7 +490,7 @@ func (s *Server) closeLaunchedAfterFinish(ctx context.Context, launched uuid.UUI
 	if err := s.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scenario WHERE id = $1)`, launched).Scan(&exists); err != nil || !exists {
 		return err
 	}
-	active, err := s.activeApproach(ctx, launched)
+	active, err := s.closeLostApproaches(ctx, launched)
 	if err != nil {
 		return err
 	}
@@ -832,7 +832,8 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 				return struct{}{}, err
 			}
 		}
-		return struct{}{}, nil
+		_, err := tx.Exec(ctx, closeApproachSQL, sid)
+		return struct{}{}, err
 	})
 	if err == nil {
 		err = s.Redis.Del(ctx, sessionKey(sid, launched)).Err()
