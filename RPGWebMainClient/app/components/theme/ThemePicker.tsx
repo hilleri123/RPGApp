@@ -71,6 +71,9 @@ export function ThemeTiles({ value, onChange, inherit }: {
   inherit?: { theme: string | null };
 }) {
   const inherited = findTheme(inherit?.theme);
+  const tile = (t: TableTheme) => (
+    <Tile key={t.id} theme={t} name={t.name} hint={t.hint} active={value === t.id} onPick={() => onChange(t.id)} />
+  );
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {inherit ? (
@@ -89,9 +92,9 @@ export function ThemeTiles({ value, onChange, inherit }: {
         active={inherit ? value === DEFAULT_THEME : !findTheme(value)}
         onPick={() => onChange(inherit ? DEFAULT_THEME : null)}
       />
-      {THEMES.map((t) => (
-        <Tile key={t.id} theme={t} name={t.name} hint={t.hint} active={value === t.id} onPick={() => onChange(t.id)} />
-      ))}
+      {THEMES.filter((t) => !t.festive).map(tile)}
+      <span className="col-span-full mt-2 text-xs font-medium uppercase tracking-wide text-gray-400">Праздники и сезоны</span>
+      {THEMES.filter((t) => t.festive).map(tile)}
     </div>
   );
 }
