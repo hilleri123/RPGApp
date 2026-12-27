@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useScenario } from '@/app/components/scenarios/ScenarioContext';
+import { useRuleSystemLabels } from '@/app/components/rules/RuleSystemSelect';
 import ScenarioModal from '@/app/components/scenarios/ScenarioModal';
 import { ScenarioAccessPanel } from '@/app/components/scenarios/ScenarioAccessPanel';
 import { TemplatePacksPanel } from './TemplatePacksPanel';
@@ -14,6 +15,7 @@ import { ScenarioMark } from '@/app/components/scenarios/ScenarioMark';
 export function ScenarioSettingsTab() {
   const { scenario, reloadScenario, canEditMeta, canEditEntities, canDelete } = useScenario();
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const ruleLabel = useRuleSystemLabels();
 
   if (!scenario) return null;
 
@@ -28,7 +30,7 @@ export function ScenarioSettingsTab() {
             ID: <span className="font-mono text-gray-400">{scenario.id}</span>
           </p>
           <p className="mt-1 text-sm text-gray-500">
-            Система правил: <span className="text-gray-400">{scenario.rule_id_str ?? '—'}</span>
+            Система правил: <span className="text-gray-400">{ruleLabel(scenario.rule_id_str)}</span>
           </p>
           <p className="mt-1 text-sm text-gray-500">
             Стартовое игровое время:{' '}

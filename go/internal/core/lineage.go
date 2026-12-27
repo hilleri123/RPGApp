@@ -466,12 +466,12 @@ func (s *Server) syncFields(ctx context.Context, tx pgx.Tx, sid uuid.UUID, kindN
 	k := lineageKinds[kindName]
 	var src, dst uuid.UUID
 	var srcOK, dstOK bool
-	var dstScenario uuid.UUID
+	var srcScenario, dstScenario uuid.UUID
 	if direction == "to_prep" {
 		if lin.PrepEntityID == nil || lin.PrepScenarioID == nil {
 			return lineageProblem("prep entity missing")
 		}
-		src, dst, dstScenario = eid, *lin.PrepEntityID, *lin.PrepScenarioID
+		src, dst, srcScenario, dstScenario = eid, *lin.PrepEntityID, sid, *lin.PrepScenarioID
 		if _, srcOK, err = entitySource(ctx, tx, k, src, sid); err != nil {
 			return err
 		}
@@ -484,6 +484,7 @@ func (s *Server) syncFields(ctx context.Context, tx pgx.Tx, sid uuid.UUID, kindN
 		}
 		src, dstScenario = *lin.PrepEntityID, *lin.LaunchedScenarioID
 		if lin.PrepScenarioID != nil {
+			srcScenario = *lin.PrepScenarioID
 			if _, srcOK, err = entitySource(ctx, tx, k, src, *lin.PrepScenarioID); err != nil {
 				return err
 			}
@@ -506,8 +507,15 @@ func (s *Server) syncFields(ctx context.Context, tx pgx.Tx, sid uuid.UUID, kindN
 	if err != nil {
 		return err
 	}
+	same, err := sameRules(ctx, tx, srcScenario, dstScenario)
+	if err != nil {
+		return err
+	}
 	sets := make([]string, 0, len(k.fields))
 	for _, col := range k.fields {
+		if col == "data" && !same {
+			continue // поля правил понятны только своей системе
+		}
 		if columnKind(col) == "json" {
 			// None в колонке JSON SQLAlchemy пишет как JSON null, но только если значение менялось.
 			sets = append(sets, fmt.Sprintf(`%[1]s = CASE WHEN s.%[1]s IS NULL AND d.%[1]s IS NULL THEN NULL
@@ -626,6 +634,14 @@ func (s *Server) patchFields(ctx context.Context, tx pgx.Tx, sid uuid.UUID, kind
 	for _, f := range fields {
 		if !containsStr(k.fields, f.name) {
 			continue
+		}
+		if f.name == "data" {
+			// Карточку другой стороны не вписать, если у той другие правила.
+			if ok, err := fitsRules(ctx, tx, scenario, f.value); err != nil {
+				return err
+			} else if !ok {
+				return lineageProblem("У заготовки и запущенного сценария разные правила: поля правил между ними не переносятся")
+			}
 		}
 		expr, value, err := columnValue(f.name, f.value, len(args)+1)
 		if err != nil {
@@ -752,6 +768,10 @@ func (s *Server) ensurePrepEntity(ctx context.Context, tx pgx.Tx, r *http.Reques
 			newID, prep); err != nil {
 			return err
 		}
+	}
+	// Заготовка могла с тех пор сменить правила: новый объект живёт уже по ним.
+	if err := s.adoptSheet(ctx, tx, k.table, newID, sid, prep); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE `+k.table+` SET source_entity_id = $2 WHERE id = $1`, eid, newID); err != nil {
 		return err

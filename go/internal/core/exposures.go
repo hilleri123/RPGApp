@@ -599,7 +599,7 @@ func templateIDs(ctx context.Context, tx pgx.Tx, scenario uuid.UUID, kind string
 	var ids []uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT id), '{}') FROM (
 			SELECT m.entity_id AS id FROM entity_pack_member m
-			JOIN scenario_entity_pack_link p ON p.pack_id = m.pack_id AND p.enabled
+			JOIN `+activePacks+` p ON p.pack_id = m.pack_id AND p.enabled
 			WHERE p.scenario_id = $1 AND m.entity_kind = $2
 			UNION SELECT entity_id FROM scenario_template_entity_link
 			WHERE scenario_id = $1 AND entity_kind = $2 AND enabled) t`, scenario, kind).Scan(&ids)

@@ -116,18 +116,19 @@ func valueOf(table, col string) string {
 
 // Колонки моделей, кроме id и source_entity_id.
 var (
-	obstacleCols = []string{"scenario_id", "name", "description_for_master", "description_for_players", "data", "tags"}
+	obstacleCols = []string{"scenario_id", "name", "description_for_master", "description_for_players", "data",
+		"rule_sheets", "tags"}
 	locationCols = []string{"name", "description_for_master", "description_for_players", "is_shown", "is_start",
 		"icon_url", "icon_path", "map_url", "image_map_path", "map_width", "map_height", "excalidraw_map_json",
 		"sh3d_map_path", "extra_images", "data", "tags", "parent_location_id", "scenario_id"}
 	mapObjectCols = []string{"name", "name_is_manual", "source_location_id", "target_location_id", "internal_id",
 		"is_shown", "is_filled", "is_line", "alpha", "color", "polygon_list", "icon", "icon_url"}
-	npcCols = []string{"copied_from", "name", "description_for_master", "description_for_players", "data", "tags",
-		"icon_url", "img_url", "scenario_id"}
+	npcCols = []string{"copied_from", "name", "description_for_master", "description_for_players", "data",
+		"rule_sheets", "tags", "icon_url", "img_url", "scenario_id"}
 	itemCols = []string{"copied_from", "name", "description_for_master", "description_for_players", "icon_url",
-		"img_url", "data", "tags", "quest_html_mark", "scenario_id"}
-	heroCols = []string{"copied_from", "name", "short_desc", "story", "data", "tags", "icon_url", "icon_path",
-		"img_url", "img_path", "location_id", "bound_user_id"}
+		"img_url", "data", "rule_sheets", "tags", "quest_html_mark", "scenario_id"}
+	heroCols = []string{"copied_from", "name", "short_desc", "story", "data", "rule_sheets", "tags", "icon_url",
+		"icon_path", "img_url", "img_path", "location_id", "bound_user_id"}
 	noteCols = []string{"parent_note_id", "sort_order", "name", "text", "allowed_character_shown_json", "tags",
 		"owner_user_id", "owner_role", "icon_url", "img_url", "scenario_id"}
 	counterCols = []string{"name", "description", "tags", "value", "min_value", "max_value", "scenario_id", "character_id"}
@@ -341,7 +342,7 @@ func columnsWith(alias string, cols []string, override map[string]string) string
 func (c *cloner) copyTemplateSet() error {
 	var pack uuid.UUID
 	var packRule *string
-	err := c.tx.QueryRow(c.ctx, `SELECT p.id, p.rule_id_str FROM scenario_entity_pack_link l JOIN entity_pack p ON p.id = l.pack_id
+	err := c.tx.QueryRow(c.ctx, `SELECT p.id, p.rule_id_str FROM `+activePacks+` l JOIN entity_pack p ON p.id = l.pack_id
 		WHERE l.scenario_id = $1 ORDER BY l.order_num ASC LIMIT 1`, c.src).Scan(&pack, &packRule)
 	if err == pgx.ErrNoRows {
 		return nil
@@ -349,7 +350,13 @@ func (c *cloner) copyTemplateSet() error {
 	if err != nil {
 		return err
 	}
-	t := &cloner{ctx: c.ctx, tx: c.tx, src: pack, dst: uuid.New(), rule: packRule, mapT: "clone_tpl"}
+	return c.copyPack(pack, uuid.New(), packRule)
+}
+
+// copyPack — набор pack с копиями шаблонов под номером fresh: он привязан к c.dst, и заготовки сцен c.dst
+// ссылаются уже на новые шаблоны.
+func (c *cloner) copyPack(pack, fresh uuid.UUID, packRule *string) error {
+	t := &cloner{ctx: c.ctx, tx: c.tx, src: pack, dst: fresh, rule: packRule, mapT: "clone_tpl"}
 	if _, err := c.tx.Exec(c.ctx, `CREATE TEMP TABLE IF NOT EXISTS clone_tpl (old uuid PRIMARY KEY, new uuid NOT NULL, kind text NOT NULL)
 		ON COMMIT DROP`); err != nil {
 		return err

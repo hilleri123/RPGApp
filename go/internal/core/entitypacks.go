@@ -444,7 +444,7 @@ func (s *Server) browseForScenario(w http.ResponseWriter, r *http.Request) {
 	var linked []uuid.UUID
 	if err := s.DB.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT id), '{}') FROM (
 			SELECT m.entity_id AS id FROM entity_pack_member m
-			JOIN scenario_entity_pack_link p ON p.pack_id = m.pack_id AND p.enabled
+			JOIN `+activePacks+` p ON p.pack_id = m.pack_id AND p.enabled
 			WHERE p.scenario_id = $1 AND m.entity_kind = $2
 			UNION SELECT entity_id FROM scenario_template_entity_link
 			WHERE scenario_id = $1 AND entity_kind = $2 AND enabled) t`, sc.ID, kind).Scan(&linked); err != nil {
