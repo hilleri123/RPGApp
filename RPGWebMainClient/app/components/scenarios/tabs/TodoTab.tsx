@@ -1,5 +1,6 @@
 'use client';
 
+import { AssistantChat } from './AssistantChat';
 import React, { useEffect, useState, useMemo } from 'react';
 import { useScenario } from '@/app/components/scenarios/ScenarioContext';
 import { Button } from '@/components/ui/button';
@@ -278,7 +279,7 @@ function AddTodoForm({ onClose }: { onClose: () => void }) {
 }
 
 export function TodoTab({ onNavigate }: { onNavigate: Navigate }) {
-  const { todos, todosLoading, reloadTodos, canEditEntities } = useScenario();
+  const { scenarioId, scenario, todos, todosLoading, reloadTodos, canEditEntities } = useScenario();
   const readOnly = !canEditEntities;
   const [addOpen, setAddOpen] = useState(false);
   const [showDone, setShowDone] = useState(false);
@@ -322,6 +323,7 @@ export function TodoTab({ onNavigate }: { onNavigate: Navigate }) {
         ) : null}
       </div>
 
+      {!readOnly && !scenario?.is_session_snapshot && <AssistantChat key={scenarioId} />}
       {addOpen && <AddTodoForm onClose={() => setAddOpen(false)} />}
 
       {pending.length === 0 && !addOpen && (

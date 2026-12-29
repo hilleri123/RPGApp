@@ -297,6 +297,17 @@ services:
       core:
         condition: service_started
 
+  assistant:
+    build:
+      context: ./go
+      target: assistant
+    image: rpgzona/assistant:latest
+    mem_limit: 96m
+    environment:
+      GOMEMLIMIT: 64MiB
+    restart: unless-stopped
+    depends_on: [mcp]
+
   mcp:
     # Инструменты для ИИ: адрес /mcp на сайте, вход по токену мастера.
     mem_limit: 64m

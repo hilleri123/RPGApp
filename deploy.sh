@@ -110,7 +110,7 @@ build_and_deploy() {
     log "Using the images already here (--no-build)"
   else
     step build "Сборка образов на проде"
-    "${COMPOSE[@]}" build migrate core auth rules web-client telegram-bot mcp transcript
+    "${COMPOSE[@]}" build migrate core auth rules web-client telegram-bot mcp assistant transcript
   fi
 
   step migrate "Миграции базы (migrate)"
@@ -120,7 +120,7 @@ build_and_deploy() {
 
   verify_migrate
 
-  local services=(auth rules core web-client telegram-bot mcp transcript)
+  local services=(auth rules core web-client telegram-bot mcp assistant transcript)
   # Ядра на Python в compose больше нет. Если на машине остался его старый контейнер, он держит порт 6601.
   docker rm -f "${PROJECT_NAME}-app-1" >/dev/null 2>&1 || true
 

@@ -154,6 +154,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.templateListRoutes(mux)
 	s.profileRoutes(mux)
 	s.apiTokenRoutes(mux)
+	mux.HandleFunc("GET /scenarios/{id}/assistant", s.assistant)
+	mux.HandleFunc("POST /scenarios/{id}/assistant", s.assistant)
 	s.masterAPIRoutes(mux)
 	s.accessGroupRoutes(mux)
 	s.campaignRoutes(mux)

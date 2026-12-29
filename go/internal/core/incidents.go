@@ -494,7 +494,7 @@ func (q *incidentReq) fillFrom(i *Incident) {
 	}
 }
 
-var secretPath = regexp.MustCompile(`(?i)/(auth|login|password|token)`)
+var secretPath = regexp.MustCompile(`(?i)/(auth|login|password|token|assistant)`)
 var secretKey = regexp.MustCompile(`(?i)pass|token|secret|code`)
 
 func (q *incidentReq) request() map[string]any {

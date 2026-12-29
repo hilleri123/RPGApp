@@ -52,3 +52,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=build /out/transcript /usr/local/bin/transcript
 VOLUME /data
 ENTRYPOINT ["transcript"]
+
+FROM gcr.io/distroless/static-debian12:nonroot AS assistant
+COPY --from=build /out/assistant /assistant
+ENTRYPOINT ["/assistant"]
